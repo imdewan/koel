@@ -129,12 +129,14 @@ function Accounts() {
           const broken = state && state !== "busy" ? state : null;
           return (
             <article key={a.id} data-menu="account" data-id={a.id} className={cx("card", open === a.id && "open")}>
+              <div className="card-top">
               <button type="button" className="card-head" aria-expanded={open === a.id} onClick={() => setOpen(open === a.id ? null : a.id)}>
                 <Face email={a.email} size={28} />
                 <span><b>{a.email}</b><small className={broken ? "error" : undefined}>{broken ?? `${v.profiles.find((p) => p.id === a.profileId)?.name ?? ""}, ${state === "busy" ? "syncing" : "connected"}`}</small></span>
-                {broken && <span className="btn solid s" role="button" onClick={(e) => { e.stopPropagation(); ui.set({ overlay: { kind: "add-account", accountId: a.id } }); }}>Connect again</span>}
                 <Icon name="down" size={12} />
               </button>
+              {broken && <Button size="s" kind="solid" onClick={() => ui.set({ overlay: { kind: "add-account", accountId: a.id } })}>Connect again</Button>}
+              </div>
               <div className={cx("unfold", open === a.id && "open")}>
                 <div>
                   <div className="stack card-body">

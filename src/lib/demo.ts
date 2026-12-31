@@ -1,7 +1,6 @@
 import { classify } from "../../shared/classify.ts";
 import { emptyVault, type Account, type Address, type Body, type Category, type Folder, type Header, type MailOpResult, type Outgoing, type Vault } from "../../shared/types.ts";
 import { ApiError, type MailApi } from "./api.ts";
-import { hashSeed } from "./dither.ts";
 
 /** A made-up mailbox that lives in memory. It answers exactly as the server would, so the demo is the real app. */
 
@@ -300,4 +299,3 @@ export function demoMail(extra = 0): MailApi {
   };
 }
 
-export const demoSeed = hashSeed("magpie");

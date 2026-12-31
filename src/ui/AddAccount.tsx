@@ -146,8 +146,9 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       finish(await tryLogin(s, auth), auth);
     } catch (err) {
       const e = err as ApiError;
-      setError({ on: setup || pass ? "pass" : "email", text: e.message });
-      if (e.code === "connect") setManual(true);
+      const servers = e.code === "timeout" && !!setup;
+      setError({ on: setup || pass ? "pass" : "email", text: servers ? `${e.message} Check the port and security below.` : e.message });
+      if (e.code === "connect" || servers) setManual(true);
     } finally {
       setBusy(false);
     }
@@ -234,6 +235,9 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   );
 }
 
+/** What the usual ports mean. Any other port keeps the choice already made. */
+const PORTS: Record<number, Endpoint["security"]> = { 993: "tls", 465: "tls", 143: "starttls", 587: "starttls", 25: "starttls" };
+
 function Servers({ setup, onChange }: { setup: Setup; onChange: (s: Setup) => void }) {
   const row = (label: string, key: "imap" | "smtp") => {
     const e = setup[key];
@@ -241,7 +245,7 @@ function Servers({ setup, onChange }: { setup: Setup; onChange: (s: Setup) => vo
     return (
       <div className="server">
         <Field label={label} value={e.host} onChange={(host) => set({ host: host.trim() })} spellCheck={false} autoCapitalize="off" />
-        <Field label="Port" value={String(e.port)} inputMode="numeric" onChange={(v) => { const port = Number(v.replace(/\D/g, "")); set({ port, security: port === 993 || port === 465 ? "tls" : "starttls" }); }} />
+        <Field label="Port" value={String(e.port)} inputMode="numeric" onChange={(v) => { const port = Number(v.replace(/\D/g, "")); set({ port, security: PORTS[port] ?? e.security }); }} />
         <div className="field"><label>Security</label><Choice label={`${label} security`} value={e.security === "none" ? "starttls" : e.security} options={[{ id: "tls", name: "TLS" }, { id: "starttls", name: "STARTTLS" }]} onChange={(security) => set({ security })} /></div>
       </div>
     );
