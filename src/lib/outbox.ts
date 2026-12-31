@@ -362,6 +362,8 @@ function afterSend(item: { accountId: string; message: Outgoing; draft?: Draft }
     const local = findByMid(accountId, mid);
     if (local) cacheSent(local.id, m);
     nudge(accountId, sent);
+    // Mail to another of your own accounts should land there straight away, not at the next check.
+    for (const a of vault().accounts) if (a.id !== accountId && [...m.to, ...m.cc, ...m.bcc].some((x) => x.email.toLowerCase() === a.email.toLowerCase())) setTimeout(() => nudge(a.id), 1500);
   }
   if (m.inReplyTo) {
     const source = findByMid(accountId, m.inReplyTo);

@@ -7,7 +7,7 @@
  * The vault key is random. It encrypts the vault and the local mail cache. The server holds the
  * wrapped key and the encrypted vault, and can open neither.
  */
-import { argon2id } from "hash-wasm";
+import type { argon, ArgonInput } from "./argon.ts";
 
 export type Kdf = { alg: "argon2id"; salt: string; m: number; t: number; p: number };
 export type Sealed = { iv: string; ct: string };
@@ -55,21 +55,16 @@ export async function aesKey(raw: Bytes, extractable = false): Promise<CryptoKey
   return crypto.subtle.importKey("raw", raw, "AES-GCM", extractable, ["encrypt", "decrypt"]);
 }
 
+let run: typeof argon = async (input: ArgonInput) => (await import("./argon.ts")).argon(input);
+export const setArgon = (fn: typeof argon): void => { run = fn; };
+
 /** Password to the two keys derived from it. Takes a few hundred milliseconds on purpose. */
 export async function deriveMaster(password: string, kdf: Kdf): Promise<{ authKey: string; kek: CryptoKey }> {
   if (kdf.alg !== "argon2id" || kdf.m < 19456 || kdf.m > 262144 || kdf.t < 1 || kdf.t > 12) {
     // A tampered server must not be able to ask for a derivation that is cheap to guess against.
     throw new Error("This server asked for unsafe key settings. Sign-in was stopped.");
   }
-  const master = (await argon2id({
-    password: password.normalize("NFKC"),
-    salt: unb64(kdf.salt),
-    memorySize: kdf.m,
-    iterations: kdf.t,
-    parallelism: kdf.p,
-    hashLength: 32,
-    outputType: "binary",
-  })) as Bytes;
+  const master = await run({ password: password.normalize("NFKC"), salt: unb64(kdf.salt), m: kdf.m, t: kdf.t, p: kdf.p });
   return { authKey: b64(await hkdf(master, "auth")), kek: await aesKey(await hkdf(master, "kek")) };
 }
 

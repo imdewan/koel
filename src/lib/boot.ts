@@ -1,6 +1,5 @@
 import { clearHistory, clearQueue, loadQueue } from "./actions.ts";
 import { api } from "./api.ts";
-import { demoMail, demoVault } from "./demo.ts";
 import { load, mailbox, refreshRules, reset } from "./mailbox.ts";
 import { compose, loadDrafts, newMessage } from "./outbox.ts";
 import { enterDemo, onClose, onOpen, session, start } from "./session.ts";
@@ -97,7 +96,8 @@ onClose(() => {
   ui.set({ open: null, focus: null, overlay: null, settings: null, toasts: [], selected: new Set() });
 });
 
-export function openDemo(extra = 0): void {
+export async function openDemo(extra = 0): Promise<void> {
+  const { demoMail, demoVault } = await import("./demo.ts");
   api.useMail(demoMail(extra));
   enterDemo(demoVault());
 }

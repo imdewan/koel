@@ -23,6 +23,9 @@ const app = createApp({ mode: "web", db, secret: process.env.MAGPIE_SECRET ?? re
 app.use("*", async (c, next) => {
   await next();
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) c.header(k, v);
+  // Built files carry their hash in the name. Everything else is checked for a newer copy each time.
+  if (c.req.path.startsWith("/assets/")) c.header("Cache-Control", "public, max-age=31536000, immutable");
+  else if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-cache");
 });
 app.use("*", serveStatic({ root: "./dist" }));
 app.get("*", serveStatic({ path: "./dist/index.html" }));

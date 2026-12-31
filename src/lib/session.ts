@@ -1,6 +1,7 @@
 import { aesKey, b64, deriveMaster, deriveRecovery, type Kdf, newKdf, newRecoveryKey, open, openJson, random, seal, sealJson, sha256, wrapFor } from "../../shared/crypto.ts";
 import { emptyVault, type Vault } from "../../shared/types.ts";
 import { mergeVaults, normaliseVault } from "../../shared/vault.ts";
+import "./argon.ts";
 import { api, ApiError, whenExpired, whenRenewed } from "./api.ts";
 import * as idb from "./idb.ts";
 import { createStore } from "./store.ts";

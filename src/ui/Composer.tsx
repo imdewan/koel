@@ -193,7 +193,7 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
               <span className="from-shown"><Tile seed={profiles.find((p) => p.id === account?.profileId)?.seed ?? 1} size={14} />{account?.email}<Icon name="down" size={10} /></span>
             </div>
           )}
-          <Recipients name="To" value={d.to} onChange={(to) => patchDraft(d.id, { to })} after={!ccOpen && <button type="button" className="link" onClick={() => field("cc")}>Cc and Bcc</button>} />
+          <Recipients name="To" value={d.to} onChange={(to) => patchDraft(d.id, { to })} after={!ccOpen && <button type="button" className="link" tabIndex={-1} onClick={() => field("cc")}>Cc and Bcc</button>} />
           {ccOpen && <Recipients name="Cc" value={d.cc} onChange={(cc) => patchDraft(d.id, { cc })} />}
           {ccOpen && <Recipients name="Bcc" value={d.bcc} onChange={(bcc) => patchDraft(d.id, { bcc })} />}
           <div className="line subject-field">
@@ -234,9 +234,11 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
         <span className="sep" />
         <Tool icon="attach" label="Attach files" tip="above" onClick={() => files.current?.click()} />
         <Tool icon="snippet" label="Insert a snippet" tip="above" onClick={() => ui.set({ overlay: { kind: "snippets" } })} />
-        <Tool icon="bold" label="Bold" tip="above" onClick={() => format("bold")} />
-        <Tool icon="list" label="Bulleted list" tip="above" onClick={() => format("insertUnorderedList")} />
-        <Tool icon="link" label="Add the copied link" tip="above" onClick={link} />
+        <span className="formats">
+          <Tool icon="bold" label="Bold" tip="above" onClick={() => format("bold")} />
+          <Tool icon="list" label="Bulleted list" tip="above" onClick={() => format("insertUnorderedList")} />
+          <Tool icon="link" label="Add the copied link" tip="above" onClick={link} />
+        </span>
         <span className="grow" />
         <Tool icon="trash" label="Discard draft" tip="above" onClick={() => discardDraft(d.id)} />
       </div>
@@ -292,12 +294,12 @@ function Recipients({ name, value, onChange, after }: { name: "To" | "Cc" | "Bcc
           ref={input} value={text} aria-label={name} role="combobox" aria-expanded={open} aria-autocomplete="list" autoComplete="off" autoCapitalize="off" spellCheck={false}
           onFocus={() => setFocused(true)}
           onBlur={() => { setFocused(false); if (text.trim()) add(parsePeople(text)); }}
-          onChange={(e) => { setText(e.target.value); setAt(0); }}
+          onChange={(e) => { const t = e.target.value; if (/[,;]\s*$/.test(t)) return add(parsePeople(t)); setText(t); setAt(0); }}
           onPaste={(e) => { const t = e.clipboardData.getData("text"); if (/[,;\n<]/.test(t) || EMAIL.test(t.trim())) { e.preventDefault(); add(parsePeople(t)); } }}
           onKeyDown={(e) => {
             if (e.metaKey || e.ctrlKey) return;
             if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setAt((at + (e.key === "ArrowDown" ? 1 : -1) + found.length) % found.length); }
-            else if ((e.key === "Enter" || e.key === "Tab" || e.key === "," || e.key === ";") && text.trim()) { e.preventDefault(); add(open ? [{ name: found[at].name, email: found[at].email }] : parsePeople(text)); }
+            else if ((e.key === "Enter" || e.key === "Tab" || e.key === "," || e.key === ";") && text.trim()) { if (e.key !== "Tab") e.preventDefault(); add(open ? [{ name: found[at].name, email: found[at].email }] : parsePeople(text)); }
             else if (e.key === "Backspace" && !text && value.length) onChange(value.slice(0, -1));
             else if (e.key === "Escape" && open) { e.stopPropagation(); setText(""); }
           }}

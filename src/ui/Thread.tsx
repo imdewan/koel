@@ -4,7 +4,7 @@ import { api } from "../lib/api.ts";
 import { composeTo } from "../lib/boot.ts";
 import { handleKey, moveFocus, openThread, runCommand, setReader } from "../lib/commands.ts";
 import { hashSeed } from "../lib/dither.ts";
-import { allThreads, bodyNow, isMine, mailbox, type Msg, thread, type Thread } from "../lib/mailbox.ts";
+import { allThreads, bodyNow, isMine, mailbox, type Msg, thread, type Thread, wroteIt } from "../lib/mailbox.ts";
 import { compose, openDraft, reply } from "../lib/outbox.ts";
 import { prepareHtml } from "../lib/sanitize.ts";
 import { session, vault } from "../lib/session.ts";
@@ -145,7 +145,7 @@ const Message = memo(function Message({ m, open, on, flip, focus }: { m: Msg; op
       <header>
         <Tile seed={hashSeed(m.from.email)} size={30} />
         <div className="msg-who">
-          <b>{isMine(m.from.email) ? "Me" : m.from.name || m.from.email}</b>
+          <b>{wroteIt(m) ? "Me" : m.from.name || m.from.email}</b>
           <button type="button" className="to" aria-expanded={details} onClick={() => setDetails(!details)}>
             to {people.slice(0, 3).map(nameOf).join(", ") || "undisclosed people"}{people.length > 3 ? ` and ${people.length - 3} more` : ""}
             <Icon name="down" size={10} />

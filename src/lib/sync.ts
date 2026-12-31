@@ -281,17 +281,31 @@ function quietNow(a: Account): boolean {
   return q.from <= q.to ? m >= q.from && m < q.to : m >= q.from || m < q.to;
 }
 
+export function openFromNotice(id: string): void {
+  const m = message(id);
+  const t = m && thread(m.tid);
+  if (!t) return;
+  const a = vault().accounts.find((x) => x.id === m.acc);
+  ui.set({ profileId: a?.profileId ?? null, accountId: null, view: { kind: "inbox" }, split: t.cat, open: t.id, focus: t.id, settings: null, overlay: null });
+}
+
 function notify(a: Account, fresh: Msg[]): void {
   if (!vault().settings.notifications || quietNow(a) || typeof Notification === "undefined" || Notification.permission !== "granted") return;
   if (document.hasFocus()) return;
   const worth = fresh.filter((m) => !m.seen && thread(m.tid)?.cat === "important" && Date.now() - m.date < 3600_000);
   for (const m of worth.slice(0, 3)) {
-    const n = new Notification(m.from.name || m.from.email, { body: `${m.subject}\n${m.snippet}`.slice(0, 180), tag: m.id, silent: false });
-    n.onclick = () => {
-      window.focus();
-      window.magpie?.focus();
-      ui.set({ profileId: a.profileId, accountId: null, view: { kind: "inbox" }, split: thread(m.tid)?.cat ?? "important", open: m.tid, focus: m.tid, settings: null, overlay: null });
-    };
+    const title = m.from.name || m.from.email;
+    const options = { body: `${m.subject}\n${m.snippet}`.slice(0, 180), tag: m.id, data: m.id };
+    try {
+      new Notification(title, options).onclick = () => {
+        window.focus();
+        window.magpie?.focus();
+        openFromNotice(m.id);
+      };
+    } catch {
+      // Android only shows notifications through the service worker, which sends the click back here.
+      void navigator.serviceWorker?.ready.then((reg) => reg.showNotification(title, options));
+    }
   }
 }
 

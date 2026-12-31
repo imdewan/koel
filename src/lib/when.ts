@@ -92,7 +92,9 @@ export function presets(now = new Date()): { label: string; date: Date }[] {
   if (now.getDay() >= 1 && now.getDay() <= 4) out.push({ label: "This weekend", date: at(plus(now, 6 - now.getDay()), 9) });
   out.push({ label: "Next week", date: at(plus(now, (1 - now.getDay() + 7) % 7 || 7), MORNING) });
   out.push({ label: "In two weeks", date: at(plus(now, 14), MORNING) });
-  out.push({ label: "Next month", date: new Date(now.getFullYear(), now.getMonth() + 1, 1, MORNING) });
+  // Late in the month, the 1st is only days away. "Next month" should not mean tomorrow.
+  const first = new Date(now.getFullYear(), now.getMonth() + 1, 1, MORNING);
+  if (first.getTime() - out.at(-1)!.date.getTime() > 0) out.push({ label: "Next month", date: first });
   return out;
 }
 

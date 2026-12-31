@@ -108,6 +108,9 @@ function into(tid: string, m: Msg): void {
 
 const mine = new Set<string>();
 export const isMine = (email: string): boolean => mine.has(email.toLowerCase());
+/** Sent from this very account. Mail from one of your accounts to another still arrives like any other mail. */
+const own = new Map<string, Set<string>>();
+export const wroteIt = (m: Pick<Msg, "acc" | "from">): boolean => own.get(m.acc)?.has(m.from.email.toLowerCase()) ?? false;
 
 let rules = new Map<string, Category>();
 
@@ -143,7 +146,7 @@ function settle(): void {
       if (m.starred) starred = true;
       files += m.files;
       if (!m.draft) last = m;
-      if (!m.draft && !mine.has(m.from.email.toLowerCase())) inbound = m;
+      if (!m.draft && !wroteIt(m)) inbound = m;
     }
     threads.set(tid, { id: tid, acc: last.acc, msgs, last, inbound, date: last.date, unread, starred, files, cat: categorise(msgs, inbound), roles });
   }
@@ -156,6 +159,7 @@ export function refreshRules(): void {
   for (const a of vault().accounts) {
     mine.add(a.email.toLowerCase());
     mine.add(a.auth.user.toLowerCase());
+    own.set(a.id, new Set([a.email.toLowerCase(), a.auth.user.toLowerCase()]));
   }
   rules = new Map(vault().rules.map((r) => [r.id, r.cat]));
   for (const tid of threadMsgs.keys()) stale.add(tid);

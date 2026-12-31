@@ -54,7 +54,7 @@ function First() {
         <Button kind="solid" size="l" onClick={() => to("login")} autoFocus>Get started</Button>
         <Button size="l" onClick={() => to("sign-in")}>Sign in</Button>
       </div>
-      <button type="button" className="link" onClick={() => dissolve(() => openDemo())}>Look around with a demo inbox</button>
+      <button type="button" className="link" onClick={() => void import("../lib/demo.ts").then(() => dissolve(() => void openDemo()))}>Look around with a demo inbox</button>
     </div>
   );
 }

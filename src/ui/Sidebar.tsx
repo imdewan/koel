@@ -6,7 +6,7 @@ import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { go, scope, ui, type View } from "../lib/ui.ts";
 import { listing, unreadByProfile } from "../lib/view.ts";
-import { cx, Dots, Keys, Tile, Tool } from "./bits.tsx";
+import { Button, cx, Dots, Keys, Tile, Tool } from "./bits.tsx";
 import { Icon, type IconName, Mark } from "./icons.tsx";
 
 export function Sidebar() {
@@ -89,10 +89,11 @@ export function Sidebar() {
           <div className="foot">
             {!s.online && <p className="offline"><Icon name="offline" />Offline{waiting() ? `. ${waiting()} ${waiting() === 1 ? "change" : "changes"} waiting` : ""}</p>}
             {s.online && saving === "offline" && <p className="offline"><Icon name="offline" />Not synced yet</p>}
+            {s.update && <Button size="s" className="update" onClick={s.update}>Reload for the new version</Button>}
             <div className="foot-tools">
               <Tool id="settings" icon="settings" tip="above" />
               <Tool id="agents" icon="agent" tip="above" />
-              <Tool id="shortcuts" icon="snippet" tip="above" />
+              <Tool id="shortcuts" icon="keyboard" tip="above" />
               {!session.get().demo && <Tool id="lock" icon="lock" tip="above" />}
             </div>
           </div>

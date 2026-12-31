@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { cancelScheduled, compose, newMessage } from "../lib/outbox.ts";
 import { act, command, mac, openThread, runCommand, selectTo, toggleSelect } from "../lib/commands.ts";
 import { markDone, toggleStar } from "../lib/actions.ts";
-import { isMine, mailbox, type Thread } from "../lib/mailbox.ts";
+import { mailbox, wroteIt, type Thread } from "../lib/mailbox.ts";
 import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { loadMore, searchServers, warm } from "../lib/sync.ts";
@@ -17,11 +17,11 @@ import { Horizon } from "./scene.tsx";
 /** Who a conversation is with, the way a person would say it. */
 export function who(t: Thread, sent: boolean): string {
   if (sent || !t.inbound) {
-    const to = t.msgs.findLast((m) => isMine(m.from.email))?.to ?? t.last.to;
+    const to = t.msgs.findLast((m) => wroteIt(m))?.to ?? t.last.to;
     return `To ${to.map((a) => a.name || a.email).join(", ") || "nobody yet"}`;
   }
   const names = new Map<string, string>();
-  for (const m of t.msgs) if (!m.draft) names.set(m.from.email.toLowerCase(), isMine(m.from.email) ? "me" : m.from.name || m.from.email);
+  for (const m of t.msgs) if (!m.draft) names.set(m.from.email.toLowerCase(), wroteIt(m) ? "me" : m.from.name || m.from.email);
   if (names.size === 1) return [...names.values()][0];
   // The latest voice comes last, so the name people look for is never cut off in the middle.
   return [...names.values()].map((n) => (n.includes("@") ? n.split("@")[0] : n.split(" ")[0])).join(", ");

@@ -44,6 +44,8 @@ export type Ui = {
   sidebar: boolean;
   online: boolean;
   toasts: Toast[];
+  /** Set when a newer version is downloaded and waiting. Calling it switches over. */
+  update: (() => void) | null;
   syncing: Record<string, "busy" | string | undefined>;
   firstSync: Record<string, boolean>;
 };
@@ -62,6 +64,7 @@ export const ui = createStore<Ui>({
   sidebar: true,
   online: typeof navigator === "undefined" || navigator.onLine,
   toasts: [],
+  update: null,
   syncing: {},
   firstSync: {},
 });

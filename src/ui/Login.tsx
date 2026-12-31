@@ -165,6 +165,8 @@ export function Locked() {
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
+      // Typing again replaces the wrong password.
+      form.current?.querySelector("input")?.select();
       form.current?.animate([{ transform: "none" }, { transform: "translateX(-6px)" }, { transform: "translateX(5px)" }, { transform: "translateX(-3px)" }, { transform: "none" }], { duration: 260 });
     }
   };
