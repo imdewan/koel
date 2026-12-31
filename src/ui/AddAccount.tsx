@@ -19,14 +19,14 @@ export function Logo({ id, size = 18 }: { id: string; size?: number }) {
   return MARKS[id] ? <svg className="logo-mark" width={wide} height={wide} style={{ margin: (size - wide) / 2 }} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={MARKS[id]} /></svg> : <Icon name="mail" size={size} />;
 }
 
-type Props = { profileId?: string; accountId?: string; onDone?: () => void; onAdded?: (a: Account) => void; bare?: boolean; extra?: (typing: boolean) => ReactNode };
+type Props = { profileId?: string; accountId?: string; onDone?: () => void; onAdded?: (a: Account) => void; bare?: boolean; extra?: (typing: boolean) => ReactNode; /** An address to start with, when it is already known. */ first?: string };
 
 /** Pick a service or type an address, follow at most three steps, done. Server settings only appear when they are needed. */
-export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra }: Props) {
+export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra, first }: Props) {
   const fixing = vault().accounts.find((a) => a.id === accountId);
   const profiles = vault().profiles;
   const [pick, setPick] = useState<string | null>(fixing ? (providerById(fixing.provider)?.id ?? "other") : null);
-  const [email, setEmail] = useState(fixing?.email ?? "");
+  const [email, setEmail] = useState(fixing?.email ?? first ?? "");
   const [name, setName] = useState(fixing?.name ?? vault().accounts[0]?.name ?? "");
   const [pass, setPass] = useState("");
   const [login, setLogin] = useState("");

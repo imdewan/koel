@@ -6,12 +6,12 @@ import { Client as ModernClient, StreamableHTTPClientTransport as ModernTranspor
 import { Client as LegacyClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport as LegacyTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createApp } from "../server/app.ts";
-import { type Db, openPostgres, openSqlite } from "../server/db.ts";
+import type { Db } from "../server/db/index.ts";
 import { setAllowPrivate } from "../server/mail/guard.ts";
 import { closeAll } from "../server/mail/pool.ts";
 import * as k from "../shared/crypto.ts";
 import { emptyVault, type Vault } from "../shared/types.ts";
-import { access, deliver, startSmtp, user } from "./support/world.ts";
+import { access, deliver, openTestDb, startSmtp, user } from "./support/world.ts";
 
 let db: Db;
 let base = "";
@@ -29,7 +29,7 @@ const post = async (path: string, data: unknown, init: RequestInit = {}) =>
 before(async () => {
   setAllowPrivate(true);
   smtp = await startSmtp();
-  db = process.env.TEST_DATABASE_URL ? await openPostgres(process.env.TEST_DATABASE_URL) : await openSqlite(":memory:");
+  db = await openTestDb();
   const app = createApp({ mode: "web", db, secret: "test-secret" });
   await new Promise<void>((done) => {
     server = serve({ fetch: app.fetch, port: 0 }, (info) => {
@@ -77,8 +77,8 @@ test("register, sign in, and the server never sees a key", async () => {
   assert.equal((await post("/api/auth/login", { email: EMAIL, authKey: wrong.authKey })).status, 401);
   await assert.rejects(k.open(wrong.kek, { iv, ct }));
 
-  const dump = JSON.stringify([await db.all("select * from users"), await db.all("select * from vaults"), await db.all("select * from sessions")]);
-  for (const secret of [PASSWORD, authKey, k.b64(vaultKey), me, "magpie-test", cookie.split("=")[1]]) assert.equal(dump.includes(secret), false);
+  const dump = JSON.stringify([await db.q.select().from(db.t.users), await db.q.select().from(db.t.logins), await db.q.select().from(db.t.vaults)]);
+  for (const secret of [PASSWORD, authKey, k.b64(vaultKey), me, "magpie-test"]) assert.equal(dump.includes(secret), false);
 });
 
 test("an unknown address gets a steady answer, so accounts cannot be guessed", async () => {

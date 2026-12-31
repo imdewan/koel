@@ -2,7 +2,7 @@ import { aesKey, b64, deriveMaster, deriveRecovery, type Kdf, newKdf, newRecover
 import { emptyVault, type Vault } from "../../shared/types.ts";
 import { mergeVaults, normaliseVault } from "../../shared/vault.ts";
 import "./argon.ts";
-import { api, ApiError, whenExpired, whenRenewed } from "./api.ts";
+import { api, ApiError, type Me, whenExpired, whenRenewed } from "./api.ts";
 import * as idb from "./idb.ts";
 import { createStore } from "./store.ts";
 
@@ -69,10 +69,10 @@ export async function start(): Promise<void> {
 
 /* Creating, unlocking, signing in */
 
-export type NewLogin = { email: string; password: string; vault: Vault; synced: boolean };
+export type NewLogin = { email: string; password: string; vault: Vault; synced: boolean; google?: boolean };
 
 /** Make a master login. Returns the recovery key, which is shown once and stored nowhere. */
-export async function create({ email, password, vault: first, synced }: NewLogin): Promise<string> {
+export async function create({ email, password, vault: first, synced, google }: NewLogin): Promise<string> {
   const kdf = newKdf();
   const { authKey, kek } = await deriveMaster(password, kdf);
   const raw = random(32);
@@ -82,7 +82,7 @@ export async function create({ email, password, vault: first, synced }: NewLogin
   const recoveryWrapped = await pack(recovery.kek, raw);
   const data = await sealJson(await aesKey(raw), first);
   let version = 0;
-  if (synced) version = (await api.register({ email, kdf, authKey, wrapped, recoveryAuth: recovery.authKey, recoveryWrapped, vault: data })).version;
+  if (synced) version = (await (google ? api.setup : api.register)({ email, kdf, authKey, wrapped, recoveryAuth: recovery.authKey, recoveryWrapped, vault: data })).version;
   else await idb.put("meta", "recovery", { auth: await sha256(recovery.authKey), wrapped: recoveryWrapped });
   await begin(raw, { email, kdf, wrapped, vault: data, version, synced });
   return recoveryKey;
@@ -94,6 +94,15 @@ export async function signIn(email: string, password: string): Promise<void> {
   const got = await api.login(email, authKey);
   if (saved?.email !== email) await idb.clear("index", "bodies");
   await begin(await unpack(kek, got.wrapped), { email, kdf, wrapped: got.wrapped, vault: got.vault, version: got.version, synced: true });
+}
+
+/** Google already said who this is, so the password is only needed here, to open the vault. */
+export async function openAfterGoogle({ email, login }: Me, password: string): Promise<void> {
+  const { kdf, wrapped, vault: data, version } = login!;
+  const { kek } = await deriveMaster(password, kdf);
+  const raw = await unpack(kek, wrapped).catch(() => Promise.reject(new Error("That is not your master password.")));
+  await idb.clear("index", "bodies");
+  await begin(raw, { email, kdf, wrapped, vault: data, version, synced: true });
 }
 
 async function rawKey(password: string): Promise<{ raw: Uint8Array<ArrayBuffer>; authKey: string }> {

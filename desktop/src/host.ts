@@ -6,7 +6,7 @@ import { serve, type ServerType } from "@hono/node-server";
 import type { Hono } from "hono";
 import type { Config, MailAccess } from "../../shared/types.ts";
 import { createApp, notice } from "../../server/app.ts";
-import { type Db, openSqlite } from "../../server/db.ts";
+import { type Db, openSqlite } from "../../server/db/index.ts";
 import { setAllowPrivate } from "../../server/mail/guard.ts";
 import { type OAuthClients, oauthClients, setOAuthClients } from "../../server/mail/oauth-token.ts";
 
@@ -16,6 +16,7 @@ import { type OAuthClients, oauthClients, setOAuthClients } from "../../server/m
  */
 export type HostOptions = {
   dir: string;
+  migrations: string;
   port: number;
   clients: OAuthClients;
   bridge: Config["bridge"];
@@ -64,7 +65,7 @@ export class Host {
     // This is the person's own computer, so their own servers and Proton Bridge are fair to reach.
     setAllowPrivate(true);
     setOAuthClients(this.#o.clients);
-    this.#db = await openSqlite(this.#file("mail.db"));
+    this.#db = await openSqlite(this.#file("mail.db"), this.#o.migrations);
     await this.#listen();
     this.#build();
   }

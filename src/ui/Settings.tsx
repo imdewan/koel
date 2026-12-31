@@ -3,6 +3,7 @@ import { sha256 } from "../../shared/crypto.ts";
 import { newId, type Agent, type AgentEvent, type AgentScope, type Settings as Prefs, type Snippet } from "../../shared/types.ts";
 import { removeAccount } from "../lib/accounts.ts";
 import { api } from "../lib/api.ts";
+import { goToGoogle } from "../lib/google.ts";
 import { dissolve, hashSeed } from "../lib/dither.ts";
 import { messageCount } from "../lib/mailbox.ts";
 import { changePassword, deleteLogin, lock, newSecret, session, signOut, update, wrapForAgent } from "../lib/session.ts";
@@ -403,6 +404,21 @@ function Security() {
     const t = window.magpie?.touchId;
     if (t) void Promise.all([t.available(), t.enabled()]).then(([can, on]) => setTouch({ can, on }));
   }, []);
+  /** Null until the server has answered. */
+  const [google, setGoogle] = useState<boolean | null>(null);
+  const canGoogle = synced && !demo && !!api.config?.googleLogin;
+  useEffect(() => {
+    if (canGoogle) void api.me().then((me) => setGoogle(me.google), () => {});
+  }, [canGoogle]);
+  const flipGoogle = async (on: boolean) => {
+    try {
+      if (on) return await goToGoogle(true);
+      await api.leaveGoogle();
+      setGoogle(false);
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  };
   if (demo) return <Group title="Security"><p className="lead">The demo has no login. Everything in it disappears when you close it.</p></Group>;
   const change = async () => {
     if (next.length < 10) return setError("Use at least 10 characters.");
@@ -422,6 +438,7 @@ function Security() {
     <>
       <Group title="Master login" note={<>{email}. {synced ? "Your vault is encrypted on this device before it is synced, so the server cannot read it." : "Your vault is kept on this device only."}</>}>
         <Row label="Lock after no activity"><Choice label="Lock after" value={String(vault.settings.autoLockMinutes)} options={[{ id: "0", name: "Never" }, { id: "5", name: "5 min" }, { id: "30", name: "30 min" }, { id: "240", name: "4 hours" }]} onChange={(n) => setPref({ autoLockMinutes: Number(n) })} /></Row>
+        {google !== null && <Toggle on={google} label="Sign in with Google" note="Instead of typing your email. You still type your master password on a new device." onChange={(on) => void flipGoogle(on)} />}
         {touch.can && <Toggle on={touch.on} label="Unlock with Touch ID" note="Your master password is kept in this Mac's keychain." onChange={(on) => { if (on) setTouchPass(""); else void window.magpie!.touchId.disable().then(() => setTouch({ can: true, on: false })); }} />}
         {touchPass !== null && (
           <form noValidate className="help stack" onSubmit={async (e) => {

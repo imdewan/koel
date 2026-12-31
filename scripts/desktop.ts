@@ -20,6 +20,7 @@ await Promise.all([
 ]);
 // The page is served by the app itself, so the parts that only matter in a browser stay out.
 cpSync("dist", join(out, "ui"), { recursive: true, filter: (f) => !/(sw\.js|manifest\.webmanifest|\.map)$/.test(f) });
+cpSync("drizzle/sqlite", join(out, "drizzle/sqlite"), { recursive: true });
 for (const f of ["trayTemplate.png", "trayTemplate@2x.png", "icon.png"]) copyFileSync(join("brand", f), join(out, f));
 copyFileSync("brand/icon.png", join(out, "tray.png"));
 console.log("desktop/build is ready");

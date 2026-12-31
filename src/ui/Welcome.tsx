@@ -4,6 +4,7 @@ import { api } from "../lib/api.ts";
 import { openDemo } from "../lib/boot.ts";
 import { combo } from "../lib/commands.ts";
 import { dissolve } from "../lib/dither.ts";
+import { clearGoogle, forgetGoogle } from "../lib/google.ts";
 import { mailbox, messageCount } from "../lib/mailbox.ts";
 import { create, session, update } from "../lib/session.ts";
 import { finishSetup, setup, type Step, to } from "../lib/setup.ts";
@@ -12,7 +13,7 @@ import { ui } from "../lib/ui.ts";
 import { AddAccount } from "./AddAccount.tsx";
 import { Button, Choice, cx, Field, Keys, PasswordField, Tile, useMedia } from "./bits.tsx";
 import { Icon, Mark } from "./icons.tsx";
-import { NewRecoveryKey, Recover, RecoveryKey, ServerChoice, SignIn, Strength } from "./Login.tsx";
+import { NewRecoveryKey, Recover, RecoveryKey, ServerChoice, SignIn, Strength, WithGoogle } from "./Login.tsx";
 import { Bird } from "./scene.tsx";
 
 /** How much of the bird has arrived at each step. It is whole when the setup is. */
@@ -32,7 +33,7 @@ export function Welcome({ step }: { step: Step }) {
         <div className="welcome-step" key={step}>
           {step === "welcome" && <First />}
           {step === "sign-in" && <SignIn />}
-          {step === "recover" && <Recover back={() => to("sign-in")} />}
+          {step === "recover" && <Recover email={setup.get().google?.email} back={() => to("sign-in")} />}
           {step === "login" && <Login />}
           {step === "recovery" && <Recovery />}
           {step === "profiles" && <Profiles />}
@@ -60,7 +61,8 @@ function First() {
 }
 
 function Login() {
-  const [email, setEmail] = useState("");
+  const google = useStore(setup, (s) => s.google);
+  const [email, setEmail] = useState(google?.email ?? "");
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ email?: string; pass?: string } | null>(null);
@@ -73,7 +75,8 @@ function Login() {
     setError(null);
     try {
       setup.set({ active: true });
-      const recoveryKey = await create({ email: mail, password: pass, vault: emptyVault(), synced });
+      const recoveryKey = await create({ email: mail, password: pass, vault: emptyVault(), synced, google: !!google });
+      clearGoogle();
       setup.set({ recoveryKey });
       to("recovery");
     } catch (err) {
@@ -83,16 +86,19 @@ function Login() {
   };
   return (
     <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-      <h1>Create your master login</h1>
-      <p className="lead">This one password opens all your accounts. It never leaves this device, so nobody can reset it for you.</p>
-      <Field label="Email" type="email" value={email} onChange={setEmail} placeholder="name@example.com" autoComplete="username" autoCapitalize="off" autoFocus error={error?.email} hint="Only used as your login name." />
+      <h1>{google ? "Choose a master password" : "Create your master login"}</h1>
+      <p className="lead">{google ? `You are signed in as ${google.email}. Now pick the password that locks your mail. Google never sees it, and neither do we, so nobody can reset it for you.` : "This one password opens all your accounts. It never leaves this device, so nobody can reset it for you."}</p>
+      {!google && <WithGoogle />}
+      {google
+        ? <>{error?.email && <p className="note error" role="alert">{error.email}</p>}<input type="text" autoComplete="username" value={google.email} readOnly hidden /></>
+        : <Field label="Email" type="email" value={email} onChange={setEmail} placeholder="name@example.com" autoComplete="username" autoCapitalize="off" autoFocus={!api.config?.googleLogin} error={error?.email} hint="Only used as your login name." />}
       <div className="stack tight">
-        <PasswordField label="Master password" value={pass} onChange={setPass} autoComplete="new-password" error={error?.pass} />
+        <PasswordField label="Master password" value={pass} onChange={setPass} autoComplete="new-password" error={error?.pass} autoFocus={!!google} />
         <Strength value={pass} />
       </div>
       {!synced && <p className="note">This Magpie has no database, so your login stays in this browser and does not sync.</p>}
-      <ServerChoice />
-      <div className="sheet-foot start"><Button kind="solid" size="l" type="submit" busy={busy} disabled={!email || !pass}>Create login</Button><Button kind="quiet" size="l" onClick={() => to("welcome")}>Back</Button></div>
+      {!google && <ServerChoice />}
+      <div className="sheet-foot start"><Button kind="solid" size="l" type="submit" busy={busy} disabled={!email || !pass}>Create login</Button><Button kind="quiet" size="l" onClick={() => (google ? void forgetGoogle() : to("welcome"))}>{google ? "Use another account" : "Back"}</Button></div>
     </form>
   );
 }
@@ -155,6 +161,7 @@ function Profiles() {
 function Accounts() {
   const { profiles, accounts } = useStore(session, (s) => s.vault);
   const firstSync = useStore(ui, (s) => s.firstSync);
+  const google = useStore(setup, (s) => s.google);
   const [into, setInto] = useState(profiles[0]?.id ?? "");
   useStore(mailbox, (s) => s.version);
   const next = () => to(matchMedia("(pointer: coarse)").matches ? "done" : "practice");
@@ -171,7 +178,7 @@ function Accounts() {
       )}
       {profiles.length > 1 && <Choice label="Add to profile" value={into} options={profiles.map((p) => ({ id: p.id, name: p.name }))} onChange={setInto} />}
       <AddAccount
-        key={`${into}-${accounts.length}`} profileId={into} bare
+        key={`${into}-${accounts.length}`} profileId={into} bare first={accounts.length ? undefined : google?.email}
         onAdded={(a) => { const free = profiles.find((p) => p.id !== a.profileId && !session.get().vault.accounts.some((x) => x.profileId === p.id)); if (free) setInto(free.id); }}
         extra={(typing) => <Button kind={accounts.length && !typing ? "solid" : "quiet"} size="l" onClick={next}>{accounts.length ? "Continue" : "Skip for now"}</Button>}
       />

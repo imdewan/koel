@@ -1,12 +1,11 @@
 import { randomBytes } from "node:crypto";
+import { and, eq, gt } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { unwrapWith } from "../../shared/crypto.ts";
-import { clientIp, hash, sessionUser } from "../auth.ts";
-import { allow } from "../db.ts";
-import { body } from "../http.ts";
+import { allow } from "../db/index.ts";
+import { body, clientIp, hash, origin } from "../http.ts";
 import { pinnedFetch } from "../pinned.ts";
 import { ACCESS_LIFE, type AgentDeps, cleanScopes, issueTokens, SCOPES } from "./access.ts";
-import { origin } from "./mcp.ts";
 
 type Client = { id: string; name: string; redirects: string[]; verified?: string };
 
@@ -46,11 +45,13 @@ async function findClient(deps: AgentDeps, id: string): Promise<Client | null> {
       return null;
     }
   }
-  const [row] = await deps.db.all<{ id: string; name: string; redirects: string }>("select id, name, redirects from oauth_clients where id = $1", [id]);
+  const { q, t } = deps.db;
+  const [row] = await q.select().from(t.oauthClients).where(eq(t.oauthClients.id, id));
   return row ? { id: row.id, name: row.name, redirects: JSON.parse(row.redirects) } : null;
 }
 
 export function oauthRoutes(deps: AgentDeps): Hono {
+  const { q, t } = deps.db;
   const app = new Hono();
   const base = (c: Context) => origin(c, deps.publicUrl);
   const fail = (c: Context, error: string, description: string, status: 400 | 401 | 429 = 400) => c.json({ error, error_description: description }, status);
@@ -84,7 +85,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
     if (!redirects.length || !redirects.every(isRedirect)) return fail(c, "invalid_redirect_uri", "Redirect addresses must use https, a loopback address or an app's own scheme.");
     const id = `mgc_${randomBytes(16).toString("base64url")}`;
     const name = cleanName(b.client_name) || "An agent";
-    await deps.db.run("insert into oauth_clients (id, name, redirects, created_at) values ($1, $2, $3, $4)", [id, name, JSON.stringify(redirects), Date.now()]);
+    await q.insert(t.oauthClients).values({ id, name, redirects: JSON.stringify(redirects), createdAt: Date.now() });
     return c.json({ client_id: id, client_id_issued_at: Math.floor(Date.now() / 1000), client_name: name, redirect_uris: redirects, grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }, 201);
   });
 
@@ -109,7 +110,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
   });
 
   app.get("/api/agents/client", async (c) => {
-    if (!(await sessionUser(c, deps.db))) return c.json({ error: "Sign in first." }, 401);
+    if (!(await deps.login.user(c))) return c.json({ error: "Sign in first." }, 401);
     const client = await findClient(deps, c.req.query("id") ?? "");
     const redirect = c.req.query("redirect_uri") ?? "";
     if (!client || !isRedirect(redirect) || !client.redirects.some((r) => matches(r, redirect))) return c.json({ error: "Magpie does not know this agent." }, 404);
@@ -119,7 +120,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
 
   /** Called by the app after the person approves. The code itself wraps the vault key until it is redeemed. */
   app.post("/api/agents/approve", async (c) => {
-    const userId = await sessionUser(c, deps.db);
+    const userId = await deps.login.user(c);
     if (!userId) return c.json({ error: "Sign in first." }, 401);
     const b = await body(c);
     const client = await findClient(deps, String(b.clientId));
@@ -129,7 +130,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
       userId, clientId: client.id, name: cleanName(b.name) || client.name, redirectUri: b.redirectUri, challenge: b.challenge, wrap: b.wrap,
       scopes: cleanScopes(b.scopes), profiles: Array.isArray(b.profiles) ? b.profiles.map(String).slice(0, 50) : [],
     };
-    await deps.db.run("insert into oauth_codes (hash, payload, expires_at) values ($1, $2, $3)", [b.codeHash, JSON.stringify(payload), Date.now() + 300_000]);
+    await q.insert(t.oauthCodes).values({ hash: b.codeHash, payload: JSON.stringify(payload), expiresAt: Date.now() + 300_000 });
     return c.json({ iss: base(c) });
   });
 
@@ -139,39 +140,36 @@ export function oauthRoutes(deps: AgentDeps): Hono {
     const form = Object.fromEntries(new URLSearchParams(await c.req.text()));
     if (form.grant_type === "authorization_code") {
       const key = hash(form.code ?? "");
-      const [row] = await deps.db.all<{ payload: string }>("delete from oauth_codes where hash = $1 and expires_at > $2 returning payload", [key, Date.now()]);
+      const [row] = await q.delete(t.oauthCodes).where(and(eq(t.oauthCodes.hash, key), gt(t.oauthCodes.expiresAt, Date.now()))).returning({ payload: t.oauthCodes.payload });
       if (!row) return fail(c, "invalid_grant", "That code was already used or has expired.");
       const p = JSON.parse(row.payload);
       if (form.client_id !== p.clientId || form.redirect_uri !== p.redirectUri || hash(form.code_verifier ?? "") !== p.challenge) return fail(c, "invalid_grant", "That code belongs to a different request.");
       const vaultKey = await unwrapWith(form.code, p.wrap);
       const agentId = randomBytes(9).toString("base64url");
-      await deps.db.run("insert into agents (id, user_id, name, scopes, profiles, via, created_at) values ($1, $2, $3, $4, $5, 'oauth', $6)", [agentId, p.userId, p.name, JSON.stringify(p.scopes), JSON.stringify(p.profiles), Date.now()]);
-      const t = await issueTokens(deps.db, agentId, vaultKey);
-      return c.json({ access_token: t.access, token_type: "Bearer", expires_in: ACCESS_LIFE / 1000, refresh_token: t.refresh, scope: p.scopes.join(" ") });
+      await q.insert(t.agents).values({ id: agentId, userId: p.userId, name: p.name, scopes: JSON.stringify(p.scopes), profiles: JSON.stringify(p.profiles), via: "oauth", createdAt: Date.now() });
+      const pair = await issueTokens(deps.db, agentId, vaultKey);
+      return c.json({ access_token: pair.access, token_type: "Bearer", expires_in: ACCESS_LIFE / 1000, refresh_token: pair.refresh, scope: p.scopes.join(" ") });
     }
     if (form.grant_type === "refresh_token") {
       const key = hash(form.refresh_token ?? "");
-      const [row] = await deps.db.all<{ agent_id: string; wrap: string; scopes: string }>(
-        "select t.agent_id, t.wrap, a.scopes from agent_tokens t join agents a on a.id = t.agent_id where t.hash = $1 and t.kind = 'refresh' and t.expires_at > $2",
-        [key, Date.now()],
-      );
+      const { agents, agentTokens: tokens } = t;
+      const [row] = await q.select({ agentId: agents.id, scopes: agents.scopes, wrap: tokens.wrap }).from(tokens).innerJoin(agents, eq(agents.id, tokens.agentId))
+        .where(and(eq(tokens.hash, key), eq(tokens.kind, "refresh"), gt(tokens.expiresAt, Date.now())));
       if (!row) return fail(c, "invalid_grant", "This connection has ended. Connect to Magpie again.");
       const vaultKey = await unwrapWith(form.refresh_token, row.wrap);
-      const t = await issueTokens(deps.db, row.agent_id, vaultKey);
+      const pair = await issueTokens(deps.db, row.agentId, vaultKey);
       // A short overlap, so a reply lost on the way does not cut the agent off.
-      await deps.db.run("update agent_tokens set expires_at = $1 where hash = $2 and expires_at > $1", [Date.now() + 120_000, key]);
-      return c.json({ access_token: t.access, token_type: "Bearer", expires_in: ACCESS_LIFE / 1000, refresh_token: t.refresh, scope: JSON.parse(row.scopes).join(" ") });
+      const soon = Date.now() + 120_000;
+      await q.update(tokens).set({ expiresAt: soon }).where(and(eq(tokens.hash, key), gt(tokens.expiresAt, soon)));
+      return c.json({ access_token: pair.access, token_type: "Bearer", expires_in: ACCESS_LIFE / 1000, refresh_token: pair.refresh, scope: JSON.parse(row.scopes).join(" ") });
     }
     return fail(c, "unsupported_grant_type", "Use authorization_code or refresh_token.");
   });
 
   app.post("/oauth/revoke", async (c) => {
     const form = Object.fromEntries(new URLSearchParams(await c.req.text()));
-    const [row] = await deps.db.all<{ agent_id: string }>("select agent_id from agent_tokens where hash = $1", [hash(form.token ?? "")]);
-    if (row) {
-      await deps.db.run("delete from agent_tokens where agent_id = $1", [row.agent_id]);
-      await deps.db.run("delete from agents where id = $1", [row.agent_id]);
-    }
+    const [row] = await q.select({ agentId: t.agentTokens.agentId }).from(t.agentTokens).where(eq(t.agentTokens.hash, hash(form.token ?? "")));
+    if (row) await q.delete(t.agents).where(eq(t.agents.id, row.agentId));
     return c.body(null, 200);
   });
 

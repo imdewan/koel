@@ -228,7 +228,10 @@ export type Config = {
   /** Whether this server can hold encrypted vaults, so sign-in works on every device. */
   sync: boolean;
   syncServer?: string;
+  /** Which providers can add an email account by signing in. */
   oauth: { google: boolean; microsoft: boolean };
+  /** Whether the master login itself can start with a Google account. */
+  googleLogin: boolean;
   maxAttachmentBytes: number;
   mcp: string;
   /** Desktop only: how a local agent starts the bundled stdio bridge. */

@@ -58,6 +58,7 @@ const watcher = new Watcher((id) => send("mail", id));
 const returns = new Set<string>();
 const host = new Host({
   dir: app.getPath("userData"),
+  migrations: join(app.getAppPath(), "build", "drizzle"),
   port: Number(process.env.MAGPIE_PORT) || PORT,
   clients: CLIENTS,
   // The bridge is started by other programs, so it has to be a plain file outside the app's archive.

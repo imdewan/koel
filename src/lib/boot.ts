@@ -1,5 +1,6 @@
 import { clearHistory, clearQueue, loadQueue } from "./actions.ts";
 import { api } from "./api.ts";
+import { backFromGoogle } from "./google.ts";
 import { load, mailbox, refreshRules, reset } from "./mailbox.ts";
 import { compose, loadDrafts, newMessage } from "./outbox.ts";
 import { enterDemo, onClose, onOpen, session, start } from "./session.ts";
@@ -128,4 +129,5 @@ export async function boot(): Promise<void> {
   // The saved copy opens without waiting for the server, so a good connection is never needed to read mail.
   await start();
   if (session.get().status === "new") await config;
+  await backFromGoogle();
 }

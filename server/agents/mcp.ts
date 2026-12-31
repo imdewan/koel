@@ -1,6 +1,6 @@
 import { type Context, Hono } from "hono";
 import type { AgentScope } from "../../shared/types.ts";
-import { body, type Json } from "../http.ts";
+import { body, type Json, origin } from "../http.ts";
 import { MailError } from "../mail/errors.ts";
 import { authenticate, type AgentDeps, type AgentSession, log } from "./access.ts";
 import { TOOLS, toolsFor } from "./tools.ts";
@@ -98,12 +98,6 @@ async function answer(c: Context, deps: AgentDeps, session: AgentSession, msg: J
   }
 }
 
-export function origin(c: Context, publicUrl?: string): string {
-  if (publicUrl) return publicUrl.replace(/\/$/, "");
-  const url = new URL(c.req.url);
-  const proto = c.req.header("x-forwarded-proto") ?? url.protocol.replace(":", "");
-  return `${proto}://${c.req.header("x-forwarded-host") ?? c.req.header("host") ?? url.host}`;
-}
 
 export function unauthorized(c: Context, deps: AgentDeps): Response {
   const base = origin(c, deps.publicUrl);

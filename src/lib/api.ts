@@ -121,6 +121,8 @@ const live: MailApi = {
 };
 
 type Opened = { wrapped: string; vault: string; version: number };
+/** Who this browser is signed in as. `login` is missing until a master password has been chosen. */
+export type Me = { email: string; google: boolean; login?: Opened & { kdf: Kdf } };
 
 export const api = {
   config: null as Config | null,
@@ -137,6 +139,10 @@ export const api = {
   probe: (access: MailAccess) => post<{ folders: Folder[] }>("/api/mail/probe", { access: accessOf(access) }),
   params: async (email: string) => (await post<{ kdf: Kdf }>("/api/auth/params", { email })).kdf,
   register: (data: object) => post<{ version: number }>("/api/auth/register", data),
+  me: async () => (await request("GET", "/api/auth/me")).json() as Promise<Me>,
+  google: (join: boolean) => post<{ url: string }>("/api/auth/google", { join }),
+  leaveGoogle: () => request("DELETE", "/api/auth/google"),
+  setup: (data: object) => post<{ version: number }>("/api/auth/setup", data),
   login: (email: string, authKey: string) => post<Opened>("/api/auth/login", { email, authKey }),
   recover: (email: string, recoveryAuth: string) => post<{ recoveryWrapped: string; vault: string; version: number }>("/api/auth/recover", { email, recoveryAuth }),
   changePassword: (data: object) => post("/api/auth/password", data),

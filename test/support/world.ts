@@ -1,4 +1,5 @@
 /** A small working mail world: a real Dovecot for IMAP, and an SMTP server that delivers into it. */
+import { type Db, openPostgres, openSqlite } from "../../server/db/index.ts";
 import { ImapFlow } from "imapflow";
 import { SMTPServer } from "smtp-server";
 import type { MailAccess } from "../../shared/types.ts";
@@ -64,4 +65,7 @@ export function startSmtp(port = 0, starttls = false): Promise<{ port: number; s
 }
 
 let n = 0;
-export const user = (name: string) => `${name}${Date.now().toString(36)}${n++}@test.local`;
+export const user = (name: string) => `${name}${Date.now().toString(36)}${process.pid.toString(36)}${n++}@test.local`;
+
+/** SQLite in memory, or the Postgres named by TEST_DATABASE_URL. */
+export const openTestDb = (): Promise<Db> => (process.env.TEST_DATABASE_URL ? openPostgres(process.env.TEST_DATABASE_URL) : openSqlite(":memory:"));
