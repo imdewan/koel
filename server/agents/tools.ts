@@ -88,6 +88,8 @@ function brief(a: Account, path: string, h: Header) {
     starred: h.starred,
     category: h.cat,
     attachments: h.files,
+    // Whether the person's mail provider could confirm the domain in "from". Left out when it did not say.
+    ...(h.auth ? { sender: h.auth === "pass" ? "confirmed" : "could not be confirmed, may be fake" } : {}),
   };
 }
 

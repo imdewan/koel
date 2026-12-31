@@ -16,6 +16,8 @@ export type Credentials =
       provider: "google" | "microsoft";
       user: string;
       refresh: string;
+      /** Which registered app the sign-in was made with. Only that one can renew it. */
+      client?: string;
       access?: string;
       expires?: number;
     };
@@ -151,8 +153,13 @@ export type Header = {
   files: number;
   cat: Category;
   unsub?: { http?: string; mail?: string; oneClick: boolean };
+  /** What the mail provider found when it checked that this came from the domain it names. */
+  auth?: "pass" | "fail";
   size: number;
 };
+
+/** A logo that an authority has confirmed belongs to the owner of a domain. */
+export type Mark = { src: string; owner: string; by: string; trademark: boolean };
 
 export type FolderState = {
   validity: string;
@@ -225,7 +232,7 @@ export type Config = {
   maxAttachmentBytes: number;
   mcp: string;
   /** Desktop only: how a local agent starts the bundled stdio bridge. */
-  bridge?: { command: string; args: string[] };
+  bridge?: { command: string; args: string[]; env: Record<string, string> };
 };
 
 export const DEFAULT_SETTINGS: Settings = {

@@ -68,7 +68,7 @@ export function removeAccount(id: string): void {
   if (ui.get().accountId === id) ui.set({ accountId: null });
 }
 
-type OAuthResult = { ok?: boolean; state?: string; provider: "google" | "microsoft"; refresh: string; email: string; name: string; picture?: string; error?: string };
+type OAuthResult = { ok?: boolean; state?: string; provider: "google" | "microsoft"; refresh: string; client?: string; email: string; name: string; picture?: string; error?: string };
 
 /** Sign in at Google or Microsoft in a small window, and wait for it to report back. */
 export async function oauthSignIn(provider: "google" | "microsoft", email: string, signal?: AbortSignal): Promise<OAuthResult> {

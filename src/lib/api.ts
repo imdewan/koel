@@ -58,7 +58,7 @@ async function mail<T>(a: Account, path: string, data: object, signal?: AbortSig
 }
 
 export type Discovery = { provider: string; name: string; imap: MailAccess["imap"]; smtp: MailAccess["smtp"]; user: "email" | "local"; method: string; sure: boolean; alt?: Pick<MailAccess, "imap" | "smtp">[] };
-export type Picture = { src: string; logo?: true };
+export type Picture = { src: string; logo?: true; mark?: { owner: string; by: string; trademark: boolean } };
 export type RemoteTerms = { text?: string; from?: string; to?: string; subject?: string; after?: number; before?: number; unread?: boolean; starred?: boolean; attachment?: boolean };
 
 /** Everything the app asks of a mailbox. The demo swaps in its own version of this. */

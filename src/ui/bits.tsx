@@ -1,7 +1,7 @@
 import { type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { caps, command, runCommand, titleOf } from "../lib/commands.ts";
 import { hashSeed, tile } from "../lib/dither.ts";
-import { usePicture } from "../lib/pictures.ts";
+import { proofOf, usePicture } from "../lib/pictures.ts";
 import { isDark } from "../lib/theme.ts";
 import { Icon, type IconName } from "./icons.tsx";
 
@@ -59,16 +59,30 @@ export function Tile({ seed, size = 20, label }: { seed: number; size?: number; 
 }
 
 /** A person or a company: their picture when there is one, and their own pattern until then. */
-export function Face({ email, size = 20, look = true }: { email: string; size?: number; look?: boolean }) {
-  const pic = usePicture(email, look);
+export function Face({ email, size = 20, look = true, auth }: { email: string; size?: number; look?: boolean; auth?: "pass" | "fail" }) {
+  const found = usePicture(email, look && auth !== "fail");
+  // Mail that only pretends to be from someone does not get to wear their face.
+  const pic = auth === "fail" ? null : found;
   const [bad, setBad] = useState(false);
   // Site icons are often tiny. They sit at their own size on the tile rather than being blown up.
   const [pad, setPad] = useState(0);
   return (
     <i className="face-pic" style={{ width: size, height: size }}>
       <Tile seed={hashSeed(email.toLowerCase())} size={size} />
-      {pic && !bad && <img key={pic.src.length} className={pic.logo ? "logo" : undefined} src={pic.src} alt="" draggable={false} style={pic.logo ? { padding: Math.max(size * 0.14, pad) } : undefined} onLoad={(e) => pic.logo && setPad((size - e.currentTarget.naturalWidth) / 2)} onError={() => setBad(true)} />}
+      {pic && !bad && <img key={pic.src.length} className={pic.mark ? "certified" : pic.logo ? "logo" : undefined} src={pic.src} alt="" draggable={false} style={pic.logo && !pic.mark ? { padding: Math.max(size * 0.14, pad) } : undefined} onLoad={(e) => pic.logo && !pic.mark && setPad((size - e.currentTarget.naturalWidth) / 2)} onError={() => setBad(true)} />}
     </i>
+  );
+}
+
+/** The check mark next to a sender who has proven who they are. It says why when pointed at or pressed. */
+export function Verified({ email, auth, size = 15 }: { email: string; auth?: "pass" | "fail"; size?: number }) {
+  const proof = proofOf(email, auth, usePicture(email));
+  if (!proof) return null;
+  return (
+    <button type="button" className={cx("verified", proof.gold && "gold")} aria-label={`${proof.strong}. ${proof.text}`} onClick={(e) => e.stopPropagation()}>
+      <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true"><path className="seal" d="M8 .6l1.9 1.3 2.3-.1.6 2.2 1.9 1.3-.8 2.2.8 2.1-1.9 1.4-.6 2.2-2.3-.1L8 14.4l-1.9-1.3-2.3.1-.6-2.2-1.9-1.4.8-2.1-.8-2.2 1.9-1.3.6-2.2 2.3.1z" /><path className="tick" d="M5.2 7.7l2 2 3.7-4" /></svg>
+      <span className="proof" role="tooltip"><b>{proof.strong}</b>{proof.text}</span>
+    </button>
   );
 }
 

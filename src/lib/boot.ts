@@ -51,6 +51,13 @@ function openFromLink(): void {
   if (session.get().vault.accounts.length) composeTo(mailto ?? "");
 }
 
+let later: string | null = null;
+/** From the desktop shell: a mail link was clicked somewhere, perhaps while this was still locked. */
+export function openMailLink(link: string): void {
+  if (session.get().status !== "open") later = link;
+  else if (session.get().vault.accounts.length) composeTo(link);
+}
+
 export function composeTo(link: string): void {
   const [address, query] = link.replace(/^mailto:/i, "").split("?");
   const q = new URLSearchParams(query ?? "");
@@ -79,6 +86,8 @@ onOpen(() => {
     followVault();
     window.magpie?.watch(session.get().vault.accounts.map((a) => ({ id: a.id, access: { imap: a.imap, smtp: a.smtp, auth: a.auth } })));
     openFromLink();
+    if (later) openMailLink(later);
+    later = null;
   })();
 });
 onClose(() => {

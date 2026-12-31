@@ -82,7 +82,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra 
     try {
       const got = await oauthSignIn(provider.oauth!, email, stop.signal);
       const address = got.email || email;
-      const auth: Credentials = { type: "oauth", provider: provider.oauth!, user: address, refresh: got.refresh };
+      const auth: Credentials = { type: "oauth", provider: provider.oauth!, user: address, refresh: got.refresh, client: got.client };
       finish(await tryLogin({ ...setupFor(provider, address), name: got.name, picture: got.picture }, auth), auth);
     } catch (err) {
       if (!stop.signal.aborted) setError({ on: "form", text: (err as Error).message });

@@ -39,6 +39,24 @@ code, pre { font-family: "Geist Mono", ui-monospace, monospace; font-size: .92em
 .face-pic { position: relative; display: inline-block; flex: none; }
 .face-pic > img:not(.tile) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 5px; background: #fff; filter: grayscale(1) contrast(1.04); animation: fade .18s; transition: filter .25s; }
 .face-pic > img.logo { object-fit: contain; }
+.face-pic > img.certified { filter: none; }
+.verified { position: relative; display: inline-grid; flex: none; border-radius: 50%; outline-offset: 1px; }
+.verified svg { display: block; }
+.verified .seal { fill: var(--text); stroke: var(--text); stroke-width: 1.2; stroke-linejoin: round; }
+.verified .tick { fill: none; stroke: var(--bg); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.verified.gold .seal { fill: #e0ac2b; stroke: #e0ac2b; }
+.verified.gold .tick { stroke: #0a0a0a; }
+.proof { position: absolute; z-index: 40; left: 50%; top: calc(100% + 9px); width: 264px; margin-left: -42px; padding: 11px 13px; border-radius: 10px; background: var(--panel); box-shadow: var(--shadow); color: var(--soft); font: 400 12.5px/1.5 Geist, sans-serif; letter-spacing: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; opacity: 0; visibility: hidden; transform: translateY(-3px); transition: opacity .12s, transform .16s var(--out), visibility .12s; pointer-events: none; }
+.proof b { display: block; color: var(--text); }
+.verified:hover .proof, .verified:focus .proof { opacity: 1; visibility: visible; transform: none; transition-delay: .12s; }
+.contact .proof { left: auto; right: -8px; margin: 0; }
+.msg-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.msg-name > b, .msg-name > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.msg-name > b { flex: 0 1 auto; }
+.msg-name > small { flex: 1 1 0; }
+.doubt { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px 42px; padding: 10px 13px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 13px; color: var(--soft); }
+.doubt b { color: var(--text); }
+.doubt .icon { margin-top: 2px; color: var(--text); }
 .contact .face-pic > img { border-radius: 11px !important; }
 .contact .face-pic:hover > img, .card-head:hover .face-pic > img, .msg header .face-pic:hover > img { filter: none; }
 .tile { flex: none; display: block; image-rendering: pixelated; border-radius: 5px; }
@@ -287,7 +305,7 @@ article.msg { animation: fade .16s; }
 
 .contact { width: 264px; border-left: 1px solid var(--line); padding: 34px 22px; overflow-y: auto; display: flex; flex-direction: column; align-items: flex-start; }
 .contact .tile { border-radius: 9px; }
-.contact h2 { font-size: 16px; font-weight: 600; letter-spacing: -.01em; margin-top: 14px; }
+.contact h2 { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 600; letter-spacing: -.01em; margin-top: 14px; }
 .address { color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
 .address:hover { color: var(--text); }
 .also { font-size: 12.5px; color: var(--faint); margin-top: 8px; }

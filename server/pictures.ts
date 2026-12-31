@@ -1,10 +1,14 @@
+import { companyOf } from "../shared/known.ts";
+import type { Mark } from "../shared/types.ts";
+import { findMark, siteOf } from "./marks.ts";
+
 /**
  * Pictures of the people in a conversation. A person's own picture comes from Gravatar, found by a hash of
- * the address. A company's comes from its website icon, through DuckDuckGo. The request comes from this server,
- * not from the person's browser, and the sender's own servers are never contacted: that would tell them their
- * mail had been opened.
+ * the address. A company's comes from the certificate it publishes for its logo, or else from its website icon,
+ * through DuckDuckGo or Google. Companies are looked up by their main domain, seldom, and when mail arrives rather than
+ * when it is read, so nobody can tell from it whether a message was opened.
  */
-export type Picture = { src: string; logo?: true };
+export type Picture = { src: string; logo?: true; mark?: Omit<Mark, "src"> };
 type Ask = { h: string; d?: string };
 
 const KINDS = /^image\/(png|jpe?g|gif|webp|x-icon|vnd\.microsoft\.icon)$/i;
@@ -40,7 +44,16 @@ const person = (h: string) => remembered(`p:${h}`, async () => {
   return src ? { src } : null;
 });
 const company = (d: string) => remembered(`d:${d}`, async () => {
-  const src = await image(`https://icons.duckduckgo.com/ip3/${d}.ico`);
+  const mark = await findMark(d).catch(() => null);
+  if (mark) {
+    const { src, ...about } = mark;
+    return { src, logo: true, mark: about };
+  }
+  // Google's copy is larger and covers more of the big names. It is only told about companies on our own list.
+  const known = companyOf(d)?.domains[0];
+  let src: string | null = null;
+  if (known) for (const site of [known, `www.${known}`]) src ??= await image(`https://www.google.com/s2/favicons?domain=${site}&sz=128`).catch(() => null);
+  src ??= await image(`https://icons.duckduckgo.com/ip3/${known ?? d}.ico`);
   return src ? { src, logo: true } : null;
 });
 
@@ -51,7 +64,10 @@ export async function pictures(asked: unknown): Promise<Record<string, Picture |
   const next = async (): Promise<void> => {
     for (let x = list.pop(); x; x = list.pop()) {
       try {
-        out[x.h] = (await person(x.h)) ?? (x.d ? await company(x.d) : null);
+        const site = x.d && siteOf(x.d);
+        const logo = site ? await company(site) : null;
+        // A confirmed logo comes first. Anyone can give an address any picture at Gravatar.
+        out[x.h] = logo?.mark ? logo : ((await person(x.h)) ?? logo);
       } catch {
         // Not reachable now. The app asks again later.
       }

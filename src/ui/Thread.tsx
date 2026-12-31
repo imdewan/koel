@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Address, AttachmentInfo, Body } from "../../shared/types.ts";
 import { api } from "../lib/api.ts";
 import { composeTo } from "../lib/boot.ts";
@@ -14,7 +14,7 @@ import { isDark } from "../lib/theme.ts";
 import { go, ui } from "../lib/ui.ts";
 import { listing } from "../lib/view.ts";
 import { fullDate, shortDate } from "../lib/when.ts";
-import { Button, bytes, cx, Dots, Face, Keys, Tool, useCopy } from "./bits.tsx";
+import { Button, bytes, cx, Dots, Face, Keys, Tool, useCopy, Verified } from "./bits.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon } from "./icons.tsx";
 import { bare } from "./List.tsx";
@@ -133,7 +133,7 @@ const Message = memo(function Message({ m, open, on, flip, focus }: { m: Msg; op
   if (!open) {
     return (
       <button type="button" id={`m-${m.id}`} data-menu="message" data-id={m.id} className={cx("msg folded", on && "on")} onClick={() => { flip(m.id); focus(m.id); }}>
-        <Face email={m.from.email} size={22} />
+        <Face email={m.from.email} size={22} auth={m.auth} />
         <b>{nameOf(m.from)}</b>
         <span className="snip">{m.snippet}</span>
         <time>{shortDate(m.date)}</time>
@@ -144,9 +144,9 @@ const Message = memo(function Message({ m, open, on, flip, focus }: { m: Msg; op
   return (
     <article id={`m-${m.id}`} data-menu="message" data-id={m.id} className={cx("msg", on && "on")} onClick={() => focus(m.id)}>
       <header>
-        <Face email={m.from.email} size={30} />
+        <Face email={m.from.email} size={30} auth={m.auth} />
         <div className="msg-who">
-          <b>{wroteIt(m) ? "Me" : m.from.name || m.from.email}</b>
+          <span className="msg-name"><b>{wroteIt(m) ? "Me" : m.from.name || m.from.email}</b><Verified email={m.from.email} auth={m.auth} />{!wroteIt(m) && m.from.name && <small>{m.from.email}</small>}</span>
           <button type="button" className="to" aria-expanded={details} onClick={() => setDetails(!details)}>
             to {people.slice(0, 3).map(nameOf).join(", ") || "undisclosed people"}{people.length > 3 ? ` and ${people.length - 3} more` : ""}
             <Icon name="down" size={10} />
@@ -167,6 +167,7 @@ const Message = memo(function Message({ m, open, on, flip, focus }: { m: Msg; op
           <dt>Date</dt><dd>{fullDate(m.date)}</dd>
         </dl>
       )}
+      {m.auth === "fail" && !wroteIt(m) && <p className="doubt"><Icon name="spam" size={14} /><span>Your mail provider could not confirm that this came from <b>{m.from.email.split("@")[1]}</b>. Be careful with its links and requests.</span></p>}
       <Content m={m} />
     </article>
   );
@@ -384,11 +385,12 @@ function Contact({ people, account, t }: { people: Address[]; account: string; t
     return out.sort((a, b) => b.date - a.date).slice(0, 5);
   }, [p?.email, t.id, version]);
   if (!p) return <aside className="contact" />;
+  const auth = t.msgs.findLast((m) => m.from.email.toLowerCase() === p.email.toLowerCase())?.auth;
   return (
     <aside className="contact" aria-label={`About ${p.name || p.email}`}>
-      <Face email={p.email} size={56} />
-      <h2>{p.name || p.email.split("@")[0]}</h2>
-      <button type="button" className="address" data-menu="person" data-id={p.email} data-name={p.name} onClick={() => copy(p.email)} title="Copy address">{copied ? "Copied" : p.email}</button>
+      <Face email={p.email} size={56} auth={auth} />
+      <h2>{p.name || p.email.split("@")[0]}<Verified email={p.email} auth={auth} size={16} /></h2>
+      <button type="button" className="address" data-menu="person" data-id={p.email} data-name={p.name} onClick={() => copy(p.email)} title="Copy address">{copied ? "Copied" : p.email.split(/(?<=[@.])/).map((x, i) => <Fragment key={i}>{x}<wbr /></Fragment>)}</button>
       {people.length > 1 && <p className="also">With {people.slice(1, 4).map((a) => a.name || a.email).join(", ")}{people.length > 4 ? ` and ${people.length - 4} more` : ""}</p>}
       {recent.length > 0 && (
         <>

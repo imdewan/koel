@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { composeTo } from "../lib/boot.ts";
+import { openMailLink } from "../lib/boot.ts";
 import { handleKey, runCommand } from "../lib/commands.ts";
 import { dissolve } from "../lib/dither.ts";
 import { leaveDemo, lock, session, touch } from "../lib/session.ts";
 import { setup } from "../lib/setup.ts";
 import { useStore } from "../lib/store.ts";
-import { fitSidebar, ui } from "../lib/ui.ts";
+import { fitSidebar, toast, ui } from "../lib/ui.ts";
 import { cx, useMedia } from "./bits.tsx";
 import { ComposeSheet } from "./Composer.tsx";
 import { List } from "./List.tsx";
@@ -39,7 +39,12 @@ export function App() {
     window.addEventListener("hashchange", hash);
     const right = (e: MouseEvent) => menuFrom(e);
     window.addEventListener("contextmenu", right);
-    const stop = window.magpie?.onCommand((name, value) => (name === "mailto" ? composeTo(value ?? "") : runCommand(name)));
+    const stop = window.magpie?.onCommand((name, value) => {
+      if (name === "mailto") openMailLink(value ?? "");
+      else if (name === "connect") location.hash = `#/connect?${value}`;
+      else if (name === "saved") toast(`${value} is in Downloads`);
+      else runCommand(name);
+    });
     return () => {
       window.removeEventListener("keydown", keys);
       window.removeEventListener("pointerdown", moved);

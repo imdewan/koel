@@ -5,6 +5,7 @@ import type {
 } from "../../shared/types.ts";
 import { MailError, toMailError } from "./errors.ts";
 import { type Lane, withClient } from "./pool.ts";
+import { senderCheck } from "./authres.ts";
 import { decodeCharset, decodeTransfer, makeSnippet, parseHeaders } from "./text.ts";
 
 /* Folders */
@@ -49,7 +50,7 @@ async function resolvePath(c: ImapFlow, target: Role | string): Promise<string> 
 
 /* Headers */
 
-const HEADER_FIELDS = ["references", "in-reply-to", "list-unsubscribe", "list-unsubscribe-post", "list-id", "precedence", "auto-submitted"];
+const HEADER_FIELDS = ["references", "in-reply-to", "list-unsubscribe", "list-unsubscribe-post", "list-id", "precedence", "auto-submitted", "authentication-results"];
 
 const HEADER_QUERY: FetchQueryObject = {
   uid: true, flags: true, envelope: true, internalDate: true, size: true, bodyStructure: true, threadId: true, headers: HEADER_FIELDS,
@@ -105,7 +106,7 @@ function unsubscribe(h: Record<string, string>): Header["unsub"] {
 
 const ids = (raw = ""): string[] => (raw.match(/<[^<>\s]+>/g) ?? []).map((s) => s.slice(1, -1));
 
-function toHeader(m: FetchMessageObject, snippet: string, files: number): Header {
+function toHeader(m: FetchMessageObject, snippet: string, files: number, host: string): Header {
   const env = m.envelope ?? {};
   const h = parseHeaders(m.headers);
   const from = addresses(env.from)[0] ?? addresses(env.sender)[0] ?? { name: "", email: "" };
@@ -117,6 +118,8 @@ function toHeader(m: FetchMessageObject, snippet: string, files: number): Header
   const subject = env.subject ?? "";
   const replyTo = addresses(env.replyTo).filter((a) => a.email.toLowerCase() !== from.email.toLowerCase());
   const unsub = unsubscribe(h);
+  // Two people in From is a known way to show one name and prove another.
+  const auth = (env.from?.length ?? 0) === 1 ? senderCheck(m.headers, host, from.email) : undefined;
   return {
     uid: m.uid,
     mid,
@@ -143,6 +146,7 @@ function toHeader(m: FetchMessageObject, snippet: string, files: number): Header
       autoSubmitted: h["auto-submitted"],
     }),
     ...(unsub ? { unsub } : {}),
+    ...(auth ? { auth } : {}),
     size: m.size ?? 0,
   };
 }
@@ -176,7 +180,7 @@ async function fetchHeaders(c: ImapFlow, range: string | number[], uid: boolean,
   );
   return messages.map((m) => {
     const s = shape.get(m.uid)!;
-    return toHeader(m, snippets.get(m.uid) ?? "", s.files.filter((f) => !f.inline).length);
+    return toHeader(m, snippets.get(m.uid) ?? "", s.files.filter((f) => !f.inline).length, c.servername || c.host);
   });
 }
 

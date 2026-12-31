@@ -54,7 +54,9 @@ const Row = ({ label, note, children }: { label: string; note?: string; children
 function General() {
   const s = useStore(session, (x) => x.vault.settings);
   const [login, setLogin] = useState<boolean | null>(null);
+  const [links, setLinks] = useState<boolean | null>(null);
   useEffect(() => void window.magpie?.loginItem.get().then(setLogin), []);
+  useEffect(() => void window.magpie?.mailLinks.get().then(setLinks), []);
   const notify = async (on: boolean) => {
     if (on && typeof Notification !== "undefined" && Notification.permission !== "granted") {
       if ((await Notification.requestPermission()) !== "granted") return void toast("Your browser is blocking notifications for Magpie. Allow them in its site settings.", { tone: "error" });
@@ -71,7 +73,7 @@ function General() {
         <Row label="After finishing a conversation"><Choice label="After finishing a conversation" value={s.autoAdvance} options={[{ id: "next", name: "Open the next" }, { id: "list", name: "Back to the list" }]} onChange={(autoAdvance) => setPref({ autoAdvance })} /></Row>
         <Row label="List spacing"><Choice label="List spacing" value={s.density} options={[{ id: "comfortable", name: "Comfortable" }, { id: "compact", name: "Compact" }]} onChange={(density) => setPref({ density })} /></Row>
         <Toggle on={s.images === "load"} onChange={(on) => setPref({ images: on ? "load" : "ask" })} label="Show images" note="Tracking pixels are always blocked, either way." />
-        <Toggle on={s.pictures} onChange={(pictures) => setPref({ pictures })} label="Show pictures of people" note="Looks up a scrambled form of the address at Gravatar, and company icons at DuckDuckGo. Senders are never told." />
+        <Toggle on={s.pictures} onChange={(pictures) => setPref({ pictures })} label="Show pictures of people" note="People are looked up at Gravatar by a scrambled form of their address. Companies are looked up by their domain. Nobody can tell from this what you open." />
       </Group>
       <Group title="Sending">
         <Row label="Time to undo a send"><Choice label="Time to undo a send" value={String(s.undoSeconds)} options={["0", "5", "10", "20", "30"].map((n) => ({ id: n, name: n === "0" ? "Off" : `${n}s` }))} onChange={(n) => setPref({ undoSeconds: Number(n) })} /></Row>
@@ -82,6 +84,7 @@ function General() {
       <Group title="On this device">
         <Row label="Mail kept for offline reading and search" note={`${messageCount().toLocaleString()} messages here now, encrypted.`}><Choice label="Mail kept" value={String(s.historyDays)} options={[{ id: "30", name: "1 month" }, { id: "90", name: "3 months" }, { id: "365", name: "1 year" }, { id: "3650", name: "All" }]} onChange={(n) => setPref({ historyDays: Number(n) })} /></Row>
         {login !== null && <Toggle on={login} onChange={(on) => { setLogin(on); void window.magpie!.loginItem.set(on); }} label="Open Magpie when you log in" note="Scheduled mail and reminders need Magpie to be open somewhere." />}
+        {links === false && <Row label="Open email links in Magpie" note="When you click an email address on a website or in another app."><Button size="s" onClick={() => void window.magpie!.mailLinks.set().then(setLinks)}>Set as default</Button></Row>}
         {!window.magpie && "registerProtocolHandler" in navigator && <Row label="Open email links in Magpie" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/?mailto=%s`)}>Set as default</Button></Row>}
       </Group>
     </>
@@ -255,7 +258,10 @@ function Agents() {
   }, [available]);
   const url = api.config?.mcp ?? `${location.origin}/mcp`;
   const g = GUIDES.find((x) => x.id === guide)!;
-  const local = api.config?.mode === "desktop";
+  const local = api.config?.mode === "desktop" && !api.config.syncServer;
+  const bridge = local && guide === "claude" ? api.config?.bridge : undefined;
+  const steps = bridge ? ["Create a key below and copy it.", "In the Claude app, open Settings, then Developer, then Edit Config.", "Add this with your key in it, then restart Claude."] : g.steps;
+  const code = bridge ? JSON.stringify({ mcpServers: { magpie: { command: bridge.command, args: bridge.args, env: { ...bridge.env, MAGPIE_KEY: "YOUR_KEY" } } } }, null, 2) : g.code?.(url);
   return (
     <>
       <Group title="Connect an agent" note="Any AI agent that speaks MCP can use your inbox: ask it to find a message, tidy up, or draft replies. You choose what each one may do.">
@@ -264,9 +270,9 @@ function Agents() {
         <div className="guide">
           <div className="guide-tabs" role="tablist" aria-label="Agent">{GUIDES.map((x) => <button key={x.id} type="button" role="tab" aria-selected={x.id === guide} onClick={() => setGuide(x.id)}>{x.name}</button>)}</div>
           <div className="guide-body" key={guide}>
-            {local && (guide === "claude" || guide === "chatgpt") && <p className="lead">This app's address only works for agents on this computer. The {g.name} website cannot reach it, so use a Magpie server for that.</p>}
-            <ol>{g.steps.map((s) => <li key={s}>{s}</li>)}</ol>
-            {g.code && <div className="code"><pre>{g.code(url)}</pre><CopyButton text={g.code(url)} size="s" kind="quiet" /></div>}
+            {local && (guide === "claude" || guide === "chatgpt") && <p className="lead">{bridge ? "These steps are for the Claude app on this computer. The Claude website cannot reach it, so use a Magpie server for that." : `This app's address only works for agents on this computer. ${g.name} runs on the web and cannot reach it, so use a Magpie server for that.`}</p>}
+            <ol>{steps.map((s) => <li key={s}>{s}</li>)}</ol>
+            {code && <div className="code"><pre>{code}</pre><CopyButton text={code} size="s" kind="quiet" /></div>}
           </div>
         </div>
       </Group>

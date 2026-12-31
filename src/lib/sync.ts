@@ -5,6 +5,7 @@ import {
   allThreads, applySync, bodyNow, cachedBody, folderByRole, hasBody, index, localCount, message, messagesIn, type Msg, saveBody, setFolders, thread, upsert,
 } from "./mailbox.ts";
 import { runOutbox, runScheduled } from "./outbox.ts";
+import { warmPictures } from "./pictures.ts";
 import { pull, session, vault } from "./session.ts";
 import { remoteTerms } from "./search.ts";
 import { scope, ui } from "./ui.ts";
@@ -252,6 +253,7 @@ export async function prefetch(): Promise<void> {
       if (t.unread && t.cat === "important" && t.roles.has("inbox") && !top.includes(t)) top.push(t);
     }
     const msgs = top.flatMap((t) => t.msgs.filter((m) => !m.seen || m === t.last).slice(-3)).filter((m) => m.size < 3_000_000);
+    warmPictures(new Set(msgs.filter((m) => m.auth !== "fail").map((m) => m.from.email)));
     const have = await hasBody(msgs.map((m) => m.id));
     const need = msgs.filter((m) => !have.has(m.id) && !fetching.has(m.id));
     for (let i = 0; i < need.length; i += 12) {

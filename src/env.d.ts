@@ -25,6 +25,8 @@ interface MagpieDesktop {
   openExternal(url: string): void;
   /** Hand an attachment to the program that normally opens it. */
   openFile(name: string, type: string, data: ArrayBuffer): Promise<void>;
+  /** Whether links to an email address open here. */
+  mailLinks: { get(): Promise<boolean>; set(): Promise<boolean> };
   loginItem: { get(): Promise<boolean>; set(on: boolean): Promise<void> };
 }
 

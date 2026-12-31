@@ -32,7 +32,9 @@ export function Connect({ query, onDone }: { query: string; onDone: () => void }
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     if (q.get("state")) url.searchParams.set("state", q.get("state")!);
     setSent(true);
-    location.href = url.toString();
+    // On the desktop the agent is waiting in a browser or another app, never in this window.
+    if (window.magpie) window.magpie.openExternal(url.toString());
+    else location.href = url.toString();
   };
   const approve = async () => {
     setBusy(true);

@@ -30,6 +30,8 @@ export type AppOptions = {
   syncServer?: string;
   bridge?: Config["bridge"];
   mcpUrl?: string;
+  /** Desktop: the browser that signs in is not the app, so the answer goes to the app this way. */
+  onSignIn?: (result: unknown) => void;
 };
 
 /** The database as the vault store: the hosted case. */
@@ -58,6 +60,12 @@ const numbers = (v: unknown, max: number): number[] => (Array.isArray(v) ? v.map
 const cleanPath = (v: unknown): string => {
   if (typeof v !== "string" || !v || v.length > 1000 || /[\r\n\0]/.test(v)) throw new MailError("missing", "That folder name is not valid.");
   return v;
+};
+
+/** A plain page for a browser tab that has done its part. */
+export const notice = (title: string, text: string): string => {
+  const safe = (x: string) => x.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${safe(title)}</title><style>html{background:#0a0a0a;color:#ededed;font:15px/1.5 Geist,-apple-system,"Segoe UI",sans-serif}body{min-height:90vh;margin:0;display:grid;place-content:center;text-align:center;gap:6px;padding:24px}h1{font-size:20px;font-weight:600;margin:0}p{margin:0;color:#a6a6a6}</style><h1>${safe(title)}</h1><p>${safe(text)}</p>`;
 };
 
 export function createApp(options: AppOptions): Hono {
@@ -263,6 +271,9 @@ export function createApp(options: AppOptions): Hono {
 
   /* Connecting an account through Google or Microsoft */
 
+  type Pending = { state: string; verifier: string; redirect: string };
+  const waiting = new Map<string, Pending>();
+
   app.post("/api/oauth/start", async (c) => {
     if (hosted && db && !(await sessionUser(c, db))) return c.json({ error: "Sign in first." }, 401);
     const b = await body(c);
@@ -271,8 +282,14 @@ export function createApp(options: AppOptions): Hono {
     if (!client) return c.json({ error: "That sign-in is not set up on this server." }, 400);
     const state = randomBytes(16).toString("base64url");
     const verifier = randomBytes(32).toString("base64url");
-    const redirect = `${origin(c, options.publicUrl)}/api/oauth/callback/${provider}`;
-    setCookie(c, "magpie_oauth", JSON.stringify({ state, verifier, redirect }), { httpOnly: true, sameSite: "Lax", secure: redirect.startsWith("https:"), path: "/api/oauth", maxAge: 600 });
+    let base = origin(c, options.publicUrl);
+    // Microsoft lets an installed app come back to any port, but only when it is written this way.
+    if (!hosted && provider === "microsoft") base = base.replace("127.0.0.1", "localhost");
+    const redirect = `${base}/api/oauth/callback/${provider}`;
+    if (options.onSignIn) {
+      if (waiting.size > 20) waiting.clear();
+      waiting.set(state, { state, verifier, redirect });
+    } else setCookie(c, "magpie_oauth", JSON.stringify({ state, verifier, redirect }), { httpOnly: true, sameSite: "Lax", secure: redirect.startsWith("https:"), path: "/api/oauth", maxAge: 600 });
     const url = new URL(OAUTH[provider].authorize);
     url.search = new URLSearchParams({
       client_id: client.id, redirect_uri: redirect, response_type: "code", scope: `${OAUTH[provider].scope} ${OAUTH[provider].also}`.trim(), state,
@@ -284,7 +301,14 @@ export function createApp(options: AppOptions): Hono {
 
   app.get("/api/oauth/callback/:provider", async (c) => {
     const provider = c.req.param("provider") as "google" | "microsoft";
-    const page = (data: unknown) => {
+    const state = c.req.query("state") ?? "";
+    const page = (data: { ok?: boolean; error?: string } & Json) => {
+      if (options.onSignIn) {
+        waiting.delete(state);
+        options.onSignIn({ state, ...data });
+        c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
+        return c.html(notice(data.ok ? "You are signed in" : "That did not work", data.ok ? "Go back to Magpie. You can close this page." : (data.error ?? "")));
+      }
       // The result goes only to the window that opened this one, on this same site.
       const nonce = randomBytes(12).toString("base64url");
       c.header("Content-Security-Policy", `default-src 'none'; script-src 'nonce-${nonce}'`);
@@ -292,19 +316,22 @@ export function createApp(options: AppOptions): Hono {
       const json = JSON.stringify(data).replace(/</g, "\\u003c");
       return c.html(`<!doctype html><title>Magpie</title><p>You can close this window.</p><script nonce="${nonce}">new BroadcastChannel("magpie-oauth").postMessage(${json});window.close()</script>`);
     };
-    let kept: { state: string; verifier: string; redirect: string };
+    let kept: Pending | undefined;
     try {
-      kept = JSON.parse(getCookie(c, "magpie_oauth") ?? "");
+      kept = options.onSignIn ? waiting.get(state) : JSON.parse(getCookie(c, "magpie_oauth") ?? "");
     } catch {
-      return page({ error: "That sign-in took too long. Try again." });
+      // Handled below, together with one that was never started.
     }
+    // An unknown page load must not disturb a sign-in that is still going on in the app.
+    if (!kept && options.onSignIn) return c.html(notice("Nothing to finish here", "Start again from Magpie."), 400);
+    if (!kept) return page({ error: "That sign-in took too long. Try again." });
     if (c.req.query("error") || c.req.query("state") !== kept.state || !(provider in OAUTH)) return page({ error: "The sign-in was cancelled." });
     const json = await exchange(provider, { grant_type: "authorization_code", code: c.req.query("code") ?? "", redirect_uri: kept.redirect, code_verifier: kept.verifier, ...(provider === "microsoft" ? { scope: OAUTH.microsoft.scope } : {}) });
     if (typeof json.refresh_token !== "string") return page({ error: "No lasting access was granted. Remove Magpie from your account's connected apps and try again." });
     const claims = JSON.parse(Buffer.from(String(json.id_token).split(".")[1] ?? "", "base64url").toString("utf8") || "{}");
     const refresh = json.refresh_token;
     const picture = await ownPicture(provider, claims, async () => String((await exchange(provider, { grant_type: "refresh_token", refresh_token: refresh, scope: OAUTH[provider].also })).access_token));
-    return page({ ok: true, state: kept.state, provider, refresh, email: claims.email ?? claims.preferred_username ?? "", name: claims.name ?? "", picture });
+    return page({ ok: true, state: kept.state, provider, client: oauthClients()[provider]!.id, refresh, email: claims.email ?? claims.preferred_username ?? "", name: claims.name ?? "", picture });
   });
 
   /* Agents, as the app manages them */
