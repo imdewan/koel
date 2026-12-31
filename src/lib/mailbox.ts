@@ -507,7 +507,8 @@ export function people(): Person[] {
   const now = Date.now();
   const add = (name: string, email: string, weight: number) => {
     const key = email.toLowerCase();
-    if (!key || mine.has(key)) return;
+    // Also the ones written to: unsubscribing by mail goes to such an address.
+    if (!key || mine.has(key) || machineAddress(key)) return;
     const p = map.get(key);
     if (p) {
       p.score += weight;
@@ -517,7 +518,7 @@ export function people(): Person[] {
   for (const m of byId.values()) {
     const recency = 1 / (1 + (now - m.date) / (30 * 86_400_000));
     if (mine.has(m.from.email.toLowerCase())) for (const a of [...m.to, ...m.cc]) add(a.name, a.email, 8 * recency);
-    else if (m.cat === "important" && !machineAddress(m.from.email)) {
+    else if (m.cat === "important") {
       add(m.from.name, m.from.email, recency);
       for (const a of m.cc) add(a.name, a.email, 0.2 * recency);
     }
