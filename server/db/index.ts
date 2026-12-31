@@ -60,7 +60,11 @@ export async function openPostgres(url: string, migrations: string | null = MIGR
   // Poolers hand a different backend to each query, so nothing is prepared ahead.
   const client = postgres(address.href, { max: 4, idle_timeout: 20, connect_timeout: 10, prepare: false, onnotice: () => {} });
   const q = drizzle(client, { schema: pg });
-  if (migrations) await migrate(q, { migrationsFolder: join(migrations, "pg") });
+  // Two servers starting on the same database take turns. The lock ends with its transaction, which also works behind a pooler.
+  if (migrations) await client.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(${4180519420})`;
+    await migrate(q, { migrationsFolder: join(migrations, "pg") });
+  });
   return { kind: "pg", q: q as unknown as Db["q"], t: pg, close: () => client.end({ timeout: 2 }) };
 }
 

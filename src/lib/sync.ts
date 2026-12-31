@@ -195,7 +195,7 @@ export async function searchServers(text: string, signal: AbortSignal): Promise<
 
 /* Bodies */
 
-const fetching = new Map<string, Promise<void>>();
+const fetching = new Map<string, { job: Promise<void>; ahead: boolean }>();
 
 const locate = (m: Msg): { path: string; uid: number } | null => {
   for (const path in m.at) if (m.at[path]) return { path, uid: m.at[path] };
@@ -218,7 +218,8 @@ export async function ensureBodies(msgs: Msg[], ahead = false): Promise<void> {
   for (const m of msgs) {
     if (bodyNow(m.id)) continue;
     const busy = fetching.get(m.id);
-    if (busy) waits.push(busy);
+    // Something fetched ahead of time may sit behind a long sync. Whoever clicked does not wait for that.
+    if (busy && (ahead || !busy.ahead)) waits.push(busy.job);
     else need.push(m);
   }
   const cached = await Promise.all(need.map((m) => cachedBody(m.id)));
@@ -234,8 +235,8 @@ export async function ensureBodies(msgs: Msg[], ahead = false): Promise<void> {
     const acc = key.slice(0, key.indexOf("|"));
     const a = vault().accounts.find((x) => x.id === acc);
     if (!a) continue;
-    const job = fetchGroup(a, key.slice(key.indexOf("|") + 1), group, ahead).finally(() => group.forEach((m) => fetching.delete(m.id)));
-    group.forEach((m) => fetching.set(m.id, job));
+    const job: Promise<void> = fetchGroup(a, key.slice(key.indexOf("|") + 1), group, ahead).finally(() => group.forEach((m) => fetching.get(m.id)?.job === job && fetching.delete(m.id)));
+    group.forEach((m) => fetching.set(m.id, { job, ahead }));
     waits.push(job);
   }
   await Promise.all(waits);

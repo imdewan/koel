@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { machineAddress } from "../shared/classify.ts";
 import { escapeHtml, markdownToHtml } from "../shared/markdown.ts";
 import { parseQuery } from "../shared/query.ts";
 import { emptyVault, type Vault } from "../shared/types.ts";
@@ -97,4 +98,9 @@ test("text from agents and snippets cannot carry code", () => {
   assert.ok(!/<img|<b>two|href="javascript|"onmouseover="/.test(html), html);
   assert.match(html, /<b>bold<\/b>/);
   assert.match(html, /<ul><li>one<\/li>/);
+});
+
+test("addresses nobody writes to are not suggested, people's are", () => {
+  for (const a of ["1axdpe765855-maya=example.com@bounce.shop.com", "no-reply@shop.com", "bounces+123@list.org", "account.noreply@shop.com", "mailer-daemon@example.com", `${"x".repeat(41)}@shop.com`]) assert.equal(machineAddress(a), true, a);
+  for (const a of ["maya.okafor@example.com", "theo+work@example.com", "support@koel.email", "reply.all.fan@example.com"]) assert.equal(machineAddress(a), false, a);
 });

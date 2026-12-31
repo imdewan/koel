@@ -33,3 +33,9 @@ export function classify(s: Signals): Category {
   if (robot || bulk) return "other";
   return "important";
 }
+
+/** An address nobody writes to: no-reply senders, and bounce addresses that carry the receiver's own address inside ("1ax-you=example.com@bounce.shop.com"). */
+export function machineAddress(email: string): boolean {
+  const local = email.split("@")[0] ?? "";
+  return local.includes("=") || local.length > 40 || /(^|[._+-])(no-?reply|do-?not-?reply|mailer-daemon|bounces?)([._+-]|$)/i.test(local);
+}

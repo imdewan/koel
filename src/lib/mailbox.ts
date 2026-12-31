@@ -1,3 +1,4 @@
+import { machineAddress } from "../../shared/classify.ts";
 import { openBytes, sealBytes } from "../../shared/crypto.ts";
 import type { Body, Category, Folder, FolderState, Header, Role, SyncResult } from "../../shared/types.ts";
 import * as idb from "./idb.ts";
@@ -516,7 +517,7 @@ export function people(): Person[] {
   for (const m of byId.values()) {
     const recency = 1 / (1 + (now - m.date) / (30 * 86_400_000));
     if (mine.has(m.from.email.toLowerCase())) for (const a of [...m.to, ...m.cc]) add(a.name, a.email, 8 * recency);
-    else if (m.cat === "important") {
+    else if (m.cat === "important" && !machineAddress(m.from.email)) {
       add(m.from.name, m.from.email, recency);
       for (const a of m.cc) add(a.name, a.email, 0.2 * recency);
     }
