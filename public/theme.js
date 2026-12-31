@@ -1,8 +1,7 @@
-// Runs before anything is drawn, so the first frame already has the right colours.
+// Runs before anything is drawn, so the first frame already has the right colours. Dark unless light mode was turned on.
 (function () {
-  var t = "system";
-  try { t = localStorage.getItem("magpie:theme") || "system"; } catch (e) {}
-  var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  var t = null;
+  try { t = localStorage.getItem("magpie:theme"); } catch (e) {}
+  document.documentElement.dataset.theme = t === "light" ? "light" : "dark";
   if (window.magpie) document.documentElement.dataset.shell = window.magpie.platform;
 })();

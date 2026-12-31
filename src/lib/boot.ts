@@ -5,6 +5,7 @@ import { load, mailbox, refreshRules, reset } from "./mailbox.ts";
 import { compose, loadDrafts, newMessage } from "./outbox.ts";
 import { enterDemo, onClose, onOpen, session, start } from "./session.ts";
 import { startSync, stopSync, syncAccount } from "./sync.ts";
+import { resumeSetup } from "./setup.ts";
 import { applyTheme } from "./theme.ts";
 import { restoreUi, ui } from "./ui.ts";
 import { unreadByProfile } from "./view.ts";
@@ -69,6 +70,7 @@ onOpen(() => {
   rulesKey = session.get().vault.rules.map((r) => r.id + r.cat).join();
   restoreUi();
   applyTheme();
+  if (!session.get().demo) resumeSetup();
   void (async () => {
     await load();
     if (mine !== opened) return;
@@ -106,7 +108,6 @@ export async function boot(): Promise<void> {
     followVault();
     updateBadge();
   });
-  ui.subscribe(() => applyTheme());
   session.subscribe(() => applyTheme());
   window.magpie?.onMail((id) => {
     const a = session.get().vault.accounts.find((x) => x.id === id);

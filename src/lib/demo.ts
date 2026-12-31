@@ -166,7 +166,7 @@ export function demoVault(): Vault {
   const acc = (id: string, profileId: string, email: string, provider: string, order: number): Account => ({
     id, profileId, email, name: "Alex Ellis", provider, order, t, signature: "", imap: { host: "demo", port: 993, security: "tls" }, smtp: { host: "demo", port: 465, security: "tls" }, auth: { type: "password", user: email, pass: "" },
   });
-  v.profiles = [{ id: "work", name: "Work", theme: "light", seed: 7, order: 0, t }, { id: "home", name: "Personal", theme: "dark", seed: 21, order: 1, t }];
+  v.profiles = [{ id: "work", name: "Work", seed: 7, order: 0, t }, { id: "home", name: "Personal", seed: 21, order: 1, t }];
   v.accounts = [acc("a1", "work", "alex@northwind.studio", "gmail", 0), acc("a2", "work", "hello@alexellis.example", "fastmail", 1), acc("a3", "home", "alex.ellis@example.com", "icloud", 2)];
   v.snippets = [
     { id: "s1", name: "Thanks, will review", body: "Hi {first},\n\nThank you for sending this. I'll read it today and come back to you by tomorrow.\n\nAlex", t },

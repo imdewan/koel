@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { passwordStrength } from "../../shared/crypto.ts";
 import { api } from "../lib/api.ts";
 import { dissolve } from "../lib/dither.ts";
-import { recover, session, signIn, signOut, unlock } from "../lib/session.ts";
+import { changePassword, recover, session, signIn, signOut, unlock } from "../lib/session.ts";
 import { finishSetup, setup, to } from "../lib/setup.ts";
 import { useStore } from "../lib/store.ts";
 import { Button, CopyButton, cx, Field, PasswordField } from "./bits.tsx";
@@ -39,6 +39,31 @@ export function RecoveryKey({ value, email, onDone, label = "Continue" }: { valu
       <label className="check"><input type="checkbox" checked={kept} onChange={(e) => setKept(e.target.checked)} />I have saved it somewhere safe</label>
       <div className="sheet-foot start"><Button kind="solid" size="l" disabled={!kept} onClick={onDone}>{label}</Button></div>
     </div>
+  );
+}
+
+/** The password is asked again: a key that opens everything should not be one click away on an unlocked screen. */
+export function NewRecoveryKey({ email, onDone }: { email: string; onDone: () => void }) {
+  const [pass, setPass] = useState("");
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (key) return <RecoveryKey value={key} email={email} onDone={onDone} />;
+  const make = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setKey(await changePassword(pass, pass));
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void make(); }}>
+      <PasswordField label="Master password" value={pass} onChange={setPass} autoComplete="current-password" error={error} autoFocus />
+      <div className="sheet-foot start"><Button kind="solid" size="l" type="submit" busy={busy} disabled={!pass}>Make a new key</Button></div>
+    </form>
   );
 }
 

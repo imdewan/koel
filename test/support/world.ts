@@ -29,10 +29,10 @@ export async function deliver(user: string, source: string, path = "INBOX", flag
   await c.logout();
 }
 
-export function startSmtp(): Promise<{ port: number; sent: { from: string; to: string[]; raw: string }[]; close: () => Promise<void> }> {
+export function startSmtp(port = 0, starttls = false): Promise<{ port: number; sent: { from: string; to: string[]; raw: string }[]; close: () => Promise<void> }> {
   const sent: { from: string; to: string[]; raw: string }[] = [];
   const server = new SMTPServer({
-    disabledCommands: ["STARTTLS"],
+    disabledCommands: starttls ? [] : ["STARTTLS"],
     allowInsecureAuth: true,
     onAuth: (auth, _s, cb) => (auth.password === PASS ? cb(null, { user: auth.username }) : cb(new Error("Invalid credentials"))),
     onData(stream, session, cb) {
@@ -56,9 +56,9 @@ export function startSmtp(): Promise<{ port: number; sent: { from: string; to: s
     },
   });
   return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => {
-      const port = (server.server.address() as { port: number }).port;
-      resolve({ port, sent, close: () => new Promise((done) => server.close(() => done())) });
+    server.listen(port, "127.0.0.1", () => {
+      const at = (server.server.address() as { port: number }).port;
+      resolve({ port: at, sent, close: () => new Promise((done) => server.close(() => done())) });
     });
   });
 }

@@ -1,17 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { markdownToHtml } from "../../shared/markdown.ts";
-import { newId, type Profile, type Theme } from "../../shared/types.ts";
+import { newId, type Profile } from "../../shared/types.ts";
 import { remind } from "../lib/actions.ts";
 import { act, type Command, commands, folderCommands, moveCommand, switchProfile, titleOf } from "../lib/commands.ts";
 import { index, people, thread } from "../lib/mailbox.ts";
 import { compose, newMessage, patchDraft, sendLater } from "../lib/outbox.ts";
 import { session, update, vault } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
-import { applyTheme } from "../lib/theme.ts";
 import { dismiss, go, toast, ui, type Toast } from "../lib/ui.ts";
 import { parseWhen, presets, fullDate } from "../lib/when.ts";
 import { AddAccount } from "./AddAccount.tsx";
-import { Button, Choice, cx, Field, Keys, Sheet, Tile, Toggle } from "./bits.tsx";
+import { Button, cx, Field, Keys, Sheet, Tile, Toggle } from "./bits.tsx";
 import { editor } from "./Composer.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -215,19 +214,16 @@ function Shortcuts() {
 
 /* Profiles */
 
-export const THEMES: { id: Theme; name: string; icon: "auto" | "sun" | "moon" }[] = [{ id: "system", name: "Auto", icon: "auto" }, { id: "light", name: "Light", icon: "sun" }, { id: "dark", name: "Dark", icon: "moon" }];
-
 function ProfileSheet({ id }: { id: string | null }) {
   const had = vault().profiles.find((p) => p.id === id);
   const [name, setName] = useState(had?.name ?? "");
   const [seed, setSeed] = useState(had?.seed ?? Math.floor(Math.random() * 9999));
-  const [theme, setTheme] = useState<Theme>(had?.theme ?? "system");
   const save = () => {
     if (!name.trim()) return;
     const pid = had?.id ?? newId("p");
     update((v) => {
       const t = Date.now();
-      const next: Profile = { ...(had ?? { order: Math.max(-1, ...v.profiles.map((p) => p.order)) + 1 }), id: pid, name: name.trim(), seed, theme, t };
+      const next: Profile = { ...(had ?? { order: Math.max(-1, ...v.profiles.map((p) => p.order)) + 1 }), id: pid, name: name.trim(), seed, t };
       if (had) v.profiles[v.profiles.findIndex((p) => p.id === pid)] = next;
       else v.profiles.push(next);
     });
@@ -235,18 +231,17 @@ function ProfileSheet({ id }: { id: string | null }) {
     if (!had) {
       switchProfile(pid);
       toast(`${name.trim()} is ready. Add an account to it.`);
-    } else applyTheme();
+    }
   };
   return (
     <Sheet label={had ? "Edit profile" : "New profile"} className="small" onClose={close}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <h2>{had ? "Edit profile" : "New profile"}</h2>
-        <p className="lead">A profile keeps its accounts, tabs and look apart from the others.</p>
+        <p className="lead">A profile keeps its accounts and tabs apart from the others.</p>
         <div className="profile-make">
           <button type="button" className="reroll" aria-label="Another pattern" onClick={() => setSeed(Math.floor(Math.random() * 9999))}><Tile key={seed} seed={seed} size={64} /></button>
           <Field label="Name" value={name} onChange={setName} placeholder="Work" maxLength={30} autoFocus />
         </div>
-        <div className="field"><label>Look</label><Choice label="Look" value={theme} options={THEMES} onChange={setTheme} /></div>
         <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit" disabled={!name.trim()}>{had ? "Save" : "Create profile"}</Button></div>
       </form>
     </Sheet>

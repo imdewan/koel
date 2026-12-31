@@ -5,7 +5,7 @@ interface MagpieDesktop {
   platform: string;
   focus(): void;
   setBadge(count: number): void;
-  setTheme(theme: "system" | "light" | "dark"): void;
+  setTheme(theme: "light" | "dark"): void;
   /** The mail server reported new mail for these accounts. */
   onMail(fn: (accountId: string) => void): () => void;
   onCommand(fn: (command: string, value?: string) => void): () => void;

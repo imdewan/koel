@@ -34,12 +34,9 @@ export type Account = MailAccess & {
   t: number;
 };
 
-export type Theme = "system" | "light" | "dark";
-
 export type Profile = {
   id: Id;
   name: string;
-  theme: Theme;
   /** Seed for the profile's dithered tile. */
   seed: number;
   order: number;
@@ -106,6 +103,8 @@ export type Settings = {
   notifications: boolean;
   density: "comfortable" | "compact";
   historyDays: number;
+  /** Magpie is dark unless someone turns this on. The system setting is not followed. */
+  light: boolean;
   t: number;
 };
 
@@ -232,7 +231,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoLockMinutes: 0,
   notifications: true,
   density: "comfortable",
-  historyDays: 90,
+  historyDays: 90, light: false,
   t: 0,
 };
 

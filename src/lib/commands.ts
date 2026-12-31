@@ -2,7 +2,8 @@ import { markDone, markRead, moveTo, returnToInbox, sortSender, spam, toggleRead
 import { dissolve } from "./dither.ts";
 import { index, message, thread, type Thread } from "./mailbox.ts";
 import { compose, newMessage, openDraft, reply, undoSend } from "./outbox.ts";
-import { lock, session, vault } from "./session.ts";
+import { lock, session, update, vault } from "./session.ts";
+import { setup } from "./setup.ts";
 import { syncAll, warm } from "./sync.ts";
 import { go, scope, toast, ui } from "./ui.ts";
 import { keepListed, listing, tabsFor } from "./view.ts";
@@ -241,6 +242,7 @@ const BASE: Command[] = [
   { id: "refresh", title: "Check for new mail", group: "App", keys: ["mod+r"], words: "sync refresh", when: () => !!window.magpie || !ui.get().overlay, run: () => void syncAll("full").then(() => toast("Up to date")) },
   { id: "settings", title: "Settings", group: "App", keys: ["mod+,"], typing: true, run: () => ui.set({ settings: "general", overlay: null }) },
   { id: "agents", title: "Connect an AI agent", group: "App", words: "mcp claude chatgpt cursor", run: () => ui.set({ settings: "agents", overlay: null }) },
+  { id: "light", title: () => (vault().settings.light ? "Switch to dark mode" : "Switch to light mode"), group: "App", words: "theme look appearance dark light", run: () => dissolve(() => update((v) => { v.settings = { ...v.settings, light: !v.settings.light, t: Date.now() }; })) },
   { id: "lock", title: "Lock Magpie", group: "App", keys: ["mod+shift+l"], when: () => !session.get().demo, run: () => dissolve(() => void lock()) },
 ];
 // On the web, the browser keeps its own reload key.
@@ -305,6 +307,8 @@ let pending: { key: string; at: number } | null = null;
 
 export function handleKey(e: KeyboardEvent): void {
   if (e.defaultPrevented || e.isComposing || session.get().status !== "open") return;
+  // The setup has its own practice keys. They must never reach the real mail behind it.
+  if (setup.get().active || location.hash.startsWith("#/connect?")) return;
   const typed = combo(e);
   const field = isField(e.target);
   const s = ui.get();

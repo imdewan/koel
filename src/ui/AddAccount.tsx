@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Account, Credentials, Endpoint } from "../../shared/types.ts";
 import { findSetup, oauthSignIn, passwordFor, saveAccount, type Setup, tryLogin } from "../lib/accounts.ts";
 import { api, ApiError } from "../lib/api.ts";
@@ -8,7 +8,7 @@ import { Button, Choice, cx, Field, PasswordField } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
 
 /** Type an address, follow at most three steps, done. The server settings only appear when they are needed. */
-export function AddAccount({ profileId, accountId, onDone, onAdded, bare }: { profileId?: string; accountId?: string; onDone?: () => void; onAdded?: (a: Account) => void; bare?: boolean }) {
+export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra }: { profileId?: string; accountId?: string; onDone?: () => void; onAdded?: (a: Account) => void; bare?: boolean; extra?: (typing: boolean) => ReactNode }) {
   const fixing = vault().accounts.find((a) => a.id === accountId);
   const profiles = vault().profiles;
   const [email, setEmail] = useState(fixing?.email ?? "");
@@ -25,7 +25,10 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare }: { pr
     if (fixing) void look(fixing.email);
   }, []);
   useEffect(() => {
-    if (setup) passBox.current?.querySelector<HTMLInputElement>("input")?.focus();
+    if (!setup) return;
+    // The fields unfold first; something hidden cannot take the cursor.
+    const t = setTimeout(() => passBox.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true }), 60);
+    return () => clearTimeout(t);
   }, [setup?.email]);
 
   const look = async (address = email) => {
@@ -106,6 +109,9 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare }: { pr
   }
 
   const p = setup?.provider;
+  const size = bare ? "l" : "m";
+  // With one account in, the empty form should not compete with carrying on.
+  const waiting = bare && vault().accounts.length > 0 && !email;
   const canOauth = p?.oauth && api.config?.oauth[p.oauth];
   const needsOauth = p?.method === "oauth" && !canOauth;
   const needsDesktop = p?.desktopOnly && api.config?.mode !== "desktop";
@@ -147,9 +153,10 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare }: { pr
           )}
         </div>
       </div>
-      <div className="sheet-foot">
+      <div className={cx("sheet-foot", bare && "start")}>
         {onDone && <Button kind="quiet" onClick={onDone}>Cancel</Button>}
-        {!setup ? <Button kind="solid" type="submit" busy={busy}>Continue</Button> : !needsDesktop && !needsOauth && p?.method !== "oauth" && <Button kind="solid" type="submit" busy={busy}>{busy ? "Checking" : fixing ? "Connect" : "Add account"}</Button>}
+        {!setup ? !waiting && <Button kind="solid" size={size} type="submit" busy={busy}>{bare ? "Next" : "Continue"}</Button> : !needsDesktop && !needsOauth && p?.method !== "oauth" && <Button kind="solid" size={size} type="submit" busy={busy}>{busy ? "Checking" : fixing ? "Connect" : "Add account"}</Button>}
+        {extra?.(!!email)}
       </div>
     </form>
   );

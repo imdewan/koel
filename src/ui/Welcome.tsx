@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { emptyVault, newId, type Theme } from "../../shared/types.ts";
+import { emptyVault, newId } from "../../shared/types.ts";
 import { api } from "../lib/api.ts";
 import { openDemo } from "../lib/boot.ts";
 import { combo } from "../lib/commands.ts";
@@ -8,13 +8,11 @@ import { mailbox, messageCount } from "../lib/mailbox.ts";
 import { create, session, update } from "../lib/session.ts";
 import { finishSetup, setup, type Step, to } from "../lib/setup.ts";
 import { useStore } from "../lib/store.ts";
-import { applyTheme } from "../lib/theme.ts";
 import { ui } from "../lib/ui.ts";
 import { AddAccount } from "./AddAccount.tsx";
 import { Button, Choice, cx, Field, Keys, PasswordField, Tile, useMedia } from "./bits.tsx";
 import { Icon, Mark } from "./icons.tsx";
-import { Recover, RecoveryKey, ServerChoice, SignIn, Strength } from "./Login.tsx";
-import { THEMES } from "./Overlays.tsx";
+import { NewRecoveryKey, Recover, RecoveryKey, ServerChoice, SignIn, Strength } from "./Login.tsx";
 import { Bird } from "./scene.tsx";
 
 /** How much of the bird has arrived at each step. It is whole when the setup is. */
@@ -76,7 +74,8 @@ function Login() {
     try {
       setup.set({ active: true });
       const recoveryKey = await create({ email: mail, password: pass, vault: emptyVault(), synced });
-      setup.set({ recoveryKey, step: "recovery" });
+      setup.set({ recoveryKey });
+      to("recovery");
     } catch (err) {
       setError({ email: (err as Error).message });
       setBusy(false);
@@ -101,25 +100,35 @@ function Login() {
 function Recovery() {
   const { recoveryKey } = useStore(setup, (s) => s);
   const email = useStore(session, (s) => s.email);
+  const onDone = () => { setup.set({ recoveryKey: "" }); to("profiles"); };
+  if (!recoveryKey) {
+    return (
+      <div className="stack">
+        <h1>Make a new recovery key</h1>
+        <p className="lead">You left before saving the first one. Magpie does not keep a copy, so make a new one now.</p>
+        <NewRecoveryKey email={email} onDone={onDone} />
+      </div>
+    );
+  }
   return (
     <div className="stack">
       <h1>Save your recovery key</h1>
       <p className="lead">If you forget your master password, this key is the only other way in. Magpie does not keep a copy.</p>
-      <RecoveryKey value={recoveryKey} email={email} onDone={() => { setup.set({ recoveryKey: "" }); to("profiles"); }} />
+      <RecoveryKey value={recoveryKey} email={email} onDone={onDone} />
     </div>
   );
 }
 
-type Making = { id: string; name: string; seed: number; theme: Theme; on: boolean };
+type Making = { id: string; name: string; seed: number; on: boolean };
 
 function Profiles() {
   const had = session.get().vault.profiles;
-  const [list, setList] = useState<Making[]>(() => had.length ? had.map((p) => ({ ...p, on: true })) : [{ id: newId("p"), name: "Personal", seed: 21, theme: "light", on: true }, { id: newId("p"), name: "Work", seed: 7, theme: "dark", on: true }]);
+  const [list, setList] = useState<Making[]>(() => had.length ? had.map((p) => ({ ...p, on: true })) : [{ id: newId("p"), name: "Work", seed: 7, on: true }, { id: newId("p"), name: "Personal", seed: 21, on: true }]);
   const set = (id: string, change: Partial<Making>) => setList((l) => l.map((p) => (p.id === id ? { ...p, ...change } : p)));
   const picked = list.filter((p) => p.on && p.name.trim());
   const save = () => {
     update((v) => {
-      v.profiles = picked.map((p, order) => ({ ...v.profiles.find((x) => x.id === p.id), id: p.id, name: p.name.trim(), seed: p.seed, theme: p.theme, order, t: Date.now() }));
+      v.profiles = picked.map((p, order) => ({ ...v.profiles.find((x) => x.id === p.id), id: p.id, name: p.name.trim(), seed: p.seed, order, t: Date.now() }));
     });
     ui.set({ profileId: picked[0].id });
     to("accounts");
@@ -127,17 +136,16 @@ function Profiles() {
   return (
     <div className="stack">
       <h1>Separate your mail into profiles</h1>
-      <p className="lead">Each profile has its own accounts, inbox and look, so work stays out of your weekend. Switch with one key.</p>
+      <p className="lead">Each profile has its own accounts, inbox and quiet hours, so work stays out of your weekend. Switch with one key.</p>
       <div className="makings">
         {list.map((p, i) => (
           <div key={p.id} className={cx("making", p.on && "on")} style={{ animationDelay: `${i * 60}ms` }}>
             <button type="button" className="reroll" aria-label={`Another pattern for ${p.name}`} onClick={() => set(p.id, { seed: Math.floor(Math.random() * 9999) })}><Tile key={p.seed} seed={p.seed} size={44} /></button>
             <input value={p.name} aria-label="Profile name" placeholder="Name" maxLength={30} onChange={(e) => set(p.id, { name: e.target.value })} autoFocus={!p.name} />
-            <Choice label={`Look of ${p.name}`} value={p.theme} options={THEMES} onChange={(theme) => { set(p.id, { theme }); dissolve(() => applyTheme(theme)); }} />
             <label className="switch-only"><input type="checkbox" role="switch" aria-label={`Use ${p.name}`} checked={p.on} onChange={(e) => set(p.id, { on: e.target.checked })} /><i className="switch" aria-hidden="true" /></label>
           </div>
         ))}
-        <Button icon="plus" kind="quiet" onClick={() => setList((l) => [...l, { id: newId("p"), name: "", seed: Math.floor(Math.random() * 9999), theme: "system", on: true }])}>Another profile</Button>
+        <Button icon="plus" kind="quiet" onClick={() => setList((l) => [...l, { id: newId("p"), name: "", seed: Math.floor(Math.random() * 9999), on: true }])}>Another profile</Button>
       </div>
       <div className="sheet-foot start"><Button kind="solid" size="l" disabled={!picked.length} onClick={save}>Continue</Button></div>
     </div>
@@ -162,8 +170,11 @@ function Accounts() {
         </ul>
       )}
       {profiles.length > 1 && <Choice label="Add to profile" value={into} options={profiles.map((p) => ({ id: p.id, name: p.name }))} onChange={setInto} />}
-      <AddAccount key={`${into}-${accounts.length}`} profileId={into} bare onAdded={() => {}} />
-      <div className="sheet-foot start"><Button kind={accounts.length ? "solid" : "quiet"} size="l" onClick={next}>{accounts.length ? "Continue" : "Skip for now"}</Button></div>
+      <AddAccount
+        key={`${into}-${accounts.length}`} profileId={into} bare
+        onAdded={(a) => { const free = profiles.find((p) => p.id !== a.profileId && !session.get().vault.accounts.some((x) => x.profileId === p.id)); if (free) setInto(free.id); }}
+        extra={(typing) => <Button kind={accounts.length && !typing ? "solid" : "quiet"} size="l" onClick={next}>{accounts.length ? "Continue" : "Skip for now"}</Button>}
+      />
     </div>
   );
 }

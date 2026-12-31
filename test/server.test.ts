@@ -55,7 +55,7 @@ test("register, sign in, and the server never sees a key", async () => {
   const recovery = await k.deriveRecovery(k.newRecoveryKey());
   const vault: Vault = {
     ...emptyVault(),
-    profiles: [{ id: "work", name: "Work", theme: "light", seed: 1, order: 0, t: 1 }, { id: "home", name: "Personal", theme: "dark", seed: 2, order: 1, t: 1 }],
+    profiles: [{ id: "work", name: "Work", seed: 1, order: 0, t: 1 }, { id: "home", name: "Personal", seed: 2, order: 1, t: 1 }],
     accounts: [{ ...access(me, smtp.port), id: "acc1", profileId: "work", email: me, name: "Me", provider: "custom", order: 0, t: 1 }],
   };
   const res = await post("/api/auth/register", {

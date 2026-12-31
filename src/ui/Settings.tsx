@@ -3,7 +3,7 @@ import { sha256 } from "../../shared/crypto.ts";
 import { newId, type Agent, type AgentEvent, type AgentScope, type Settings as Prefs, type Snippet } from "../../shared/types.ts";
 import { removeAccount } from "../lib/accounts.ts";
 import { api } from "../lib/api.ts";
-import { hashSeed } from "../lib/dither.ts";
+import { dissolve, hashSeed } from "../lib/dither.ts";
 import { messageCount } from "../lib/mailbox.ts";
 import { changePassword, deleteLogin, lock, newSecret, session, signOut, update, wrapForAgent } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
@@ -11,8 +11,7 @@ import { toast, ui, type Ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
 import { Button, Choice, CopyButton, cx, Field, PasswordField, Tile, Toggle, Tool } from "./bits.tsx";
 import { Icon, type IconName } from "./icons.tsx";
-import { RecoveryKey, Strength } from "./Login.tsx";
-import { THEMES } from "./Overlays.tsx";
+import { NewRecoveryKey, RecoveryKey, Strength } from "./Login.tsx";
 
 type Page = NonNullable<Ui["settings"]>;
 const PAGES: { id: Page; name: string; icon: IconName }[] = [
@@ -65,6 +64,9 @@ function General() {
   const allowed = typeof Notification !== "undefined" && Notification.permission === "granted";
   return (
     <>
+      <Group title="Look">
+        <Toggle on={s.light} onChange={(light) => dissolve(() => setPref({ light }))} label="Light mode" note="Magpie is dark until you turn this on." />
+      </Group>
       <Group title="Reading">
         <Row label="After finishing a conversation"><Choice label="After finishing a conversation" value={s.autoAdvance} options={[{ id: "next", name: "Open the next" }, { id: "list", name: "Back to the list" }]} onChange={(autoAdvance) => setPref({ autoAdvance })} /></Row>
         <Row label="List spacing"><Choice label="List spacing" value={s.density} options={[{ id: "comfortable", name: "Comfortable" }, { id: "compact", name: "Compact" }]} onChange={(density) => setPref({ density })} /></Row>
@@ -140,7 +142,7 @@ function Profiles() {
   });
   return (
     <>
-      <Group title="Profiles" note="Each profile has its own accounts, tabs, look and quiet hours. Switch with Control and a number.">
+      <Group title="Profiles" note="Each profile has its own accounts, tabs and quiet hours. Switch with Control and a number.">
         <div className="cards">
           {v.profiles.map((p) => {
             const count = v.accounts.filter((a) => a.profileId === p.id).length;
@@ -149,7 +151,6 @@ function Profiles() {
                 <div className="card-head">
                   <Tile seed={p.seed} size={36} />
                   <span><b>{p.name}</b><small>{count === 1 ? "1 account" : `${count} accounts`}</small></span>
-                  <Choice label="Look" value={p.theme} options={THEMES} onChange={(theme) => edit(p.id, { theme })} />
                   <Button size="s" onClick={() => ui.set({ overlay: { kind: "profile", id: p.id } })}>Edit</Button>
                   {v.profiles.length > 1 && count === 0 && (sure === p.id ? <Button size="s" kind="solid" onClick={() => remove(p.id)}>Delete</Button> : <Tool icon="trash" label="Delete profile" onClick={() => setSure(p.id)} />)}
                 </div>
@@ -385,6 +386,7 @@ function Security() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recovery, setRecovery] = useState<string | null>(null);
+  const [renew, setRenew] = useState(false);
   const [closing, setClosing] = useState(false);
   const [closePass, setClosePass] = useState("");
   const [closeError, setCloseError] = useState<string | null>(null);
@@ -439,6 +441,9 @@ function Security() {
             <div className="sheet-foot start"><Button type="submit" busy={busy} disabled={!current || !next}>Change password</Button></div>
           </form>
         )}
+      </Group>
+      <Group title="Recovery key" note="Lost it? Make a new one. The old one stops working.">
+        {renew ? <NewRecoveryKey email={email} onDone={() => { setRenew(false); toast("Your new recovery key is in place"); }} /> : <Button onClick={() => setRenew(true)}>Make a new key</Button>}
       </Group>
       <Group title="Delete this login" note="Removes your vault, agents and everything saved here. Your email accounts themselves are not touched.">
         {closing ? (
