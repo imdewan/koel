@@ -8,7 +8,7 @@
     "name": "Dewan Shakil"
   },
   "homepage": "https://github.com/imdewan/koel",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "main": "build/main.cjs",
   "devDependencies": {
     "electron": "^45.8.3",
@@ -22,7 +22,7 @@
   "build": {
     "appId": "email.koel.desktop",
     "productName": "Koel",
-    "copyright": "MIT licensed",
+    "copyright": "Copyright 2027 Dewan Shakil. Apache License 2.0",
     "directories": {
       "output": "release",
       "buildResources": "../brand"

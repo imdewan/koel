@@ -114,4 +114,4 @@ docker run -d --name mail-test -e USER_PASSWORD=koel-test -p 127.0.0.1:41993:319
 
 ## Licence
 
-[MIT](LICENSE)
+[Apache 2.0](LICENSE)
