@@ -45,8 +45,10 @@ async function begin(raw: Uint8Array<ArrayBuffer>, record: Saved): Promise<void>
   const v = normaliseVault(await openJson<Vault>(key, record.vault));
   // The key is stored in a form the browser will use but never hand back, so a reload stays signed in.
   await idb.putMany("meta", [["login", record], ["key", key], ["seen", Date.now()]]);
+  // A new password or recovery key while the mail is open is not a new visit: the page has to stay where it is, because the new key is about to be shown there.
+  const visiting = session.get().status === "open" && !session.get().demo;
   session.set({ status: "open", email: record.email, vault: v, demo: false, expired: false, synced: record.synced });
-  for (const fn of hooks.open) fn();
+  if (!visiting) for (const fn of hooks.open) fn();
 }
 
 export async function start(): Promise<void> {

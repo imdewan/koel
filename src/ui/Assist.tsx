@@ -121,7 +121,9 @@ export function WriteBar({ draft, read, show, onClose }: { draft: () => Draft; r
 
   // The buttons under this bar belong to it, so they stay in sight as the text grows.
   const box = useRef<HTMLFormElement>(null);
-  useEffect(() => box.current?.parentElement?.querySelector(".composer-foot")?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" }), [busy, model]);
+  useEffect(() => {
+    box.current?.parentElement?.querySelector(".composer-foot")?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" });
+  }, [busy, model]);
 
   const go = async (what: string) => {
     if (busy) return;

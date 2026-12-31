@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { openMailLink } from "../lib/boot.ts";
 import { handleKey, runCommand } from "../lib/commands.ts";
 import { dissolve } from "../lib/dither.ts";
+import { compose } from "../lib/outbox.ts";
 import { leaveDemo, lock, session, touch } from "../lib/session.ts";
 import { setup } from "../lib/setup.ts";
 import { useStore } from "../lib/store.ts";
@@ -12,6 +13,7 @@ import { List } from "./List.tsx";
 import { Menu } from "./Menu.tsx";
 import { menuAt, menuFrom } from "./menus.ts";
 import { Overlays, Toasts } from "./Overlays.tsx";
+import { Safe } from "./Safe.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadView } from "./Thread.tsx";
 
@@ -76,12 +78,12 @@ function Mail() {
         {expired && <div className="strip">Your sign-in has ended. New mail will load after you enter your password.<button type="button" className="link" onClick={() => void lock()}>Sign in</button></div>}
         <div className="stage">
           <List covered={!!open || !!settings} />
-          {open && !settings && <ThreadView id={open} />}
-          {settings && <Suspense><Settings page={settings} /></Suspense>}
-          <ComposeSheet />
+          {open && !settings && <Safe close={() => ui.set({ open: null })}><ThreadView id={open} /></Safe>}
+          {settings && <Safe close={() => ui.set({ settings: null })}><Suspense><Settings page={settings} /></Suspense></Safe>}
+          <Safe close={() => compose.set({ active: null })}><ComposeSheet /></Safe>
         </div>
       </main>
-      <Overlays />
+      <Safe close={() => ui.set({ overlay: null })}><Overlays /></Safe>
       <Toasts />
       <Menu onAgain={menuAt} />
     </div>

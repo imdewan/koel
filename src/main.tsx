@@ -4,9 +4,10 @@ import { boot } from "./lib/boot.ts";
 import { openFromNotice } from "./lib/sync.ts";
 import { ui } from "./lib/ui.ts";
 import { App } from "./ui/App.tsx";
+import { Safe } from "./ui/Safe.tsx";
 
 void boot();
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<Safe><App /></Safe>);
 
 if ("serviceWorker" in navigator && import.meta.env.PROD && !window.magpie) {
   const sw = navigator.serviceWorker;
