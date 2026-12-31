@@ -101,8 +101,9 @@ export function createLogin(db: Db, { google, ...rest }: LoginOptions): Login {
     google: !!options.google,
     auth,
     async user(c) {
-      const token = c.req.header("cookie")?.split("; ").find((p) => p.split("=")[0].endsWith(SESSION));
-      if (!token) return null;
+      // The whole header is what gets remembered. Picking one cookie out of it could pick another than Better Auth did.
+      const token = c.req.header("cookie");
+      if (!token?.includes(SESSION)) return null;
       const now = Date.now();
       const hit = seen.get(token);
       if (hit && hit.until > now) return hit.userId;

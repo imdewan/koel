@@ -126,6 +126,13 @@ export const uploads = pgTable("uploads", {
   createdAt: ms("created_at").notNull(),
 }, (t) => [primaryKey({ columns: [t.id, t.idx] })]);
 
+/** Which messages have gone out, so that asking twice never sends twice. The id is a hash: nothing here says who wrote to whom. */
+export const sends = pgTable("sends", {
+  id: text("id").primaryKey(),
+  done: integer("done").notNull(),
+  at: ms("at").notNull(),
+});
+
 export const limits = pgTable("limits", {
   key: text("key").primaryKey(),
   count: integer("count").notNull(),

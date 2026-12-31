@@ -156,7 +156,7 @@ export class Host {
     const url = new URL(req.url);
     // A website can make a browser ask for 127.0.0.1 under its own name. The name gives it away.
     const from = req.headers.get("origin");
-    if (!HERE.test(req.headers.get("host") ?? "") || (from && from !== "null" && !HERE.test(from.replace(/^https?:\/\//, "")))) return new Response("Not allowed.", { status: 403 });
+    if (!HERE.test(req.headers.get("host") ?? "") || (from && !HERE.test(from.replace(/^https?:\/\//, "")))) return new Response("Not allowed.", { status: 403 });
     const server = this.#settings.syncServer;
     if (!SIGN_IN.test(url.pathname) && (server || !DOOR.test(url.pathname))) return new Response("There is nothing at this address.", { status: 404 });
     const res = await this.#app.fetch(req);

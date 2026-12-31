@@ -87,6 +87,8 @@ function openLink(url: string): void {
   for (const r of returns) {
     if (url === r || url.startsWith(`${r}${r.includes("?") ? "&" : "?"}`)) {
       returns.delete(r);
+      // Another app is only opened for an agent that was let in.
+      if (!/[?&]code=/.test(url)) return;
       if (!unseen) void shell.openExternal(url);
       return;
     }

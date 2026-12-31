@@ -45,10 +45,25 @@ async function begin(raw: Uint8Array<ArrayBuffer>, record: Saved): Promise<void>
   const v = normaliseVault(await openJson<Vault>(key, record.vault));
   // The key is stored in a form the browser will use but never hand back, so a reload stays signed in.
   await idb.putMany("meta", [["login", record], ["key", key], ["seen", Date.now()]]);
-  // A new password or recovery key while the mail is open is not a new visit: the page has to stay where it is, because the new key is about to be shown there.
-  const visiting = session.get().status === "open" && !session.get().demo;
   session.set({ status: "open", email: record.email, vault: v, demo: false, expired: false, synced: record.synced });
-  if (!visiting) for (const fn of hooks.open) fn();
+  for (const fn of hooks.open) fn();
+  if (record.dirty) void flush();
+}
+
+/**
+ * The vault as the server has it, together with changes made here that never reached it. That happens when
+ * the password was changed on another device: this one is signed out at once, but can still be used.
+ */
+async function withUnsaved(raw: Uint8Array<ArrayBuffer>, email: string, data: string): Promise<{ vault: string; dirty?: boolean }> {
+  if (!saved?.dirty || !saved.synced || saved.email !== email) return { vault: data };
+  try {
+    const k = await aesKey(raw);
+    const [mine, theirs] = await Promise.all([saved.vault, data].map((v) => openJson<Vault>(k, v)));
+    return { vault: await sealJson(k, mergeVaults(normaliseVault(mine), normaliseVault(theirs))), dirty: true };
+  } catch {
+    // Another vault altogether: a login that was deleted and made again.
+    return { vault: data };
+  }
 }
 
 export async function start(): Promise<void> {
@@ -95,7 +110,8 @@ export async function signIn(email: string, password: string): Promise<void> {
   const { authKey, kek } = await deriveMaster(password, kdf);
   const got = await api.login(email, authKey);
   if (saved?.email !== email) await idb.clear("index", "bodies");
-  await begin(await unpack(kek, got.wrapped), { email, kdf, wrapped: got.wrapped, vault: got.vault, version: got.version, synced: true });
+  const raw = await unpack(kek, got.wrapped);
+  await begin(raw, { email, kdf, wrapped: got.wrapped, version: got.version, synced: true, ...(await withUnsaved(raw, email, got.vault)) });
 }
 
 /** Google already said who this is, so the password is only needed here, to open the vault. */
@@ -103,8 +119,8 @@ export async function openAfterGoogle({ email, login }: Me, password: string): P
   const { kdf, wrapped, vault: data, version } = login!;
   const { kek } = await deriveMaster(password, kdf);
   const raw = await unpack(kek, wrapped).catch(() => Promise.reject(new Error("That is not your master password.")));
-  await idb.clear("index", "bodies");
-  await begin(raw, { email, kdf, wrapped, vault: data, version, synced: true });
+  if (saved?.email !== email) await idb.clear("index", "bodies");
+  await begin(raw, { email, kdf, wrapped, version, synced: true, ...(await withUnsaved(raw, email, data)) });
 }
 
 async function rawKey(password: string): Promise<{ raw: Uint8Array<ArrayBuffer>; authKey: string }> {
@@ -161,27 +177,29 @@ export async function recover(email: string, recoveryKey: string, password: stri
   let raw: Uint8Array<ArrayBuffer>;
   let data: string;
   let version = 0;
+  let dirty = false;
   if (synced) {
     const got = await api.recover(email, old.authKey);
     raw = await unpack(old.kek, got.recoveryWrapped);
-    ({ vault: data, version } = got);
+    version = got.version;
+    ({ vault: data, dirty = false } = await withUnsaved(raw, email, got.vault));
   } else {
     const local = await idb.get<{ auth: string; wrapped: string }>("meta", "recovery");
     if (!saved || !local || local.auth !== (await sha256(old.authKey))) throw new Error("That recovery key does not match.");
     raw = await unpack(old.kek, local.wrapped);
     data = saved.vault;
   }
-  return replacePassword(raw, { email, data, version, synced }, password, { recoveryAuth: old.authKey });
+  return replacePassword(raw, { email, vault: data, version, synced, dirty }, password, { recoveryAuth: old.authKey });
 }
 
 export async function changePassword(current: string, next: string): Promise<string> {
   await flush();
   const { raw, authKey } = await rawKey(current);
-  return replacePassword(raw, { email: saved!.email, data: saved!.vault, version: saved!.version, synced: saved!.synced }, next, { currentAuthKey: authKey });
+  return replacePassword(raw, saved!, next, { currentAuthKey: authKey });
 }
 
 /** A new password also means a new recovery key: the old one may be why the password changed. */
-async function replacePassword(raw: Uint8Array<ArrayBuffer>, at: { email: string; data: string; version: number; synced: boolean }, password: string, proof: object): Promise<string> {
+async function replacePassword(raw: Uint8Array<ArrayBuffer>, at: Omit<Saved, "kdf" | "wrapped">, password: string, proof: object): Promise<string> {
   const kdf = newKdf();
   const { authKey, kek } = await deriveMaster(password, kdf);
   const recoveryKey = newRecoveryKey();
@@ -190,7 +208,12 @@ async function replacePassword(raw: Uint8Array<ArrayBuffer>, at: { email: string
   const recoveryWrapped = await pack(recovery.kek, raw);
   if (at.synced) await api.changePassword({ ...proof, kdf, authKey, wrapped, newRecoveryAuth: recovery.authKey, newRecoveryWrapped: recoveryWrapped });
   else await idb.put("meta", "recovery", { auth: await sha256(recovery.authKey), wrapped: recoveryWrapped });
-  await begin(raw, { email: at.email, kdf, wrapped, vault: at.data, version: at.version, synced: at.synced });
+  // While the mail is open only the lock changes. The page stays where it is, because the new key is about to
+  // be shown there, and whatever was changed in the meantime stays too.
+  if (session.get().status === "open" && saved) {
+    await store({ ...saved, kdf, wrapped });
+    session.set({ expired: false });
+  } else await begin(raw, { ...at, kdf, wrapped });
   return recoveryKey;
 }
 

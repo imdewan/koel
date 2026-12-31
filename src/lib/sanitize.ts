@@ -99,3 +99,10 @@ export function cleanCompose(raw: string): string {
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|data:image\/)/i,
   });
 }
+
+/** The same, but nothing is fetched to show it. */
+export function withoutRemoteImages(clean: string): string {
+  const doc = new DOMParser().parseFromString(clean, "text/html");
+  for (const img of doc.querySelectorAll("img")) if (!/^data:/i.test(img.getAttribute("src") ?? "")) img.remove();
+  return doc.body.innerHTML;
+}

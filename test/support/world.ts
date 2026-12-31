@@ -68,4 +68,10 @@ let n = 0;
 export const user = (name: string) => `${name}${Date.now().toString(36)}${process.pid.toString(36)}${n++}@test.local`;
 
 /** SQLite in memory, or the Postgres named by TEST_DATABASE_URL. */
-export const openTestDb = (): Promise<Db> => (process.env.TEST_DATABASE_URL ? openPostgres(process.env.TEST_DATABASE_URL) : openSqlite(":memory:"));
+export async function openTestDb(): Promise<Db> {
+  if (!process.env.TEST_DATABASE_URL) return openSqlite(":memory:");
+  const db = await openPostgres(process.env.TEST_DATABASE_URL);
+  // Counters outlive a run there, and a few runs in one hour would be too many sign-ups.
+  await db.q.delete(db.t.limits);
+  return db;
+}

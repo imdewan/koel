@@ -3,7 +3,7 @@ import type { Address } from "../../shared/types.ts";
 import { combo } from "../lib/commands.ts";
 import { people } from "../lib/mailbox.ts";
 import { addFiles, closeDraft, compose, discardDraft, type Draft, htmlToPlain, patchDraft, send } from "../lib/outbox.ts";
-import { cleanCompose, cleanFragment } from "../lib/sanitize.ts";
+import { cleanCompose, cleanFragment, withoutRemoteImages } from "../lib/sanitize.ts";
 import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { markDone } from "../lib/actions.ts";
@@ -250,7 +250,9 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
 }
 
 function QuotePreview({ html }: { html: string }) {
-  const clean = useMemo(() => cleanCompose(html), [html]);
+  // Opening this must not tell the sender anything that reading the message did not.
+  const images = useStore(session, (s) => s.vault.settings.images) === "load";
+  const clean = useMemo(() => (images ? cleanCompose(html) : withoutRemoteImages(cleanCompose(html))), [html, images]);
   return <div className="quoted" dangerouslySetInnerHTML={{ __html: clean }} />;
 }
 

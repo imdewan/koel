@@ -242,6 +242,11 @@ export function ProfilePicker({ picked, onChange }: { picked: string[]; onChange
   const profiles = useStore(session, (s) => s.vault.profiles);
   if (profiles.length < 2) return null;
   const all = !picked.length;
+  // An empty list means every profile, so taking the last one away must not quietly open all of them.
+  const pick = (id: string, on: boolean) => {
+    if (on && picked.length === 1) return toast("Choose another profile first, or Everything");
+    onChange(on ? picked.filter((x) => x !== id) : [...picked, id]);
+  };
   return (
     <div className="field">
       <label>Which mail it can see</label>
@@ -249,7 +254,7 @@ export function ProfilePicker({ picked, onChange }: { picked: string[]; onChange
         <button type="button" className={cx("chip", all && "on")} aria-pressed={all} onClick={() => onChange([])}>Everything</button>
         {profiles.map((p) => {
           const on = picked.includes(p.id);
-          return <button key={p.id} type="button" className={cx("chip", on && "on")} aria-pressed={on} onClick={() => onChange(on ? picked.filter((x) => x !== p.id) : [...picked, p.id])}><Tile seed={p.seed} size={12} />{p.name}</button>;
+          return <button key={p.id} type="button" className={cx("chip", on && "on")} aria-pressed={on} onClick={() => pick(p.id, on)}><Tile seed={p.seed} size={12} />{p.name}</button>;
         })}
       </div>
     </div>

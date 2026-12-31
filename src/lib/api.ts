@@ -16,6 +16,10 @@ export class ApiError extends Error {
   get transient(): boolean {
     return this.status === 0 || this.status === 429 || this.status >= 500 || this.code === "session";
   }
+  /** Nobody can say yet whether it worked: the answer was lost on the way, or it is still being worked on. */
+  get lost(): boolean {
+    return this.status === 0 || this.status === 429 || this.code === "sending" || (this.status >= 500 && !this.code);
+  }
 }
 
 let onRenewed: (accountId: string, refresh: string) => void = () => {};

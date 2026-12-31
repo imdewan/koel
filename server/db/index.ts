@@ -85,6 +85,7 @@ export async function sweep({ q, t }: Db): Promise<void> {
   await q.delete(t.oauthCodes).where(lt(t.oauthCodes.expiresAt, now));
   await q.delete(t.agentTokens).where(and(isNotNull(t.agentTokens.expiresAt), lt(t.agentTokens.expiresAt, now)));
   await q.delete(t.uploads).where(lt(t.uploads.createdAt, now - 2 * 3600_000));
+  await q.delete(t.sends).where(lt(t.sends.at, now - 60 * 24 * 3600_000));
   await q.delete(t.limits).where(lt(t.limits.resetAt, now));
   await q.delete(t.agentEvents).where(lt(t.agentEvents.at, now - 30 * 24 * 3600_000));
 }

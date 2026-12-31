@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -11,17 +11,21 @@ import { oauthRoutes } from "./agents/oauth.ts";
 import { aiRoutes, sharedKey } from "./ai.ts";
 import { authRoutes } from "./auth.ts";
 import { allow, type Db, getVault, putVault } from "./db/index.ts";
-import { body, clientIp, type Json, origin } from "./http.ts";
+import { body, clientIp, hash, type Json, origin } from "./http.ts";
 import { createLogin } from "./login.ts";
 import { discover } from "./mail/discover.ts";
 import { MailError } from "./mail/errors.ts";
 import { fetchBodies, fetchPart, listFolders, olderHeaders, performOps, searchMail, syncFolders } from "./mail/imap.ts";
+import { onceIn } from "./mail/once.ts";
 import { exchange, OAUTH, oauthClients, renewedRefresh } from "./mail/oauth-token.ts";
 import { saveDraft, sendMail, verifySmtp } from "./mail/smtp.ts";
 import { ownPicture, pictures } from "./pictures.ts";
 import { pinnedFetch } from "./pinned.ts";
 
 export const VERSION = "0.1.0";
+
+/** How many different wrong passwords one person may try, and how long the wait is after that. */
+const GUESSES = { max: 25, window: 15 * 60_000 };
 
 export type AppOptions = {
   mode: Config["mode"];
@@ -74,7 +78,7 @@ export function createApp(options: AppOptions): Hono {
 
   app.onError((err, c) => {
     if (err instanceof MailError) {
-      const status = { auth: 401, blocked: 403, missing: 404, refused: 400, timeout: 504, connect: 502, server: 502 }[err.code] as 400;
+      const status = { auth: 401, blocked: 403, missing: 404, refused: 400, timeout: 504, connect: 502, server: 502, unsure: 502 }[err.code] as 400;
       return c.json({ error: err.message, code: err.code }, status);
     }
     // Never log the request: it can hold account passwords.
@@ -109,7 +113,10 @@ export function createApp(options: AppOptions): Hono {
     if (c.req.header("x-magpie") !== "1") return c.json({ error: "This address is for the Magpie app." }, 403);
     return next();
   });
-  app.use("/api/*", bodyLimit({ maxSize: hosted ? 12 * 1024 * 1024 : 80 * 1024 * 1024, onError: (c) => c.json({ error: "That is too large to send from here." }, 413) }));
+  const upTo = (maxSize: number) => bodyLimit({ maxSize, onError: (c) => c.json({ error: "That is too large to send from here." }, 413) });
+  app.use("/api/*", upTo(hosted ? 12 * 1024 * 1024 : 80 * 1024 * 1024));
+  app.use("/mcp", upTo(12 * 1024 * 1024));
+  app.use("/oauth/*", upTo(64 * 1024));
 
   const agents: AgentDeps | null = db && login ? { db, login, vaults: options.vaults ?? dbVaults(db), publicUrl: options.publicUrl } : null;
   if (db && login) app.route("/api", authRoutes(db, login, secret));
@@ -122,6 +129,37 @@ export function createApp(options: AppOptions): Hono {
 
   const recent = new Map<string, { n: number; until: number }>();
   const mail = new Hono<{ Variables: { user: string } }>();
+
+  /**
+   * Every address below signs in to a mailbox, so each could be used to guess someone's password. Different
+   * wrong ones are counted. The same one again, from a device whose saved password is out of date, is not.
+   */
+  const barred = new Map<string, number>();
+  const wrong = new Set<string>();
+  const counts = new Map<string, { n: number; until: number }>();
+  const mayGuess = async (user: string): Promise<boolean> => {
+    if (db) return allow(db, `guess:${user}`, GUESSES.max, GUESSES.window);
+    const now = Date.now();
+    const had = counts.get(user);
+    if (counts.size > 5000) counts.clear();
+    const next = had && had.until > now ? { n: had.n + 1, until: had.until } : { n: 1, until: now + GUESSES.window };
+    counts.set(user, next);
+    return next.n <= GUESSES.max;
+  };
+  const spice = randomBytes(32);
+  const wrongPassword = async (user: string, access: MailAccess | undefined) => {
+    if (access?.auth?.type !== "password") return;
+    const mark = createHmac("sha256", spice).update(JSON.stringify([user, access.imap?.host, access.auth.user, access.auth.pass])).digest("base64url");
+    if (wrong.has(mark)) return;
+    if (wrong.size > 20_000) wrong.clear();
+    wrong.add(mark);
+    // Counted for the mailbox too, so that many logins together get no more tries at one than a single login.
+    const target = createHmac("sha256", secret).update(`${access.imap?.host} ${access.auth.user}`.toLowerCase()).digest("base64url");
+    const [mine, theirs] = [await mayGuess(user), !db || (await allow(db, `guess-at:${target}`, GUESSES.max * 2, GUESSES.window))];
+    if (mine && theirs) return;
+    if (barred.size > 5000) barred.clear();
+    barred.set(user, Date.now() + GUESSES.window);
+  };
   mail.use("*", async (c, next) => {
     if (hosted) {
       const user = login ? await login.user(c) : null;
@@ -133,9 +171,11 @@ export function createApp(options: AppOptions): Hono {
         if (recent.size > 5000) recent.clear();
         recent.set(key, { n: 1, until: now + 60_000 });
       } else if (++slot.n > 600) return c.json({ error: "Too many requests. Magpie will try again in a minute." }, 429);
+      if ((barred.get(key) ?? 0) > now) return c.json({ error: "Too many wrong passwords. Wait a few minutes and try again." }, 429);
       c.set("user", key);
     }
     await next();
+    if (hosted && c.error instanceof MailError && c.error.code === "auth") await wrongPassword(c.get("user"), (await body(c)).access);
   });
 
   /** Tell the app when a sign-in token was replaced, so its vault keeps the current one. */
@@ -209,6 +249,7 @@ export function createApp(options: AppOptions): Hono {
     return reply(c, access, { results: await searchMail(access, b.terms ?? {}, [], Math.min(100, Number(b.limit) || 50)) });
   });
 
+  const once = onceIn(db);
   type Uploaded = OutgoingAttachment & { upload?: { id: string; key: string; parts: number } };
   async function collect(m: Outgoing, user: string): Promise<Outgoing> {
     const attachments: OutgoingAttachment[] = [];
@@ -248,10 +289,30 @@ export function createApp(options: AppOptions): Hono {
     const b = await body(c);
     const access = accessOf(b);
     const user = c.get("user") ?? "local";
-    if (hosted && db && !(await allow(db, `send:${user}`, 200, 3600_000))) return c.json({ error: "That is a lot of mail in one hour. Wait a while before sending more." }, 429);
-    const result = await sendMail(access, await collect(b.message, user), !!b.fileSent);
-    await dropUploads(b.message, user);
-    return reply(c, access, result);
+    const messageId = typeof b.message?.messageId === "string" ? b.message.messageId : "";
+    const id = messageId && hash(JSON.stringify([user, messageId]));
+    const before = id ? await once.begin(id) : "new";
+    if (before === "done") return reply(c, access, { messageId, filed: true });
+    if (before === "busy") return c.json({ error: "This is being sent already.", code: "sending" }, 409);
+    if (before === "unsure") throw new MailError("unsure", "An earlier try to send this ended without an answer, so it may have gone out. Look in Sent before you send it again.");
+    let out = false;
+    try {
+      if (hosted && db && !(await allow(db, `send:${user}`, 200, 3600_000))) {
+        if (id) await once.undo(id);
+        return c.json({ error: "That is a lot of mail in one hour. Wait a while before sending more." }, 429);
+      }
+      const result = await sendMail(access, await collect(b.message, user), !!b.fileSent, async () => {
+        out = true;
+        if (id) await once.done(id);
+      });
+      // It is on its way. Pieces left behind are cleared later.
+      await dropUploads(b.message, user).catch(() => {});
+      return reply(c, access, result);
+    } catch (err) {
+      // Kept when nobody knows, so that asking again cannot send it a second time.
+      if (id && !out && !(err instanceof MailError && err.code === "unsure")) await once.undo(id).catch(() => {});
+      throw err;
+    }
   });
 
   mail.post("/draft", async (c) => {

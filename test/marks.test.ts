@@ -18,7 +18,7 @@ test("the provider's own answer counts", () => {
   assert.equal(check(GMAIL, "a@github.com", "mx.google.com; spf=softfail; dmarc=fail (p=REJECT) header.from=github.com"), "fail");
   assert.equal(check("outlook.office365.com", "a@github.com", "spf=pass (sender IP is 192.30.252.1) smtp.mailfrom=github.com; dkim=pass (signature was verified) header.d=github.com;dmarc=pass action=none header.from=github.com;compauth=pass reason=100"), "pass");
   assert.equal(check("imap.mail.me.com", "a@github.com", "bimi.icloud.com; bimi=none", "dmarc.icloud.com; dmarc=pass header.from=github.com", "spf.icloud.com; spf=pass"), "pass");
-  assert.equal(check("mail.example.com", "a@github.com", "mx1.example.com; dmarc=pass header.from=github.com"), "pass");
+  assert.equal(check("mail.example.com", "a@github.com", "mx1.example.com; dmarc=fail header.from=github.com"), "fail");
 });
 
 test("an answer the sender wrote does not", () => {
@@ -28,6 +28,8 @@ test("an answer the sender wrote does not", () => {
   assert.equal(check(GMAIL, "a@github.com", "mx.google.com; dmarc=fail header.from=github.com", "mx.google.com; dmarc=pass header.from=github.com"), "fail");
   assert.equal(check(GMAIL, "a@github.com", "mx.google.com; spf=none", "mx.google.com; dmarc=pass header.from=github.com"), undefined);
   assert.equal(check("mail.example.com", "a@github.com", "notexample.com; dmarc=pass header.from=github.com"), undefined);
+  // A server nobody knows may let a forged line through, so its "pass" never earns a check mark.
+  assert.equal(check("mail.example.com", "a@github.com", "mx1.example.com; dmarc=pass header.from=github.com"), undefined);
   // The real answer is about a different domain than the one shown.
   assert.equal(check(GMAIL, "a@github.com", "mx.google.com; dmarc=pass header.from=evil.test"), undefined);
   // Words the sender put into the address that the provider then repeats.

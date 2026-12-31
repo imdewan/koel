@@ -17,15 +17,20 @@ function mergeList<T extends Item>(a: T[], b: T[], gone: Record<string, number>)
   return [...byId.values()].filter((item) => !(gone[item.id] >= item.t));
 }
 
+/** A claim this old belongs to a device that was closed before it could send. Another may take over. */
+export const CLAIM_LIFE = 10 * 60_000;
+
 /**
  * Two devices may both try to claim a scheduled send. The claim already saved on the server wins,
- * whatever the clocks say, so exactly one device believes the message is its to send.
+ * whatever the clocks say, so exactly one device believes the message is its to send. Only a claim
+ * that was left lying gives way to a new one.
  */
 function mergeScheduled(ours: Scheduled[], saved: Scheduled[], gone: Record<string, number>): Scheduled[] {
   const claims = new Map(saved.filter((s) => s.claimedBy).map((s) => [s.id, s]));
   return mergeList(ours, saved, gone).map((s) => {
     const claim = claims.get(s.id);
-    return claim && s.claimedBy !== claim.claimedBy && !s.error ? claim : s;
+    if (!claim || s.claimedBy === claim.claimedBy || s.error) return s;
+    return (s.claimedAt ?? 0) - (claim.claimedAt ?? 0) > CLAIM_LIFE ? s : claim;
   });
 }
 

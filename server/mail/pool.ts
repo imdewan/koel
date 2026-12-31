@@ -39,6 +39,8 @@ export async function createClient(access: MailAccess, opts: { autoIdle?: boolea
     host: target.host,
     port: target.port,
     secure,
+    // Checked before the password is sent: someone in between can hide that the server offers encryption.
+    ...(access.imap.security === "starttls" ? { doSTARTTLS: true } : {}),
     ...(target.servername ? { servername: target.servername } : {}),
     auth,
     logger: false,

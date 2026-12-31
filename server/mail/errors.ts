@@ -1,4 +1,4 @@
-export type MailErrorCode = "auth" | "connect" | "blocked" | "timeout" | "missing" | "refused" | "server";
+export type MailErrorCode = "auth" | "connect" | "blocked" | "timeout" | "missing" | "refused" | "server" | "unsure";
 
 export class MailError extends Error {
   code: MailErrorCode;
@@ -12,6 +12,7 @@ type Raw = {
   code?: string;
   message?: string;
   authenticationFailed?: boolean;
+  tlsFailed?: boolean;
   responseText?: string;
   serverResponseCode?: string;
   responseCode?: number;
@@ -26,6 +27,7 @@ export function toMailError(err: unknown, host = "the mail server"): MailError {
   if (e.authenticationFailed || e.code === "EAUTH" || /auth(entication)? ?failed|invalid credentials|LOGIN failed/i.test(text)) {
     return new MailError("auth", `${host} did not accept that sign-in.`);
   }
+  if (e.tlsFailed) return new MailError("connect", `${host} did not offer an encrypted connection.`);
   if (e.code === "ENOTFOUND" || e.code === "EAI_AGAIN" || e.code === "EDNS") return new MailError("connect", `Could not find ${host}. Check the server name.`);
   if (e.code === "ECONNREFUSED") return new MailError("connect", `${host} refused the connection. Check the port.`);
   if (/timeout|ETIMEDOUT|CONNECT_TIMEOUT/i.test(`${e.code} ${text}`)) return new MailError("timeout", `${host} took too long to answer.`);

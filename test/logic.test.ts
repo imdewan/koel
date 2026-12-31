@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { escapeHtml, markdownToHtml } from "../shared/markdown.ts";
 import { parseQuery } from "../shared/query.ts";
 import { emptyVault, type Vault } from "../shared/types.ts";
-import { mergeVaults, normaliseVault } from "../shared/vault.ts";
+import { CLAIM_LIFE, mergeVaults, normaliseVault } from "../shared/vault.ts";
 import { parseWhen, presets } from "../src/lib/when.ts";
 
 /* Two devices, one vault */
@@ -37,6 +37,14 @@ test("only one device sends a scheduled mail: the saved claim wins, even against
   const s = (claimedBy: string | undefined, t: number) => vault((v) => v.scheduled.push({ id: "s", t, claimedBy } as Vault["scheduled"][number]));
   assert.equal(mergeVaults(s("mine", T + 999), s("theirs", T), T).scheduled[0].claimedBy, "theirs");
   assert.equal(mergeVaults(s("mine", T + 1), s(undefined, T), T).scheduled[0].claimedBy, "mine");
+});
+
+test("a claim left behind by a closed device gives way, a fresh one does not", () => {
+  const s = (claimedBy: string, claimedAt: number) => vault((v) => v.scheduled.push({ id: "s", t: claimedAt, claimedBy, claimedAt } as Vault["scheduled"][number]));
+  assert.equal(mergeVaults(s("mine", T + CLAIM_LIFE + 1), s("closed", T), T).scheduled[0].claimedBy, "mine");
+  assert.equal(mergeVaults(s("mine", T + CLAIM_LIFE - 1), s("theirs", T), T).scheduled[0].claimedBy, "theirs");
+  // Two devices taking over together: the one saved first keeps it.
+  assert.equal(mergeVaults(s("mine", T + CLAIM_LIFE + 900), s("other", T + CLAIM_LIFE + 100), T).scheduled[0].claimedBy, "other");
 });
 
 test("a vault from an older version gets the new settings, and AI help still asks first", () => {

@@ -48,6 +48,9 @@
       "icon": "../brand/icon.icns",
       "identity": "-",
       "darkModeSupport": true,
+      "extendInfo": {
+        "LSFileQuarantineEnabled": true
+      },
       "target": [
         {
           "target": "dmg",

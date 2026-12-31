@@ -18,15 +18,28 @@ const SIGNS_AS: [RegExp, RegExp | null][] = [
   [/^(127\.0\.0\.1|localhost)$/, /(^|\.)proton(mail)?\.(ch|me)$/],
 ];
 
-/** Quoted text and comments may repeat what the sender wrote, semicolons included. */
-const plain = (s: string): string => {
-  let out = s.replace(/"(\\.|[^"\\])*"/g, "_");
-  for (let before = ""; before !== out; ) {
-    before = out;
-    out = out.replace(/\((\\.|[^()\\])*\)/g, " ");
+/**
+ * Quoted text and comments may repeat what the sender wrote, semicolons included, so both are taken out.
+ * One that never ends takes the rest of the line with it.
+ */
+function plain(s: string): string {
+  let out = "";
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "\\" && (quoted || depth)) i++;
+    else if (c === '"') {
+      quoted = !quoted;
+      if (quoted && !depth) out += "_";
+    } else if (quoted) continue;
+    else if (c === "(") depth++;
+    else if (c === ")" && depth) {
+      if (!--depth) out += " ";
+    } else if (!depth) out += c;
   }
   return out;
-};
+}
 
 export function senderCheck(raw: Buffer | undefined, imapHost: string, from: string): Header["auth"] {
   const host = imapHost.toLowerCase();
@@ -49,7 +62,9 @@ export function senderCheck(raw: Buffer | undefined, imapHost: string, from: str
     const verdict = /^dmarc\s*=\s*(\w+)/i.exec(answers[0])?.[1].toLowerCase();
     const about = /header\.from\s*=\s*([^\s;]+)/i.exec(answers[0])?.[1].toLowerCase().replace(/^.*@/, "");
     if (!about || siteOf(about) !== site) return undefined;
-    return verdict === "pass" ? "pass" : verdict === "fail" ? "fail" : undefined;
+    // Nobody knows whether an unlisted server removes a line that a sender wrote under its name. A "fail" is
+    // worth showing either way. A "pass" would put a check mark on a forgery, so it is not believed.
+    return verdict === "pass" && known ? "pass" : verdict === "fail" ? "fail" : undefined;
   }
   return undefined;
 }

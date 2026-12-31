@@ -167,6 +167,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
   });
 
   app.post("/oauth/revoke", async (c) => {
+    if (!(await allow(deps.db, `token:${clientIp(c)}`, 120, 600_000))) return fail(c, "invalid_request", "Too many requests. Try again shortly.", 429);
     const form = Object.fromEntries(new URLSearchParams(await c.req.text()));
     const [row] = await q.select({ agentId: t.agentTokens.agentId }).from(t.agentTokens).where(eq(t.agentTokens.hash, hash(form.token ?? "")));
     if (row) await q.delete(t.agents).where(eq(t.agents.id, row.agentId));

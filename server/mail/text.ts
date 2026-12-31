@@ -10,7 +10,7 @@ export function decodeTransfer(data: Buffer, encoding = "", partial = false): Bu
   if (enc === "quoted-printable") {
     let s = data.toString("latin1");
     if (partial) s = s.replace(/=[0-9A-Fa-f]?$/, "");
-    s = s.replace(/[ \t]+(?=\r?\n|$)/g, "").replace(/=\r?\n/g, "");
+    s = s.replace(/(?<![ \t])[ \t]+(?=\r?\n|$)/g, "").replace(/=\r?\n/g, "");
     const out = Buffer.allocUnsafe(s.length);
     let n = 0;
     for (let i = 0; i < s.length; i++) {
@@ -49,30 +49,59 @@ export function decodeEntities(s: string): string {
   });
 }
 
-export function htmlToText(html: string): string {
-  return decodeEntities(
-    html
-      .replace(/<!--[\s\S]*?(-->|$)/g, "")
-      .replace(/<(style|script|head|title)\b[\s\S]*?(<\/\1\s*>|$)/gi, "")
-      .replace(/<a\b[^>]*\bhref\s*=\s*["']?(https?:[^"'\s>]+)[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, inner: string) => {
-        const label = inner.replace(/<[^>]*>/g, "").trim();
-        return !label || label === href ? href : `${inner} (${href})`;
-      })
-      .replace(/<li\b[^>]*>/gi, "\n- ")
-      .replace(/<(br|hr)\b[^>]*>/gi, "\n")
-      .replace(/<\/(p|div|tr|h[1-6]|table|ul|ol|blockquote|section|article)\s*>/gi, "\n")
-      .replace(/<[^>]*(>|$)/g, ""),
-  )
+const SKIP = /^(style|script|head|title)$/;
+const BREAK = /^(p|div|tr|h[1-6]|table|ul|ol|blockquote|section|article)$/;
+
+/** The words of an HTML message. Reads it once from start to end, so no message can make it slow. */
+export function htmlToText(html: string, links = true): string {
+  const out: string[] = [];
+  let link: { href: string; from: number } | null = null;
+  for (let at = 0; ; ) {
+    const open = html.indexOf("<", at);
+    out.push(html.slice(at, open < 0 ? undefined : open));
+    if (open < 0) break;
+    // "a < b" and "<3" are words, not tags.
+    if (!/[a-z/!?]/i.test(html[open + 1] ?? "")) {
+      out.push("<");
+      at = open + 1;
+      continue;
+    }
+    const comment = html.startsWith("<!--", open);
+    const close = html.indexOf(comment ? "-->" : ">", open + (comment ? 4 : 1));
+    if (close < 0) break;
+    at = close + (comment ? 3 : 1);
+    if (comment) continue;
+    const [, slash, raw] = /^<(\/?)([a-z][a-z0-9]*)/i.exec(html.slice(open, open + 20)) ?? [];
+    const name = raw?.toLowerCase();
+    if (!name) continue;
+    if (!slash && SKIP.test(name)) {
+      const end = new RegExp(`</${name}\\s*>`, "gi");
+      end.lastIndex = at;
+      if (!end.exec(html)) break;
+      at = end.lastIndex;
+    } else if (!slash && name === "li") out.push("\n- ");
+    else if (name === "br" || name === "hr" || (slash && BREAK.test(name))) out.push("\n");
+    else if (links && name === "a" && !slash) {
+      const href = /\shref\s*=\s*["']?(https?:[^"'\s>]+)/i.exec(html.slice(open, close))?.[1];
+      link = href ? { href, from: out.length } : null;
+    } else if (links && name === "a" && link) {
+      const label = out.slice(link.from).join("").trim();
+      if (!label || label === link.href) out.splice(link.from, Infinity, link.href);
+      else out.push(` (${link.href})`);
+      link = null;
+    }
+  }
+  return decodeEntities(out.join(""))
     .replace(/[\u200b-\u200f\u2060\ufeff\u034f\u00ad]/g, "")
     .replace(/[ \t\u00a0]+/g, " ")
-    .replace(/ *\n */g, "\n")
+    .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
 /** One line for the list: no quoted history, no markup, no invisible padding newsletters add. */
 export function makeSnippet(raw: string, isHtml: boolean): string {
-  let text = isHtml ? htmlToText(raw.replace(/<a\b[^>]*>/gi, "").replace(/<\/a>/gi, "")) : decodeEntities(raw);
+  let text = isHtml ? htmlToText(raw, false) : decodeEntities(raw);
   text = text
     .replace(/^>.*$/gm, "")
     .replace(/^On .{8,120} wrote:\s*$/gm, "")

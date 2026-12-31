@@ -1,6 +1,7 @@
-import { newId, type Address, type Outgoing } from "../../shared/types.ts";
+import { type Account, newId, type Address, type Outgoing, type Scheduled } from "../../shared/types.ts";
 import { escapeHtml } from "../../shared/markdown.ts";
 import { providerById } from "../../shared/providers.ts";
+import { CLAIM_LIFE } from "../../shared/vault.ts";
 import { openJson, sealJson } from "../../shared/crypto.ts";
 import { markAnswered } from "./actions.ts";
 import { api, ApiError } from "./api.ts";
@@ -60,6 +61,7 @@ function persistDrafts(): void {
 export async function loadDrafts(): Promise<void> {
   compose.set({ drafts: {}, active: null });
   outbox.clear();
+  stored.clear();
   if (session.get().demo) return;
   const key = cacheKey();
   const [drafts, pending] = await idb.getMany<string>("meta", ["drafts", "outbox"]).catch(() => []);
@@ -67,7 +69,10 @@ export async function loadDrafts(): Promise<void> {
     const list = await openJson<Draft[]>(key, drafts).catch(() => []);
     compose.set({ drafts: Object.fromEntries(list.map((d) => [d.id, d])) });
   }
-  if (pending) for (const item of await openJson<Pending[]>(key, pending).catch(() => [])) outbox.set(item.id, { ...item, at: Math.max(item.at, Date.now() + 3000) });
+  if (pending) for (const item of await openJson<Pending[]>(key, pending).catch(() => [])) {
+    outbox.set(item.id, { ...item, at: Math.max(item.at, Date.now() + 3000) });
+    stored.add(item.id);
+  }
 }
 
 const re = (s: string, prefix: "Re" | "Fwd") => (new RegExp(`^${prefix === "Re" ? "re" : "fwd?"}:`, "i").test(s) ? s : `${prefix}: ${s}`);
@@ -267,17 +272,39 @@ export function toOutgoing(d: Draft): Outgoing {
 type Pending = { id: string; accountId: string; message: Outgoing; at: number; draft: Draft; tries: number };
 const outbox = new Map<string, Pending>();
 const sending = new Set<string>();
+/** Known to be on disk. If one of these is gone from there, another tab has sent it or taken it back. */
+const stored = new Set<string>();
 
-function persistOutbox(): void {
-  if (session.get().demo) return;
-  void (async () => {
-    try {
-      await idb.put("meta", "outbox", outbox.size ? await sealJson(cacheKey(), [...outbox.values()]) : undefined);
-    } catch {
-      // Locked while saving.
-    }
-  })();
+/** Only one tab at a time. The others wait, or with `now` get null. */
+async function alone<T>(name: string, run: () => Promise<T>, now = false): Promise<T | null> {
+  if (!navigator.locks) return run();
+  return navigator.locks.request(`magpie:${name}`, { ifAvailable: now }, async (lock) => (lock ? run() : null));
 }
+
+const readOutbox = async (): Promise<Pending[]> => {
+  const kept = await idb.get<string>("meta", "outbox");
+  return kept ? openJson<Pending[]>(cacheKey(), kept) : [];
+};
+
+/** The list on disk is shared by every open tab, so each writes only its own change to it. */
+let writing: Promise<unknown> = Promise.resolve();
+function onDisk(change: (list: Map<string, Pending>) => void): Promise<unknown> {
+  if (session.get().demo) return writing;
+  writing = writing.then(() => alone("outbox", async () => {
+    const list = new Map((await readOutbox().catch((): Pending[] => [])).map((p) => [p.id, p]));
+    change(list);
+    await idb.put("meta", "outbox", list.size ? await sealJson(cacheKey(), [...list.values()]) : undefined);
+    for (const id of outbox.keys()) if (list.has(id)) stored.add(id);
+  })).catch(() => {
+    // Locked while saving.
+  });
+  return writing;
+}
+const keep = (item: Pending) => onDisk((list) => list.set(item.id, item));
+const drop = (id: string) => {
+  outbox.delete(id);
+  return onDisk((list) => list.delete(id));
+};
 
 /** Send after the undo window. The message is safe on disk from the moment this is called. */
 export function send(d: Draft): void {
@@ -285,7 +312,8 @@ export function send(d: Draft): void {
   const messageId = `${crypto.randomUUID()}@${vault().accounts.find((a) => a.id === d.accountId)?.email.split("@")[1] ?? "magpie.local"}`;
   const item: Pending = { id: d.id, accountId: d.accountId, message: { ...toOutgoing(d), messageId }, at: Date.now() + seconds * 1000, draft: d, tries: 0 };
   outbox.set(item.id, item);
-  persistOutbox();
+  stored.delete(item.id);
+  void keep(item);
   compose.set((s) => {
     const { [d.id]: _gone, ...rest } = s.drafts;
     return { drafts: rest, active: s.active === d.id ? null : s.active };
@@ -293,8 +321,9 @@ export function send(d: Draft): void {
   persistDrafts();
   if (seconds > 0) {
     const undo = () => {
-      if (!outbox.delete(item.id)) return;
-      persistOutbox();
+      if (sending.has(item.id)) return void toast("Too late to undo. It is already on its way.");
+      if (!outbox.has(item.id)) return;
+      void drop(item.id);
       dismiss(note);
       if (d.threadId) ui.set({ open: d.threadId, focus: d.threadId });
       put(d);
@@ -313,38 +342,49 @@ export const undoSend = (): boolean => {
 };
 export const outboxCount = (): number => outbox.size;
 
+/** After this many answers that make no sense, a person should decide. */
+const TRIES = 8;
+
 export async function runOutbox(force = false): Promise<void> {
   for (const item of [...outbox.values()]) {
-    if ((!force && item.at > Date.now()) || sending.has(item.id)) continue;
+    if ((!force && item.at > Date.now()) || sending.has(item.id) || session.get().status !== "open") continue;
     const account = vault().accounts.find((a) => a.id === item.accountId);
     if (!account) {
-      outbox.delete(item.id);
+      void drop(item.id);
       continue;
     }
     sending.add(item.id);
     try {
-      const m = item.message;
-      const res = await api.mail.send(account, m, !providerById(account.provider)?.savesSent);
-      outbox.delete(item.id);
-      persistOutbox();
-      afterSend(item, res.messageId);
-      toast("Sent");
-    } catch (err) {
-      const e = err as ApiError;
-      item.tries++;
-      if (e.status === 0 || e.status === 429) {
-        // Certain it never left this device, so trying again cannot send it twice.
-        item.at = Date.now() + Math.min(60_000, 3000 * 2 ** item.tries);
-        persistOutbox();
-        if (item.tries === 1) toast("You are offline. This will be sent when you are back.");
-      } else {
-        outbox.delete(item.id);
-        persistOutbox();
-        put(item.draft);
-        toast(`Not sent. ${e.message}`, { tone: "error", ms: 12_000 });
-      }
+      await alone(`send:${item.id}`, () => sendOne(item, account), true);
     } finally {
       sending.delete(item.id);
+    }
+  }
+}
+
+async function sendOne(item: Pending, account: Account): Promise<void> {
+  await writing;
+  if (stored.has(item.id) && !(await readOutbox().catch(() => [item])).some((p) => p.id === item.id)) {
+    outbox.delete(item.id);
+    return;
+  }
+  try {
+    const res = await api.mail.send(account, item.message, !providerById(account.provider)?.savesSent);
+    await drop(item.id);
+    afterSend(item, res.messageId);
+    toast("Sent");
+  } catch (err) {
+    const e = err as ApiError;
+    item.tries++;
+    if (e.lost && (e.status === 0 || item.tries < TRIES)) {
+      // Asking again is safe: the server knows the message by its id and never sends one twice.
+      item.at = Date.now() + Math.min(60_000, 3000 * 2 ** item.tries);
+      void keep(item);
+      if (item.tries === 1 && e.status === 0) toast("You are offline. This will be sent when you are back.");
+    } else {
+      void drop(item.id);
+      put(item.draft);
+      toast(e.code === "unsure" ? e.message : e.lost && e.status !== 429 ? "The server did not say whether this went out. Look in Sent before you send it again." : `Not sent. ${e.message}`, { tone: "error", ms: 12_000 });
     }
   }
 }
@@ -416,13 +456,20 @@ export function cancelScheduled(id: string): void {
 let checking = false;
 export async function runScheduled(): Promise<void> {
   if (checking || !navigator.onLine) return;
-  const due = vault().scheduled.filter((s) => s.sendAt <= Date.now() && !s.claimedBy && !s.error);
+  // Ours again if saving the claim failed, or anyone's if whoever claimed it was closed before sending.
+  const free = (s: Scheduled) => !s.claimedBy || s.claimedBy === device || Date.now() - (s.claimedAt ?? 0) > CLAIM_LIFE;
+  const due = vault().scheduled.filter((s) => s.sendAt <= Date.now() && !s.error && free(s));
   if (!due.length) return;
   checking = true;
   try {
     for (const item of due) {
       const account = vault().accounts.find((a) => a.id === item.accountId);
       if (!account) continue;
+      if (item.message.messageId && findByMid(account.id, item.message.messageId)) {
+        // It is in Sent already: a device sent it and was closed before it could say so.
+        cancelScheduled(item.id);
+        continue;
+      }
       // Claim it, save, and look again: only the device whose claim survived the merge may send.
       if (session.get().demo) update((v) => claim(v.scheduled, item.id));
       else await commit((v) => claim(v.scheduled, item.id));
@@ -437,7 +484,7 @@ export async function runScheduled(): Promise<void> {
         update((v) => {
           const s = v.scheduled.find((x) => x.id === item.id);
           if (!s) return;
-          if (e.status === 0) delete s.claimedBy;
+          if (e.lost) delete s.claimedBy;
           else s.error = e.message;
           s.t = Date.now();
         });

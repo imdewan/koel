@@ -23,7 +23,7 @@ export function Connect({ query, onDone }: { query: string; onDone: () => void }
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<false | "yes" | "no">(false);
   useEffect(() => {
     if (!demo) api.agentClient(q.get("client_id") ?? "", redirect).then(setClient).catch((e: Error) => setError(e.message));
   }, []);
@@ -31,9 +31,12 @@ export function Connect({ query, onDone }: { query: string; onDone: () => void }
     const url = new URL(redirect);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     if (q.get("state")) url.searchParams.set("state", q.get("state")!);
-    setSent(true);
-    // On the desktop the agent is waiting in a browser or another app, never in this window.
-    if (window.magpie) window.magpie.openExternal(url.toString());
+    setSent(params.code ? "yes" : "no");
+    // On the desktop the agent is waiting in a browser or another app, never in this window. A "no" is only
+    // told to a web address: a stranger must not get to open one of the person's apps by being turned down.
+    if (window.magpie) {
+      if (params.code || /^https?:$/.test(url.protocol)) window.magpie.openExternal(url.toString());
+    }
     else location.href = url.toString();
   };
   const approve = async () => {
@@ -48,7 +51,7 @@ export function Connect({ query, onDone }: { query: string; onDone: () => void }
       setBusy(false);
     }
   };
-  if (sent) return <main className="lock-screen"><div className="lock-bird"><Bird horizon={false} cell={2} /></div><div className="stack lock-form"><h1>All set</h1><p className="lead">Go back to {client?.name ?? "your agent"}. You can change what it may do in Settings, under Agents.</p><Button size="l" onClick={onDone}>Open inbox</Button></div></main>;
+  if (sent) return <main className="lock-screen"><div className="lock-bird"><Bird horizon={false} cell={2} /></div><div className="stack lock-form"><h1>{sent === "yes" ? "All set" : "Nothing was allowed"}</h1><p className="lead">{sent === "yes" ? `Go back to ${client?.name ?? "your agent"}. You can change what it may do in Settings, under Agents.` : `${client?.name ?? "The agent"} cannot see any of your mail. You can close it.`}</p><Button size="l" onClick={onDone}>Open inbox</Button></div></main>;
   if (!client) {
     return (
       <main className="lock-screen"><div className="stack lock-form"><h1>{error ? "This request cannot continue" : "Checking who is asking"}</h1>{error && <><p className="lead">{error}</p><Button size="l" onClick={onDone}>Open inbox</Button></>}</div></main>
