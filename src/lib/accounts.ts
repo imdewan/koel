@@ -77,6 +77,10 @@ export async function oauthSignIn(provider: "google" | "microsoft", email: strin
     popup?.close();
     throw e;
   });
+  if (signal?.aborted) {
+    popup?.close();
+    throw new DOMException("Cancelled", "AbortError");
+  }
   const state = new URL(url).searchParams.get("state");
   if (popup) popup.location.href = url;
   else if (window.koel) window.koel.openExternal(url);

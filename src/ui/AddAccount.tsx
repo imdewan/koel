@@ -34,8 +34,8 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   /** Set once the servers for this address are known. */
   const [setup, setSetup] = useState<Setup | null>(() => (fixing ? { ...setupFor(providerById(fixing.provider) ?? ({ id: "other", name: fixing.imap.host, domains: [], method: "password" } satisfies Provider), fixing.email), imap: fixing.imap, smtp: fixing.smtp, user: fixing.auth.user, alt: undefined } : null));
   const [manual, setManual] = useState(false);
-  /** Google also takes an app password, for people who would rather not use the sign-in window. */
-  const [byPassword, setByPassword] = useState(fixing?.auth.type === "password");
+  /** Google has two ways in: its own sign-in window, or an app password. Until one is picked, both are offered. */
+  const [way, setWay] = useState<"window" | "password" | null>(fixing ? (fixing.auth.type === "password" ? "password" : "window") : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ on: "email" | "pass" | "form"; text: string } | null>(null);
   const box = useRef<HTMLFormElement>(null);
@@ -45,20 +45,28 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   const p = pick && pick !== "other" ? (setup?.provider?.id === pick ? setup.provider : providerById(pick)!) : null;
   const domain = email.trim().toLowerCase().split("@")[1] ?? "";
   const oauthReady = !!p?.oauth && !!api.config?.oauth[p.oauth];
-  const useOauth = oauthReady && !byPassword;
+  const twoWays = oauthReady && p!.method !== "oauth";
+  const asking = twoWays && !way;
+  const useOauth = oauthReady && (!twoWays || way === "window");
   const stuck = p?.nearby && !api.config?.nearby ? "nearby" : p?.method === "oauth" && !oauthReady ? "oauth" : null;
   // iCloud lets in only the @icloud.com name, even for mail on a domain of one's own.
   const needsLogin = p?.id === "icloud" && domain.includes(".") && !p.domains.includes(domain);
 
   const focus = (selector: string) => setTimeout(() => box.current?.querySelector<HTMLInputElement>(selector)?.focus({ preventScroll: true }), 40);
-  const reset = () => {
+  /** Leave a sign-in that is still waiting for its window. */
+  const drop = () => {
     signing.current?.abort();
+    signing.current = null;
+    setBusy(false);
+    setError(null);
+  };
+  const reset = () => {
+    drop();
     setPick(null);
     setSetup(null);
     setManual(false);
     setPass("");
-    setError(null);
-    setByPassword(false);
+    setWay(null);
   };
 
   const finish = (s: Setup, auth: Credentials) => {
@@ -83,7 +91,8 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       const got = await oauthSignIn(provider.oauth!, email, stop.signal);
       const address = got.email || email;
       const auth: Credentials = { type: "oauth", provider: provider.oauth!, user: address, refresh: got.refresh, client: got.client };
-      finish(await tryLogin({ ...setupFor(provider, address), name: got.name, picture: got.picture }, auth), auth);
+      const works = await tryLogin({ ...setupFor(provider, address), name: got.name, picture: got.picture }, auth);
+      if (!stop.signal.aborted) finish(works, auth);
     } catch (err) {
       if (!stop.signal.aborted) setError({ on: "form", text: (err as Error).message });
     } finally {
@@ -96,8 +105,11 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
     setPick(id);
     if (id === "other") return void focus("input[type=email]");
     const chosen = providerById(id)!;
-    // One press is enough where the service has a sign-in window of its own.
-    if (chosen.oauth && api.config?.oauth[chosen.oauth]) return void oauth(chosen);
+    if (chosen.oauth && api.config?.oauth[chosen.oauth]) {
+      // One press is enough where the service's own window is the only way in.
+      if (chosen.method === "oauth") return void oauth(chosen);
+      return void focus(".way");
+    }
     focus("input[type=email]");
   };
 
@@ -165,6 +177,9 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   }
 
   const size = bare ? "l" : "m";
+  const service = p?.oauth === "google" ? "Google" : "Microsoft";
+  const withWindow = () => { setWay("window"); void oauth(p!); };
+  const withPassword = () => { drop(); setWay("password"); focus(email ? "input[type=password]" : "input[type=email]"); };
   const address = (
     <Field
       label={pick ? "Email address" : "Or type any address"} type="email" value={email} onChange={(v) => { setEmail(v); if (!fixing) setSetup(null); setManual(false); setError(null); }}
@@ -191,7 +206,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   }
 
   return (
-    <form noValidate ref={box} className="stack add-account" onSubmit={(e) => { e.preventDefault(); if (useOauth) void oauth(p!); else void connect(); }}>
+    <form noValidate ref={box} className="stack add-account" onSubmit={(e) => { e.preventDefault(); if (useOauth) void oauth(p!); else if (!asking) void connect(); }}>
       {!bare && <h2>{fixing ? "Connect again" : "Add an email account"}</h2>}
       <div className="service-head">
         <Logo id={pick} size={20} />
@@ -200,14 +215,32 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       </div>
       {stuck === "nearby" && <div className="help"><p>{p!.name} only opens to a program called Bridge, which has to run on the same computer as Koel. This Koel runs on a server, so it cannot reach it. Add this account in <a className="link" href="https://koel.email/download" target="_blank" rel="noopener noreferrer">the Koel app for your computer</a>.</p></div>}
       {stuck === "oauth" && <div className="help"><p>{p!.name} only lets apps in through Microsoft's own sign-in page, and this Koel has not been registered with Microsoft yet. Whoever runs it can add that. The README lists the steps.</p></div>}
-      {!stuck && useOauth && (
+      {asking && (
         <>
-          <p className="lead">{busy ? `Finish signing in to ${p!.oauth === "google" ? "Google" : "Microsoft"} in the window that opened. This page carries on by itself.` : `You sign in on ${p!.oauth === "google" ? "Google" : "Microsoft"}'s own page. Koel never sees your password.`}</p>
           {error && <p className="note error" role="alert">{error.text}</p>}
-          {p!.method !== "oauth" && !busy && <button type="button" className="link" onClick={() => { setByPassword(true); focus("input[type=email]"); }}>Use an app password instead</button>}
+          <div className="ways" role="group" aria-label="How to connect">
+            <button type="button" className="way" onClick={withWindow}>
+              <Logo id="gmail" size={18} />
+              <b>Sign in with Google</b>
+              <span>The quickest way. Google may warn you that it hasn't verified Koel yet.</span>
+            </button>
+            <button type="button" className="way" onClick={withPassword}>
+              <Icon name="key" size={18} />
+              <b>Use an app password</b>
+              <span>16 letters you make in your Google Account. It takes a minute or two, with no warning.</span>
+            </button>
+          </div>
         </>
       )}
-      {!stuck && !useOauth && (
+      {!stuck && useOauth && (
+        <>
+          <p className="lead">{busy ? `Finish signing in to ${service} in the window that opened. This page carries on by itself.` : `You sign in on ${service}'s own page. Koel never sees your password.`}</p>
+          {twoWays && <p className="note">If Google says it hasn't verified this app, press Advanced, then the link that starts with "Go to".</p>}
+          {error && <p className="note error" role="alert">{error.text}</p>}
+          {twoWays && <button type="button" className="link" onClick={withPassword}>Use an app password instead</button>}
+        </>
+      )}
+      {!stuck && !useOauth && !asking && (
         <>
           {address}
           {p?.steps && (
@@ -223,12 +256,13 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
           <Field label="Your name" value={name} onChange={setName} placeholder="Shown on mail you send" autoComplete="name" />
           {profiles.length > 1 && !fixing && !bare && <div className="field"><label>Profile</label><Choice label="Profile" value={into} options={profiles.map((x) => ({ id: x.id, name: x.name }))} onChange={setInto} /></div>}
           {setup && (manual ? <Servers setup={setup} onChange={setSetup} /> : <button type="button" className="link" onClick={() => setManual(true)}>Server settings</button>)}
+          {twoWays && !busy && <button type="button" className="link" onClick={withWindow}>Sign in with Google instead</button>}
         </>
       )}
       <div className={cx("sheet-foot", bare && "start")}>
         {onDone && <Button kind="quiet" onClick={onDone}>Cancel</Button>}
-        {!stuck && useOauth && <Button kind="solid" size={size} type="submit" busy={busy}>{busy ? "Waiting" : `Continue with ${p!.oauth === "google" ? "Google" : "Microsoft"}`}</Button>}
-        {!stuck && !useOauth && <Button kind="solid" size={size} type="submit" busy={busy}>{busy ? "Checking" : fixing ? "Connect" : "Add account"}</Button>}
+        {!stuck && useOauth && <Button kind="solid" size={size} type="submit" busy={busy}>{busy ? "Waiting" : `Continue with ${service}`}</Button>}
+        {!stuck && !useOauth && !asking && <Button kind="solid" size={size} type="submit" busy={busy}>{busy ? "Checking" : fixing ? "Connect" : "Add account"}</Button>}
         {extra?.(true)}
       </div>
     </form>

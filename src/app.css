@@ -471,6 +471,12 @@ textarea { width: 100%; padding: 10px 12px; border: 0; border-radius: 9px; box-s
 .service:active { transform: scale(.97); }
 .service .logo-mark, .service .icon { transition: transform .2s var(--out); }
 .logo-mark { display: block; flex: none; }
+.ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; animation: up .24s var(--out); }
+.way { display: grid; align-content: start; gap: 5px; padding: 16px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line-strong); text-align: left; transition: background .12s, transform .16s var(--out), box-shadow .12s; }
+.way:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--faint); }
+.way:active { transform: scale(.985); }
+.way b { font-size: 14px; font-weight: 550; margin-top: 8px; }
+.way span { font-size: 13px; line-height: 1.5; color: var(--soft); text-wrap: pretty; }
 .service-head { display: flex; align-items: center; gap: 11px; height: 46px; padding: 0 14px; border-radius: 10px; background: var(--side); box-shadow: inset 0 0 0 1px var(--line); animation: up .2s var(--out); }
 .service-head .link { margin-left: auto; font-size: 13px; }
 .help { display: grid; gap: 10px; padding: 16px 18px; border-radius: 10px; background: var(--side); box-shadow: inset 0 0 0 1px var(--line); }
@@ -751,6 +757,10 @@ input[type="time"] { height: 30px; padding: 0 8px; border: 0; border-radius: 7px
   .reading > .bar .tool { width: 36px; }
   .reading .bar-tools .tool:is([aria-label="Newer"], [aria-label="Older"]) { display: none; }
   .field-box input, .people input, .subject-field input, .write, textarea, .picker-in input { font-size: 16px; }
+  .ways { grid-template-columns: 1fr; }
+  .way { grid-template-columns: 18px 1fr; column-gap: 14px; }
+  .way b { margin: 0; }
+  .way span { grid-column: 2; }
   .settings-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .settings-nav { flex-direction: row; overflow-x: auto; padding: 8px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
   .settings-nav .nav { width: auto; }
