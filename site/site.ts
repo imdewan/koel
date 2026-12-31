@@ -13,6 +13,20 @@ const moved = () => top?.classList.toggle("moved", scrollY > 12);
 addEventListener("scroll", moved, { passive: true });
 moved();
 
+/** The computer this page is open on. Phones and tablets have no desktop app, and an iPad calls itself a Mac. */
+const agent = navigator.userAgent;
+const computer = /Android|iPhone|iPad|Mobile|CrOS/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1) ? null
+  : /Macintosh/.test(agent) ? "Mac" : /Windows/.test(agent) ? "Windows" : /Linux|X11/.test(agent) ? "Linux" : null;
+const get = $(".get span");
+if (get && computer) get.textContent = `Download for ${computer}`;
+if (computer && $(".gets")) {
+  // Only some browsers tell which chip a Mac has. The others get the one that every Mac since 2020 is sold with.
+  const chips = (navigator as Navigator & { userAgentData?: { getHighEntropyValues(what: string[]): Promise<{ architecture?: string }> } }).userAgentData;
+  const chip = computer === "Mac" ? await chips?.getHighEntropyValues(["architecture"]).then((v) => v.architecture, () => "") : "";
+  const mine = computer === "Mac" ? (chip === "x86" ? "mac-x86" : "mac-arm") : computer.toLowerCase();
+  $(`[data-for="${mine}"]`)?.classList.replace("line", "solid");
+}
+
 /** Runs once, when the element is about to be seen. */
 function near(el: Element, run: () => void, margin = "0px 0px -12% 0px"): void {
   const io = new IntersectionObserver(([e]) => {
