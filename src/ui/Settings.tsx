@@ -57,11 +57,11 @@ function General() {
   const s = useStore(session, (x) => x.vault.settings);
   const [login, setLogin] = useState<boolean | null>(null);
   const [links, setLinks] = useState<boolean | null>(null);
-  useEffect(() => void window.magpie?.loginItem.get().then(setLogin), []);
-  useEffect(() => void window.magpie?.mailLinks.get().then(setLinks), []);
+  useEffect(() => void window.koel?.loginItem.get().then(setLogin), []);
+  useEffect(() => void window.koel?.mailLinks.get().then(setLinks), []);
   const notify = async (on: boolean) => {
     if (on && typeof Notification !== "undefined" && Notification.permission !== "granted") {
-      if ((await Notification.requestPermission()) !== "granted") return void toast("Your browser is blocking notifications for Magpie. Allow them in its site settings.", { tone: "error" });
+      if ((await Notification.requestPermission()) !== "granted") return void toast("Your browser is blocking notifications for Koel. Allow them in its site settings.", { tone: "error" });
     }
     setPref({ notifications: on });
   };
@@ -69,7 +69,7 @@ function General() {
   return (
     <>
       <Group title="Look">
-        <Toggle on={s.light} onChange={(light) => dissolve(() => setPref({ light }))} label="Light mode" note="Magpie is dark until you turn this on." />
+        <Toggle on={s.light} onChange={(light) => dissolve(() => setPref({ light }))} label="Light mode" note="Koel is dark until you turn this on." />
       </Group>
       <Group title="Reading">
         <Row label="After finishing a conversation"><Choice label="After finishing a conversation" value={s.autoAdvance} options={[{ id: "next", name: "Open the next" }, { id: "list", name: "Back to the list" }]} onChange={(autoAdvance) => setPref({ autoAdvance })} /></Row>
@@ -81,13 +81,13 @@ function General() {
         <Row label="Time to undo a send"><Choice label="Time to undo a send" value={String(s.undoSeconds)} options={["0", "5", "10", "20", "30"].map((n) => ({ id: n, name: n === "0" ? "Off" : `${n}s` }))} onChange={(n) => setPref({ undoSeconds: Number(n) })} /></Row>
       </Group>
       <Group title="Notifications">
-        <Toggle on={s.notifications && allowed} onChange={(on) => void notify(on)} label="Tell me about new mail" note="Only for the Important tab, and only when Magpie is not in front." />
+        <Toggle on={s.notifications && allowed} onChange={(on) => void notify(on)} label="Tell me about new mail" note="Only for the Important tab, and only when Koel is not in front." />
       </Group>
       <Group title="On this device">
         <Row label="Mail kept for offline reading and search" note={`${messageCount().toLocaleString()} messages here now, encrypted.`}><Choice label="Mail kept" value={String(s.historyDays)} options={[{ id: "30", name: "1 month" }, { id: "90", name: "3 months" }, { id: "365", name: "1 year" }, { id: "3650", name: "All" }]} onChange={(n) => setPref({ historyDays: Number(n) })} /></Row>
-        {login !== null && <Toggle on={login} onChange={(on) => { setLogin(on); void window.magpie!.loginItem.set(on); }} label="Open Magpie when you log in" note="Scheduled mail and reminders need Magpie to be open somewhere." />}
-        {links === false && <Row label="Open email links in Magpie" note="When you click an email address on a website or in another app."><Button size="s" onClick={() => void window.magpie!.mailLinks.set().then(setLinks)}>Set as default</Button></Row>}
-        {!window.magpie && "registerProtocolHandler" in navigator && <Row label="Open email links in Magpie" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/?mailto=%s`)}>Set as default</Button></Row>}
+        {login !== null && <Toggle on={login} onChange={(on) => { setLogin(on); void window.koel!.loginItem.set(on); }} label="Open Koel when you log in" note="Scheduled mail and reminders need Koel to be open somewhere." />}
+        {links === false && <Row label="Open email links in Koel" note="When you click an email address on a website or in another app."><Button size="s" onClick={() => void window.koel!.mailLinks.set().then(setLinks)}>Set as default</Button></Row>}
+        {!window.koel && "registerProtocolHandler" in navigator && <Row label="Open email links in Koel" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/?mailto=%s`)}>Set as default</Button></Row>}
       </Group>
     </>
   );
@@ -97,15 +97,15 @@ function AiHelp() {
   const s = useStore(session, (x) => x.vault.settings);
   const demo = useStore(session, (x) => x.demo);
   const [key, setKey] = useState(s.aiKey ?? "");
-  if (demo) return <Group title="AI help" note="Set up Magpie with your own mail to use this."><span /></Group>;
+  if (demo) return <Group title="AI help" note="Set up Koel with your own mail to use this."><span /></Group>;
   const on = s.ai === "on";
   return (
     <>
       <Group title="AI help" note="Sums up conversations, drafts replies the way you write, and answers questions about your mail.">
-        <Toggle on={on} onChange={(x) => setPref({ ai: x ? "on" : "off" })} label="Use AI help" note="Only when you ask for something, the messages it needs are sent to Google's Gemini. Magpie's own server passes them on and keeps nothing." />
+        <Toggle on={on} onChange={(x) => setPref({ ai: x ? "on" : "off" })} label="Use AI help" note="Only when you ask for something, the messages it needs are sent to Google's Gemini. Koel's own server passes them on and keeps nothing." />
         {on && [["Sum up a conversation", "m"], ["Reply with AI", "w"], ["Ask about your mail", "q"], ["Write or change text while writing", "mod+j"]].map(([label, keys]) => <Row key={keys} label={label}><Keys keys={keys} /></Row>)}
       </Group>
-      <Group title="Your own Gemini key" note={api.config?.ai ? "Not needed: this server has a key to share. With your own, the shared limits do not apply to you." : "Needed here, because this copy of Magpie has no key to share."}>
+      <Group title="Your own Gemini key" note={api.config?.ai ? "Not needed: this server has a key to share. With your own, the shared limits do not apply to you." : "Needed here, because this copy of Koel has no key to share."}>
         <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); setPref({ aiKey: key.trim(), ...(key.trim() ? { ai: "on" as const } : {}) }); toast(key.trim() ? "Your key is saved" : "Your key is removed"); }}>
           <PasswordField label="Gemini key" value={key} onChange={setKey} autoComplete="off" hint="Kept in your encrypted vault. With a key on Google's free tier, Google may use what is sent to improve its products. With a paid key it does not." />
           <div className="sheet-foot start"><Button kind="solid" type="submit" disabled={key.trim() === (s.aiKey ?? "")}>Save</Button><a className="btn line m" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"><span className="btn-text">Get a key</span></a></div>
@@ -145,7 +145,7 @@ function Accounts() {
                     {v.profiles.length > 1 && <div className="field"><label>Profile</label><Choice label="Profile" value={a.profileId} options={v.profiles.map((p) => ({ id: p.id, name: p.name }))} onChange={(profileId) => patch(a.id, { profileId })} /></div>}
                     <div className="sheet-foot start">
                       <Button size="s" onClick={() => ui.set({ overlay: { kind: "add-account", accountId: a.id } })}>Change password</Button>
-                      {sure === a.id ? <Button size="s" kind="solid" onClick={() => { removeAccount(a.id); toast(`${a.email} is removed. Nothing was deleted from your email provider.`); }}>Remove from Magpie</Button> : <Button size="s" kind="quiet" onClick={() => setSure(a.id)}>Remove</Button>}
+                      {sure === a.id ? <Button size="s" kind="solid" onClick={() => { removeAccount(a.id); toast(`${a.email} is removed. Nothing was deleted from your email provider.`); }}>Remove from Koel</Button> : <Button size="s" kind="quiet" onClick={() => setSure(a.id)}>Remove</Button>}
                     </div>
                   </div>
                 </div>
@@ -263,13 +263,13 @@ export function ProfilePicker({ picked, onChange }: { picked: string[]; onChange
 
 type Guide = { id: string; name: string; steps: string[]; code?: (url: string) => string; key?: boolean };
 const GUIDES: Guide[] = [
-  { id: "claude", name: "Claude", steps: ["In Claude, open Settings, then Connectors.", "Choose Add custom connector and paste the address above.", "Press Connect. Magpie opens and asks what Claude may do."] },
-  { id: "chatgpt", name: "ChatGPT", steps: ["In ChatGPT, open Settings, then Connectors. Custom connectors need developer mode, under Advanced.", "Create a connector and paste the address above.", "Magpie opens and asks what ChatGPT may do."] },
-  { id: "claude-code", name: "Claude Code", steps: ["Run this, then type /mcp in Claude Code to sign in."], code: (u) => `claude mcp add --transport http magpie ${u}` },
-  { id: "codex", name: "Codex", steps: ["Run these two commands. The second opens Magpie to approve it."], code: (u) => `codex mcp add magpie --url ${u}\ncodex mcp login magpie` },
-  { id: "cursor", name: "Cursor", steps: ["Add this to ~/.cursor/mcp.json, then press Connect in Cursor's MCP settings."], code: (u) => JSON.stringify({ mcpServers: { magpie: { url: u } } }, null, 2) },
-  { id: "vscode", name: "VS Code", steps: ["Add this to .vscode/mcp.json, then start the server from that file."], code: (u) => JSON.stringify({ servers: { magpie: { type: "http", url: u } } }, null, 2) },
-  { id: "gemini", name: "Gemini CLI", steps: ["Run this, then /mcp auth magpie inside Gemini CLI."], code: (u) => `gemini mcp add --transport http magpie ${u}` },
+  { id: "claude", name: "Claude", steps: ["In Claude, open Settings, then Connectors.", "Choose Add custom connector and paste the address above.", "Press Connect. Koel opens and asks what Claude may do."] },
+  { id: "chatgpt", name: "ChatGPT", steps: ["In ChatGPT, open Settings, then Connectors. Custom connectors need developer mode, under Advanced.", "Create a connector and paste the address above.", "Koel opens and asks what ChatGPT may do."] },
+  { id: "claude-code", name: "Claude Code", steps: ["Run this, then type /mcp in Claude Code to sign in."], code: (u) => `claude mcp add --transport http koel ${u}` },
+  { id: "codex", name: "Codex", steps: ["Run these two commands. The second opens Koel to approve it."], code: (u) => `codex mcp add koel --url ${u}\ncodex mcp login koel` },
+  { id: "cursor", name: "Cursor", steps: ["Add this to ~/.cursor/mcp.json, then press Connect in Cursor's MCP settings."], code: (u) => JSON.stringify({ mcpServers: { koel: { url: u } } }, null, 2) },
+  { id: "vscode", name: "VS Code", steps: ["Add this to .vscode/mcp.json, then start the server from that file."], code: (u) => JSON.stringify({ servers: { koel: { type: "http", url: u } } }, null, 2) },
+  { id: "gemini", name: "Gemini CLI", steps: ["Run this, then /mcp auth koel inside Gemini CLI."], code: (u) => `gemini mcp add --transport http koel ${u}` },
   { id: "other", name: "Anything else", key: true, steps: ["Create a key below. Any MCP client can use it as a bearer token.", "Agents without MCP can call the same tools over plain HTTP. The description is at /openapi.json."], code: (u) => `curl ${u.replace(/\/mcp$/, "")}/api/tools/list_mail \\\n  -H "Authorization: Bearer YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"unread": true}'` },
 ];
 
@@ -292,16 +292,16 @@ function Agents() {
   const local = api.config?.mode === "desktop" && !api.config.syncServer;
   const bridge = local && guide === "claude" ? api.config?.bridge : undefined;
   const steps = bridge ? ["Create a key below and copy it.", "In the Claude app, open Settings, then Developer, then Edit Config.", "Add this with your key in it, then restart Claude."] : g.steps;
-  const code = bridge ? JSON.stringify({ mcpServers: { magpie: { command: bridge.command, args: bridge.args, env: { ...bridge.env, MAGPIE_KEY: "YOUR_KEY" } } } }, null, 2) : g.code?.(url);
+  const code = bridge ? JSON.stringify({ mcpServers: { koel: { command: bridge.command, args: bridge.args, env: { ...bridge.env, KOEL_KEY: "YOUR_KEY" } } } }, null, 2) : g.code?.(url);
   return (
     <>
       <Group title="Connect an agent" note="Any AI agent that speaks MCP can use your inbox: ask it to find a message, tidy up, or draft replies. You choose what each one may do.">
-        {!available && <div className="help"><p>{demo ? "Agents work with a real Magpie login. This demo only shows how it looks." : "This Magpie keeps your vault in this browser only, so there is nothing for an agent to reach. Use the desktop app, or a Magpie server with a database."}</p></div>}
+        {!available && <div className="help"><p>{demo ? "Agents work with a real Koel login. This demo only shows how it looks." : "This Koel keeps your vault in this browser only, so there is nothing for an agent to reach. Use the desktop app, or a Koel server with a database."}</p></div>}
         <div className="copy-line"><code>{url}</code><CopyButton text={url} size="s">Copy address</CopyButton></div>
         <div className="guide">
           <div className="guide-tabs" role="tablist" aria-label="Agent">{GUIDES.map((x) => <button key={x.id} type="button" role="tab" aria-selected={x.id === guide} onClick={() => setGuide(x.id)}>{x.name}</button>)}</div>
           <div className="guide-body" key={guide}>
-            {local && (guide === "claude" || guide === "chatgpt") && <p className="lead">{bridge ? "These steps are for the Claude app on this computer. The Claude website cannot reach it, so use a Magpie server for that." : `This app's address only works for agents on this computer. ${g.name} runs on the web and cannot reach it, so use a Magpie server for that.`}</p>}
+            {local && (guide === "claude" || guide === "chatgpt") && <p className="lead">{bridge ? "These steps are for the Claude app on this computer. The Claude website cannot reach it, so use a Koel server for that." : `This app's address only works for agents on this computer. ${g.name} runs on the web and cannot reach it, so use a Koel server for that.`}</p>}
             <ol>{steps.map((s) => <li key={s}>{s}</li>)}</ol>
             {code && <div className="code"><pre>{code}</pre><CopyButton text={code} size="s" kind="quiet" /></div>}
           </div>
@@ -356,7 +356,7 @@ function NewKey({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      const secret = newSecret("mag_");
+      const secret = newSecret("koel_");
       await api.addAgent({ name: name.trim(), scopes, profiles, hash: await sha256(secret), wrap: await wrapForAgent(pass, secret) });
       setKey(secret);
     } catch (err) {
@@ -431,7 +431,7 @@ function Security() {
   const [touch, setTouch] = useState<{ can: boolean; on: boolean }>({ can: false, on: false });
   const [touchPass, setTouchPass] = useState<string | null>(null);
   useEffect(() => {
-    const t = window.magpie?.touchId;
+    const t = window.koel?.touchId;
     if (t) void Promise.all([t.available(), t.enabled()]).then(([can, on]) => setTouch({ can, on }));
   }, []);
   /** Null until the server has answered. */
@@ -469,13 +469,13 @@ function Security() {
       <Group title="Master login" note={<>{email}. {synced ? "Your vault is encrypted on this device before it is synced, so the server cannot read it." : "Your vault is kept on this device only."}</>}>
         <Row label="Lock after no activity"><Choice label="Lock after" value={String(vault.settings.autoLockMinutes)} options={[{ id: "0", name: "Never" }, { id: "5", name: "5 min" }, { id: "30", name: "30 min" }, { id: "240", name: "4 hours" }]} onChange={(n) => setPref({ autoLockMinutes: Number(n) })} /></Row>
         {google !== null && <Toggle on={google} label="Sign in with Google" note="Instead of typing your email. You still type your master password on a new device." onChange={(on) => void flipGoogle(on)} />}
-        {touch.can && <Toggle on={touch.on} label="Unlock with Touch ID" note="Your master password is kept in this Mac's keychain." onChange={(on) => { if (on) setTouchPass(""); else void window.magpie!.touchId.disable().then(() => setTouch({ can: true, on: false })); }} />}
+        {touch.can && <Toggle on={touch.on} label="Unlock with Touch ID" note="Your master password is kept in this Mac's keychain." onChange={(on) => { if (on) setTouchPass(""); else void window.koel!.touchId.disable().then(() => setTouch({ can: true, on: false })); }} />}
         {touchPass !== null && (
           <form noValidate className="help stack" onSubmit={async (e) => {
             e.preventDefault();
             try {
               await wrapForAgent(touchPass, "check");
-              const ok = await window.magpie!.touchId.enable(touchPass);
+              const ok = await window.koel!.touchId.enable(touchPass);
               setTouch({ can: true, on: ok });
               setTouchPass(null);
             } catch (err) { setError((err as Error).message); }

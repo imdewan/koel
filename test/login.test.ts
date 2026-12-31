@@ -22,7 +22,7 @@ class Browser {
   async go(method: string, path: string, data?: unknown): Promise<Response> {
     const res = await realFetch(path.startsWith("http") ? path : base + path, {
       method, redirect: "manual", body: data === undefined ? undefined : JSON.stringify(data),
-      headers: { "x-magpie": "1", "content-type": "application/json", cookie: [...this.jar].map(([a, b]) => `${a}=${b}`).join("; ") },
+      headers: { "x-koel": "1", "content-type": "application/json", cookie: [...this.jar].map(([a, b]) => `${a}=${b}`).join("; ") },
     });
     for (const line of res.headers.getSetCookie()) {
       const [pair] = line.split(";");

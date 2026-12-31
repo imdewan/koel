@@ -72,17 +72,17 @@ type OAuthResult = { ok?: boolean; state?: string; provider: "google" | "microso
 
 /** Sign in at Google or Microsoft in a small window, and wait for it to report back. */
 export async function oauthSignIn(provider: "google" | "microsoft", email: string, signal?: AbortSignal): Promise<OAuthResult> {
-  const popup = window.magpie ? null : window.open("", "magpie-signin", "popup,width=520,height=680");
+  const popup = window.koel ? null : window.open("", "koel-signin", "popup,width=520,height=680");
   const { url } = await api.oauthStart(provider, email).catch((e) => {
     popup?.close();
     throw e;
   });
   const state = new URL(url).searchParams.get("state");
   if (popup) popup.location.href = url;
-  else if (window.magpie) window.magpie.openExternal(url);
+  else if (window.koel) window.koel.openExternal(url);
   else window.open(url, "_blank");
   return new Promise((resolve, reject) => {
-    const channel = new BroadcastChannel("magpie-oauth");
+    const channel = new BroadcastChannel("koel-oauth");
     const end = (fn: () => void) => {
       channel.close();
       stop?.();
@@ -96,7 +96,7 @@ export async function oauthSignIn(provider: "google" | "microsoft", email: strin
     };
     channel.onmessage = (e) => hear(e.data as OAuthResult);
     // On the desktop the sign-in happens in the person's own browser, and the shell passes the answer on.
-    const stop = window.magpie?.onSignIn((r) => hear(r as OAuthResult));
+    const stop = window.koel?.onSignIn((r) => hear(r as OAuthResult));
     let closedAt = 0;
     const watch = setInterval(() => {
       if (!popup?.closed) return;

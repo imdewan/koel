@@ -54,7 +54,7 @@ async function person(name: string) {
   const vaultKey = k.random(32);
   const pack = async (key: CryptoKey) => { const s = await k.seal(key, vaultKey); return `${s.iv}.${s.ct}`; };
   let cookie = "";
-  const post = (path: string, data: unknown) => fetch(base + path, { method: "POST", body: JSON.stringify(data), headers: { "content-type": "application/json", "x-magpie": "1", cookie } });
+  const post = (path: string, data: unknown) => fetch(base + path, { method: "POST", body: JSON.stringify(data), headers: { "content-type": "application/json", "x-koel": "1", cookie } });
   const res = await post("/api/auth/register", { email, kdf, authKey, wrapped: await pack(kek), recoveryAuth: recovery.authKey, recoveryWrapped: await pack(recovery.kek), vault: await k.sealJson(await k.aesKey(vaultKey), emptyVault()) });
   assert.equal(res.status, 200);
   cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
@@ -160,21 +160,21 @@ test("no address can be used to guess a mailbox password for long", async () => 
     return p.post("/api/mail/folders", { access: { ...a, auth: { type: "password", user: me, pass } } });
   };
   // The right password works, and an old one asked again and again by a forgotten device counts as one guess.
-  assert.equal((await attempt("magpie-test")).status, 200);
+  assert.equal((await attempt("koel-test")).status, 200);
   // Failures are sent together, because Dovecot answers each one slowly on purpose.
   const first = await Promise.all(Array.from({ length: 26 }, (_, i) => attempt(`wrong-${i}`)));
   assert.ok(first.every((r) => r.status === 401 || r.status === 429), first.map((r) => r.status).join());
-  const then = await attempt("magpie-test");
+  const then = await attempt("koel-test");
   assert.equal(then.status, 429);
   assert.match((await then.json()).error, /wrong passwords/);
 });
 
 test("only the cookie that was checked counts, and requests have a size", async () => {
   const p = await person("cookie");
-  const whoami = (cookie: string) => fetch(`${base}/api/mail/folders`, { method: "POST", body: JSON.stringify({ access: access(me) }), headers: { "content-type": "application/json", "x-magpie": "1", cookie } }).then((r) => r.status);
+  const whoami = (cookie: string) => fetch(`${base}/api/mail/folders`, { method: "POST", body: JSON.stringify({ access: access(me) }), headers: { "content-type": "application/json", "x-koel": "1", cookie } }).then((r) => r.status);
   assert.equal(await whoami(p.cookie), 200);
-  const value = p.cookie.split("magpie.session_token=")[1].split(";")[0];
-  assert.equal(await whoami(`evil-magpie.session_token=${value}`), 401);
+  const value = p.cookie.split("koel.session_token=")[1].split(";")[0];
+  assert.equal(await whoami(`evil-koel.session_token=${value}`), 401);
   const big = "x".repeat(70 * 1024);
   for (const path of ["/oauth/register", "/oauth/token", "/oauth/revoke"]) assert.equal((await fetch(base + path, { method: "POST", body: big, headers: { "content-type": "application/json" } })).status, 413, path);
   assert.equal((await fetch(`${base}/mcp`, { method: "POST", body: "x".repeat(13 * 1024 * 1024), headers: { "content-type": "application/json" } })).status, 413);

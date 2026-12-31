@@ -1,6 +1,6 @@
 /** The local cache. Everything written here is encrypted first, apart from what sign-in itself needs. */
 
-const NAME = "magpie";
+const NAME = "koel";
 const STORES = ["meta", "index", "bodies"] as const;
 export type StoreName = (typeof STORES)[number];
 

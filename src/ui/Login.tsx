@@ -28,8 +28,8 @@ export function RecoveryKey({ value, email, onDone, label = "Continue" }: { valu
   const [kept, setKept] = useState(false);
   const download = () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([`Magpie recovery key\n\nLogin: ${email}\nKey:   ${value}\n\nThis key opens your Magpie login if you forget your master password.\nKeep it somewhere safe and private. Anyone who has it can read your mail.\n`], { type: "text/plain" }));
-    a.download = "magpie-recovery-key.txt";
+    a.href = URL.createObjectURL(new Blob([`Koel recovery key\n\nLogin: ${email}\nKey:   ${value}\n\nThis key opens your Koel login if you forget your master password.\nKeep it somewhere safe and private. Anyone who has it can read your mail.\n`], { type: "text/plain" }));
+    a.download = "koel-recovery-key.txt";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
   };
@@ -102,13 +102,13 @@ export function ServerChoice() {
   const [url, setUrl] = useState("");
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  useEffect(() => void window.magpie?.getSyncServer().then((u) => { setUrl(u); setOpen(!!u); }), []);
-  if (!window.magpie) return null;
-  if (!open) return <button type="button" className="link" onClick={() => setOpen(true)}>Sync with a Magpie server</button>;
+  useEffect(() => void window.koel?.getSyncServer().then((u) => { setUrl(u); setOpen(!!u); }), []);
+  if (!window.koel) return null;
+  if (!open) return <button type="button" className="link" onClick={() => setOpen(true)}>Sync with a Koel server</button>;
   return (
     <Field
-      label="Magpie server" value={url} onChange={(v) => { setUrl(v); setNote(null); }} placeholder="https://magpie.example.com" spellCheck={false} autoCapitalize="off" error={note && !note.ok ? note.text : null} hint={note?.ok ? note.text : "Leave empty to keep your login on this computer only."}
-      onBlur={() => void window.magpie!.setSyncServer(url.trim()).then((r) => { setNote({ ok: r.ok, text: r.ok ? (url.trim() ? "Connected. Your encrypted login will sync there." : "Your login stays on this computer.") : (r.error ?? "That server did not answer.") }); void api.loadConfig(); })}
+      label="Koel server" value={url} onChange={(v) => { setUrl(v); setNote(null); }} placeholder="https://koel.example.com" spellCheck={false} autoCapitalize="off" error={note && !note.ok ? note.text : null} hint={note?.ok ? note.text : "Leave empty to keep your login on this computer only."}
+      onBlur={() => void window.koel!.setSyncServer(url.trim()).then((r) => { setNote({ ok: r.ok, text: r.ok ? (url.trim() ? "Connected. Your encrypted login will sync there." : "Your login stays on this computer.") : (r.error ?? "That server did not answer.") }); void api.loadConfig(); })}
     />
   );
 }
@@ -185,7 +185,7 @@ export function Recover({ email: known, back }: { email?: string; back: () => vo
   return (
     <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <h1>Use your recovery key</h1>
-      <p className="lead">It is the 32-character key you saved when you set up Magpie.</p>
+      <p className="lead">It is the 32-character key you saved when you set up Koel.</p>
       {!known && <Field label="Email" type="email" value={email} onChange={setEmail} autoComplete="username" autoCapitalize="off" autoFocus />}
       <Field label="Recovery key" value={key} onChange={setKey} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" className="mono" spellCheck={false} autoComplete="off" />
       <PasswordField label="New master password" value={pass} onChange={setPass} autoComplete="new-password" error={error} />
@@ -218,11 +218,11 @@ export function Locked() {
     }
   };
   const byTouch = async () => {
-    const secret = await window.magpie!.touchId.unlock();
+    const secret = await window.koel!.touchId.unlock();
     if (secret) await open(secret);
   };
   useEffect(() => {
-    void window.magpie?.touchId.enabled().then((on) => {
+    void window.koel?.touchId.enabled().then((on) => {
       setTouch(on);
       if (on && document.hasFocus()) void byTouch();
     });
@@ -232,7 +232,7 @@ export function Locked() {
       <div className="lock-bird"><Bird horizon={false} cell={2} /></div>
       {lost ? <div className="lock-form"><Recover email={email} back={() => setLost(false)} /></div> : (
         <form ref={form} className="stack lock-form" onSubmit={(e) => { e.preventDefault(); void open(pass); }}>
-          <h1>Magpie is locked</h1>
+          <h1>Koel is locked</h1>
           <p className="lead">{email}</p>
           <PasswordField label="Master password" value={pass} onChange={setPass} autoComplete="current-password" autoFocus error={error} />
           <input type="text" autoComplete="username" value={email} readOnly hidden />

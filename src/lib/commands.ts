@@ -9,7 +9,7 @@ import { syncAll, warm } from "./sync.ts";
 import { go, scope, toast, ui } from "./ui.ts";
 import { keepListed, listing, tabsFor } from "./view.ts";
 
-/** Everything Magpie can do, in one list. The palette, the keyboard and the buttons all read from here. */
+/** Everything Koel can do, in one list. The palette, the keyboard and the buttons all read from here. */
 
 export type Command = {
   id: string;
@@ -258,14 +258,14 @@ const BASE: Command[] = [
 
   { id: "palette", title: "Command palette", group: "App", keys: ["mod+k"], typing: true, hidden: true, run: () => ui.set((s) => ({ overlay: s.overlay?.kind === "palette" ? null : { kind: "palette" } })) },
   { id: "shortcuts", title: "Keyboard shortcuts", group: "App", keys: ["?"], words: "help keys", run: () => ui.set({ overlay: { kind: "shortcuts" } }) },
-  { id: "refresh", title: "Check for new mail", group: "App", keys: ["mod+r"], words: "sync refresh", when: () => !!window.magpie || !ui.get().overlay, run: () => void syncAll("full").then(() => toast("Up to date")) },
+  { id: "refresh", title: "Check for new mail", group: "App", keys: ["mod+r"], words: "sync refresh", when: () => !!window.koel || !ui.get().overlay, run: () => void syncAll("full").then(() => toast("Up to date")) },
   { id: "settings", title: "Settings", group: "App", keys: ["mod+,"], typing: true, run: () => ui.set({ settings: "general", overlay: null }) },
   { id: "agents", title: "Connect an AI agent", group: "App", words: "mcp claude chatgpt cursor", run: () => ui.set({ settings: "agents", overlay: null }) },
   { id: "light", title: () => (vault().settings.light ? "Switch to dark mode" : "Switch to light mode"), group: "App", words: "theme look appearance dark light", run: () => dissolve(() => update((v) => { v.settings = { ...v.settings, light: !v.settings.light, t: Date.now() }; })) },
-  { id: "lock", title: "Lock Magpie", group: "App", keys: ["mod+shift+l"], when: () => !session.get().demo, run: () => dissolve(() => void lock()) },
+  { id: "lock", title: "Lock Koel", group: "App", keys: ["mod+shift+l"], when: () => !session.get().demo, run: () => dissolve(() => void lock()) },
 ];
 // On the web, the browser keeps its own reload key.
-if (!window.magpie) delete BASE.find((c) => c.id === "refresh")!.keys;
+if (!window.koel) delete BASE.find((c) => c.id === "refresh")!.keys;
 
 /** The fixed commands plus the ones that depend on this person's profiles and folders. */
 export function commands(): Command[] {

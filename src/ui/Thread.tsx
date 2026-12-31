@@ -254,7 +254,7 @@ function Plain({ text }: { text: string }) {
 
 /* HTML, in a locked room of its own */
 
-const QUOTES = ".gmail_quote, .magpie_quote, .yahoo_quoted, blockquote[type=cite], #appendonsend ~ *, #divRplyFwdMsg, .moz-cite-prefix, .protonmail_quote";
+const QUOTES = ".gmail_quote, .koel_quote, .yahoo_quoted, blockquote[type=cite], #appendonsend ~ *, #divRplyFwdMsg, .moz-cite-prefix, .protonmail_quote";
 
 function Html({ m, body }: { m: Msg; body: Body }) {
   const policy = useStore(session, (s) => s.vault.settings.images);
@@ -262,8 +262,8 @@ function Html({ m, body }: { m: Msg; body: Body }) {
   const [dark, setDark] = useState(isDark());
   useEffect(() => {
     const fn = () => setDark(isDark());
-    window.addEventListener("magpie:theme", fn);
-    return () => window.removeEventListener("magpie:theme", fn);
+    window.addEventListener("koel:theme", fn);
+    return () => window.removeEventListener("koel:theme", fn);
   }, []);
   const images = policy === "load" || allow;
   const ready = useMemo(() => prepareHtml(body.html!, { images, dark }), [body.html, images, dark]);

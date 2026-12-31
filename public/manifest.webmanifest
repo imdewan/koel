@@ -1,6 +1,6 @@
 {
-  "name": "Magpie",
-  "short_name": "Magpie",
+  "name": "Koel",
+  "short_name": "Koel",
   "description": "Every inbox. One login.",
   "start_url": "/",
   "display": "standalone",

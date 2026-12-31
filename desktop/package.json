@@ -1,13 +1,13 @@
 {
-  "name": "magpie-desktop",
-  "productName": "Magpie",
+  "name": "koel-desktop",
+  "productName": "Koel",
   "version": "0.1.0",
   "private": true,
   "description": "Every inbox. One login.",
   "author": {
     "name": "Dewan Shakil"
   },
-  "homepage": "https://github.com/imdewan/magpie",
+  "homepage": "https://github.com/imdewan/koel",
   "license": "MIT",
   "main": "build/main.cjs",
   "devDependencies": {
@@ -20,8 +20,8 @@
     "dist": "electron-builder"
   },
   "build": {
-    "appId": "app.magpie.desktop",
-    "productName": "Magpie",
+    "appId": "email.koel.desktop",
+    "productName": "Koel",
     "copyright": "MIT licensed",
     "directories": {
       "output": "release",

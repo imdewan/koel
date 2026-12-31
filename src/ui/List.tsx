@@ -407,7 +407,7 @@ function ScheduledList() {
   if (!items.length) return <div className="empty"><h2>Nothing scheduled</h2><p>Choose Send later on a message and it waits here.</p></div>;
   return (
     <div className="scheduled">
-      <p className="aside">Scheduled mail goes out while Magpie is open on one of your devices. If none is open at the time, it goes out as soon as one is.</p>
+      <p className="aside">Scheduled mail goes out while Koel is open on one of your devices. If none is open at the time, it goes out as soon as one is.</p>
       {items.map((x) => (
         <article key={x.id} className="sched">
           <div>

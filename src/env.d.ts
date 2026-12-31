@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 /** What the desktop shell adds. Absent on the web. */
-interface MagpieDesktop {
+interface KoelDesktop {
   platform: string;
   focus(): void;
   setBadge(count: number): void;
@@ -31,5 +31,5 @@ interface MagpieDesktop {
 }
 
 interface Window {
-  magpie?: MagpieDesktop;
+  koel?: KoelDesktop;
 }

@@ -6,7 +6,7 @@ export type Provider = {
   domains: string[];
   imap?: Endpoint;
   smtp?: Endpoint;
-  /** How people sign in here. `app-password` needs a password made just for Magpie. */
+  /** How people sign in here. `app-password` needs a password made just for Koel. */
   method: "password" | "app-password" | "oauth" | "bridge";
   oauth?: "google" | "microsoft";
   /** Where to create the app password. */
@@ -37,7 +37,7 @@ export const PROVIDERS: Provider[] = [
     link: "https://myaccount.google.com/apppasswords",
     steps: [
       "Turn on 2-Step Verification for your Google Account, if it is off.",
-      "Open App passwords, type Magpie as the name, and press Create.",
+      "Open App passwords, type Koel as the name, and press Create.",
       "Copy the 16 letters Google shows and paste them here.",
     ],
     shape: { pattern: /^[a-z]{16}$/i, hint: "A Google app password is 16 letters. Your normal password will not work here." },
@@ -63,7 +63,7 @@ export const PROVIDERS: Provider[] = [
     link: "https://account.apple.com/account/manage",
     steps: [
       "Open your Apple Account page and choose App-Specific Passwords.",
-      "Press the plus button, type Magpie, and create the password.",
+      "Press the plus button, type Koel, and create the password.",
       "Paste it here. It looks like abcd-efgh-ijkl-mnop.",
     ],
     shape: { pattern: /^[a-z]{4}-?[a-z]{4}-?[a-z]{4}-?[a-z]{4}$/i, hint: "An app-specific password looks like abcd-efgh-ijkl-mnop." },
@@ -76,7 +76,7 @@ export const PROVIDERS: Provider[] = [
     smtp: tls("smtp.mail.yahoo.com", 465),
     method: "app-password",
     link: "https://login.yahoo.com/account/security",
-    steps: ["Open Account security at Yahoo.", "Choose Generate app password and name it Magpie.", "Paste the password here."],
+    steps: ["Open Account security at Yahoo.", "Choose Generate app password and name it Koel.", "Paste the password here."],
     savesSent: true,
   },
   {
@@ -87,7 +87,7 @@ export const PROVIDERS: Provider[] = [
     smtp: tls("smtp.aol.com", 465),
     method: "app-password",
     link: "https://login.aol.com/account/security",
-    steps: ["Open Account security at AOL.", "Choose Generate app password and name it Magpie.", "Paste the password here."],
+    steps: ["Open Account security at AOL.", "Choose Generate app password and name it Koel.", "Paste the password here."],
     savesSent: true,
   },
   {

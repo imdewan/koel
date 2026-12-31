@@ -29,7 +29,7 @@ type Line = { from?: Address; me?: boolean; ago: number; text?: string; html?: s
 function add(acc: Account, path: string, o: { subject: string; from: Address; to: Address[]; cc?: Address[]; ago: number; text?: string; html?: string; refs?: string[]; seen?: boolean; starred?: boolean; draft?: boolean; cat?: Category; unsub?: boolean; files?: [string, string, number][]; mid?: string }): string {
   const b = box(acc.id, path);
   const uid = b.next++;
-  const mid = o.mid ?? `demo-${++serial}@magpie.app`;
+  const mid = o.mid ?? `demo-${++serial}@koel.email`;
   const plain = o.text ?? (o.html ?? "").replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
   b.mail.set(uid, {
     h: {
@@ -275,7 +275,7 @@ export function demoMail(extra = 0): MailApi {
     async send(a, m) {
       await wait(350);
       guard();
-      const mid = m.messageId ?? `demo-${++serial}@magpie.app`;
+      const mid = m.messageId ?? `demo-${++serial}@koel.email`;
       file(a, "Sent", m, mid, false);
       for (const to of [...m.to, ...m.cc, ...m.bcc]) {
         const own = v.accounts.find((x) => x.email === to.email);
@@ -286,7 +286,7 @@ export function demoMail(extra = 0): MailApi {
     async draft(a, m, replace) {
       await wait();
       if (replace) box(a.id, replace.path).mail.delete(replace.uid);
-      const mid = `demo-${++serial}@magpie.app`;
+      const mid = `demo-${++serial}@koel.email`;
       return { path: "Drafts", uid: file(a, "Drafts", m, mid, true), messageId: mid };
     },
     async unsubscribe() {

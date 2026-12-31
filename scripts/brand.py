@@ -1,4 +1,4 @@
-"""Draw the Magpie mark: a bird in fine ordered dither, black to white. Run: python3 scripts/brand.py"""
+"""Draw the Koel mark: a bird in fine ordered dither, black to white. Run: python3 scripts/brand.py"""
 import math, os, subprocess, tempfile
 from PIL import Image, ImageDraw
 
@@ -108,9 +108,9 @@ def write(name, text):
     with open(os.path.join(ROOT, name), "w") as f: f.write(text)
 
 if __name__ == "__main__":
-    write("brand/magpie-white.svg", svg(96, "#fff"))
-    write("brand/magpie-black.svg", svg(96, "#0a0a0a"))
-    write("brand/magpie-tile.svg", svg(96, "#fff", "#0a0a0a", 28, 13))
+    write("brand/koel-white.svg", svg(96, "#fff"))
+    write("brand/koel-black.svg", svg(96, "#0a0a0a"))
+    write("brand/koel-tile.svg", svg(96, "#fff", "#0a0a0a", 28, 13))
     write("public/favicon.svg", svg(32, "#fff", "#0a0a0a", 9, 5))
     for size, name in ((192, "icon-192"), (512, "icon-512"), (180, "apple-touch-icon")): icon(size, 96).convert("RGB").save(os.path.join(ROOT, f"public/{name}.png"), optimize=True)
     icon(1024, 96, mac=True).save(os.path.join(ROOT, "brand/icon-mac.png"), optimize=True)

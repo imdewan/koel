@@ -13,17 +13,17 @@ import { Watcher } from "./watch.ts";
 /** Filled in by the build, from the person who builds it. Empty is fine: app passwords work without them. */
 declare const CLIENTS: import("../../server/mail/oauth-token.ts").OAuthClients;
 
-const NAME = "Magpie";
+const NAME = "Koel";
 const HOME = "app://mail/";
 const PORT = 47150;
 const mac = process.platform === "darwin";
 /** Tests run the real app without ever showing a window or taking the focus. */
-const unseen = process.env.MAGPIE_UNSEEN === "1";
+const unseen = process.env.KOEL_UNSEEN === "1";
 
 app.setName(NAME);
-app.setPath("userData", process.env.MAGPIE_DIR ?? join(app.getPath("appData"), NAME));
+app.setPath("userData", process.env.KOEL_DIR ?? join(app.getPath("appData"), NAME));
 if (unseen && mac) app.setActivationPolicy("prohibited");
-if (process.platform === "win32") app.setAppUserModelId("app.magpie.desktop");
+if (process.platform === "win32") app.setAppUserModelId("app.koel.desktop");
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 
 const file = (name: string) => join(app.getPath("userData"), name);
@@ -59,7 +59,7 @@ const returns = new Set<string>();
 const host = new Host({
   dir: app.getPath("userData"),
   migrations: join(app.getAppPath(), "build", "drizzle"),
-  port: Number(process.env.MAGPIE_PORT) || PORT,
+  port: Number(process.env.KOEL_PORT) || PORT,
   clients: CLIENTS,
   // The bridge is started by other programs, so it has to be a plain file outside the app's archive.
   bridge: { command: process.execPath, args: [join(app.getAppPath(), "build", "bridge.cjs").replace("app.asar", "app.asar.unpacked"), file("agents.json")], env: { ELECTRON_RUN_AS_NODE: "1" } },
@@ -241,7 +241,7 @@ answer("touch:unlock", async () => {
 /* Attachments. Only kinds that cannot run anything open directly, under an ending that matches their kind. */
 
 const ENDINGS: Record<string, string[]> = { "image/png": [".png"], "image/jpeg": [".jpg", ".jpeg"], "image/gif": [".gif"], "image/webp": [".webp"], "image/avif": [".avif"], "application/pdf": [".pdf"], "text/plain": [".txt", ".log", ".md"], "audio/mpeg": [".mp3"], "audio/mp4": [".m4a"], "audio/wav": [".wav"], "video/mp4": [".mp4"], "video/quicktime": [".mov"], "video/webm": [".webm"] };
-const temp = join(app.getPath("temp"), "magpie-files");
+const temp = join(app.getPath("temp"), "koel-files");
 const cleanName = (name: string) => basename(String(name)).replace(/[\u0000-\u001f\u200e\u200f\u202a-\u202e\u2066-\u2069/\\:*?"<>|]/g, "_").replace(/^\.+/, "").slice(0, 120) || "file";
 
 function free(dir: string, name: string): string {

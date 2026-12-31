@@ -25,7 +25,7 @@ export async function pinnedFetch(raw: string, init: { method?: string; body?: s
       url,
       {
         method: init.method ?? "GET",
-        headers: { "user-agent": "Magpie", ...init.headers, ...(init.body ? { "content-length": String(Buffer.byteLength(init.body)) } : {}) },
+        headers: { "user-agent": "Koel", ...init.headers, ...(init.body ? { "content-length": String(Buffer.byteLength(init.body)) } : {}) },
         lookup: (_host, options, cb) =>
           (options as { all?: boolean }).all
             ? (cb as unknown as (e: null, a: typeof found) => void)(null, found)

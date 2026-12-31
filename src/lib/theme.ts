@@ -1,7 +1,7 @@
 import { session } from "./session.ts";
 
-/** Magpie is dark. Light mode is a choice made in the app, never taken from the system. */
-const KEY = "magpie:theme";
+/** Koel is dark. Light mode is a choice made in the app, never taken from the system. */
+const KEY = "koel:theme";
 
 export const isDark = (): boolean => document.documentElement.dataset.theme !== "light";
 
@@ -13,10 +13,10 @@ export function applyTheme(): void {
   const root = document.documentElement;
   if (root.dataset.theme !== next) {
     root.dataset.theme = next;
-    window.dispatchEvent(new Event("magpie:theme"));
+    window.dispatchEvent(new Event("koel:theme"));
   }
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "dark" ? "#0a0a0a" : "#ffffff");
-  window.magpie?.setTheme(next);
+  window.koel?.setTheme(next);
   try {
     if (!demo) localStorage.setItem(KEY, next);
   } catch {

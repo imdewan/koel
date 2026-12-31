@@ -184,7 +184,7 @@ async function outgoing(args: Record<string, unknown>, ctx: AgentContext): Promi
     const text = b?.text?.trim() || htmlToText(b?.html ?? "");
     const intro = `On ${new Date(h.date).toUTCString().slice(0, 22)}, ${who(h.from)} wrote:`;
     quoteText = `\n\n${intro}\n${text.split("\n").map((l) => `> ${l}`).join("\n")}`;
-    quoteHtml = `<br><div class="magpie_quote">${escapeHtml(intro)}<blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${escapeHtml(text).replace(/\n/g, "<br>")}</blockquote></div>`;
+    quoteHtml = `<br><div class="koel_quote">${escapeHtml(intro)}<blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${escapeHtml(text).replace(/\n/g, "<br>")}</blockquote></div>`;
   }
   account ??= accounts[0];
   if (!account) throw new MailError("missing", "No email accounts are connected yet.");
@@ -348,7 +348,7 @@ export const TOOLS: Tool[] = [
       const { account, path, uid } = parseId(ctx, args.id);
       if (!/^[0-9.]{1,40}$/.test(str(args.part))) throw new MailError("missing", "Use the part shown by read_conversation.");
       const file = await fetchPart(account, path, uid, str(args.part));
-      if (file.data.length > 4 * 1024 * 1024) throw new MailError("refused", "That attachment is over 4 MB. Ask the person to open it in Magpie.");
+      if (file.data.length > 4 * 1024 * 1024) throw new MailError("refused", "That attachment is over 4 MB. Ask the person to open it in Koel.");
       const meta = { name: file.name, type: file.type, size: file.data.length };
       if (/^image\/(png|jpe?g|gif|webp)$/.test(file.type)) return { data: meta, summary: "Opened an image", image: { data: file.data.toString("base64"), mimeType: file.type } };
       if (/^text\/|json|xml|csv|calendar|javascript/.test(file.type)) {
@@ -439,7 +439,7 @@ export const TOOLS: Tool[] = [
   {
     name: "remind_me",
     title: "Remind me",
-    description: "Take a conversation out of the inbox and bring it back later, or only if nobody has replied by then. It returns when Magpie is open on one of the person's devices.",
+    description: "Take a conversation out of the inbox and bring it back later, or only if nobody has replied by then. It returns when Koel is open on one of the person's devices.",
     scope: "organize",
     input: {
       type: "object",
@@ -469,7 +469,7 @@ export const TOOLS: Tool[] = [
   {
     name: "create_draft",
     title: "Write a draft",
-    description: "Save a draft for the person to review and send themselves. It appears in Drafts in Magpie and in their other mail apps. Prefer this over sending unless they clearly asked you to send.",
+    description: "Save a draft for the person to review and send themselves. It appears in Drafts in Koel and in their other mail apps. Prefer this over sending unless they clearly asked you to send.",
     scope: "draft",
     input: { type: "object", properties: COMPOSE, required: ["body"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },

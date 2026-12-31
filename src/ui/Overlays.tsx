@@ -23,7 +23,7 @@ export function Overlays() {
   switch (o.kind) {
     case "palette": return <Palette />;
     case "remind": return <WhenSheet title="Remind me" toggle="Only if nobody replies" pick={(d, only) => { close(); act((ids) => remind(ids, d, only), o.threads); }} />;
-    case "send-later": return <WhenSheet title="Send later" note="Goes out while Magpie is open on one of your devices, or as soon as it next is." pick={(d) => { const x = active(); close(); if (x) sendLater(x, d); }} />;
+    case "send-later": return <WhenSheet title="Send later" note="Goes out while Koel is open on one of your devices, or as soon as it next is." pick={(d) => { const x = active(); close(); if (x) sendLater(x, d); }} />;
     case "remind-reply": return <WhenSheet title="Remind me if nobody replies by" pick={(d) => { const x = active(); close(); if (x) patchDraft(x.id, { remindAt: d.getTime() }); }} clear={active()?.remindAt ? () => { patchDraft(active()!.id, { remindAt: undefined }); close(); } : undefined} />;
     case "move": return <MoveSheet threads={o.threads} />;
     case "snippets": return <SnippetSheet />;

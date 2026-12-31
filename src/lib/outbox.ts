@@ -109,9 +109,9 @@ function quoteOf(m: Msg, forward: boolean): string {
   const who = m.from.name ? `${escapeHtml(m.from.name)} &lt;${escapeHtml(m.from.email)}&gt;` : escapeHtml(m.from.email);
   if (forward) {
     const list = (x: Address[]) => x.map((a) => escapeHtml(a.name ? `${a.name} <${a.email}>` : a.email)).join(", ");
-    return `<div class="magpie_quote">---------- Forwarded message ----------<br>From: ${who}<br>Date: ${fullDate(m.date)}<br>Subject: ${escapeHtml(m.subject)}<br>To: ${list(m.to)}<br><br>${inner}</div>`;
+    return `<div class="koel_quote">---------- Forwarded message ----------<br>From: ${who}<br>Date: ${fullDate(m.date)}<br>Subject: ${escapeHtml(m.subject)}<br>To: ${list(m.to)}<br><br>${inner}</div>`;
   }
-  return `<div class="magpie_quote">On ${fullDate(m.date)}, ${who} wrote:<blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${inner}</blockquote></div>`;
+  return `<div class="koel_quote">On ${fullDate(m.date)}, ${who} wrote:<blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${inner}</blockquote></div>`;
 }
 
 export function reply(threadId: string, mode: "reply" | "replyAll" | "forward", messageId?: string): Draft | null {
@@ -164,7 +164,7 @@ export async function openDraft(m: Msg): Promise<void> {
   const body = bodyNow(m.id);
   const [path, uid] = Object.entries(m.at).find(([, u]) => u) ?? [];
   const html = body?.html ?? `<div>${escapeHtml(body?.text ?? "").replace(/\n/g, "<br>")}</div>`;
-  const cut = html.search(/<div class="(magpie_quote|gmail_quote)/);
+  const cut = html.search(/<div class="(koel_quote|gmail_quote)/);
   const t = thread(m.tid);
   put({
     id: newId("d"), accountId: m.acc, mode: m.refs.length ? "reply" : "new", threadId: t && t.msgs.some((x) => !x.draft) ? m.tid : null, to: m.to, cc: m.cc, bcc: [], subject: m.subject,
@@ -278,7 +278,7 @@ const stored = new Set<string>();
 /** Only one tab at a time. The others wait, or with `now` get null. */
 async function alone<T>(name: string, run: () => Promise<T>, now = false): Promise<T | null> {
   if (!navigator.locks) return run();
-  return navigator.locks.request(`magpie:${name}`, { ifAvailable: now }, async (lock) => (lock ? run() : null));
+  return navigator.locks.request(`koel:${name}`, { ifAvailable: now }, async (lock) => (lock ? run() : null));
 }
 
 const readOutbox = async (): Promise<Pending[]> => {
@@ -309,7 +309,7 @@ const drop = (id: string) => {
 /** Send after the undo window. The message is safe on disk from the moment this is called. */
 export function send(d: Draft): void {
   const seconds = vault().settings.undoSeconds;
-  const messageId = `${crypto.randomUUID()}@${vault().accounts.find((a) => a.id === d.accountId)?.email.split("@")[1] ?? "magpie.local"}`;
+  const messageId = `${crypto.randomUUID()}@${vault().accounts.find((a) => a.id === d.accountId)?.email.split("@")[1] ?? "koel.local"}`;
   const item: Pending = { id: d.id, accountId: d.accountId, message: { ...toOutgoing(d), messageId }, at: Date.now() + seconds * 1000, draft: d, tries: 0 };
   outbox.set(item.id, item);
   stored.delete(item.id);
@@ -430,7 +430,7 @@ const device = newId("dev");
 
 export function sendLater(d: Draft, date: Date): void {
   const id = newId("s");
-  const messageId = `${crypto.randomUUID()}@${vault().accounts.find((a) => a.id === d.accountId)?.email.split("@")[1] ?? "magpie.local"}`;
+  const messageId = `${crypto.randomUUID()}@${vault().accounts.find((a) => a.id === d.accountId)?.email.split("@")[1] ?? "koel.local"}`;
   update((v) => v.scheduled.push({ id, accountId: d.accountId, sendAt: date.getTime(), message: { ...toOutgoing(d), messageId }, t: Date.now() }));
   compose.set((s) => {
     const { [d.id]: _gone, ...rest } = s.drafts;

@@ -32,7 +32,7 @@ async function request(method: string, path: string, data?: unknown, signal?: Ab
   try {
     res = await fetch(path, {
       method,
-      headers: { "x-magpie": "1", ...(data === undefined ? {} : { "content-type": "application/json" }) },
+      headers: { "x-koel": "1", ...(data === undefined ? {} : { "content-type": "application/json" }) },
       body: data === undefined ? undefined : JSON.stringify(data),
       signal,
       credentials: "same-origin",

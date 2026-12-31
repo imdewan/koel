@@ -62,7 +62,7 @@ const tongue = (): string => {
 };
 const name = (a: { name: string; email: string }): string => (a.name ? `${a.name} <${a.email}>` : a.email);
 
-const QUOTES = ".gmail_quote, .magpie_quote, .yahoo_quoted, blockquote[type=cite], #appendonsend ~ *, #divRplyFwdMsg, .moz-cite-prefix, .protonmail_quote";
+const QUOTES = ".gmail_quote, .koel_quote, .yahoo_quoted, blockquote[type=cite], #appendonsend ~ *, #divRplyFwdMsg, .moz-cite-prefix, .protonmail_quote";
 /** What one message says, without the older messages copied underneath. */
 export function plainOf(body: Body | undefined, quoted = false): string {
   if (!body) return "";

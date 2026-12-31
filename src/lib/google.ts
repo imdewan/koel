@@ -3,7 +3,7 @@ import { session } from "./session.ts";
 import { setup, to } from "./setup.ts";
 import { toast, ui } from "./ui.ts";
 
-/** Signing in to Magpie with a Google account. Google says who someone is. Only the master password opens the vault. */
+/** Signing in to Koel with a Google account. Google says who someone is. Only the master password opens the vault. */
 
 /** Leaves this page for Google's, and comes back to `/?signin=…`. */
 export async function goToGoogle(join = false): Promise<void> {
@@ -11,8 +11,8 @@ export async function goToGoogle(join = false): Promise<void> {
 }
 
 const WHY: Record<string, string> = {
-  account_not_linked: "There is already a Magpie login for that address. Sign in with its master password. You can turn on Google in Settings, under Security.",
-  account_already_linked_to_different_user: "That Google account belongs to another Magpie login.",
+  account_not_linked: "There is already a Koel login for that address. Sign in with its master password. You can turn on Google in Settings, under Security.",
+  account_already_linked_to_different_user: "That Google account belongs to another Koel login.",
   access_denied: "You left Google before finishing.",
 };
 const why = (code: string): string => WHY[code] ?? "Google did not finish signing you in. Try again.";

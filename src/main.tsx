@@ -9,7 +9,7 @@ import { Safe } from "./ui/Safe.tsx";
 void boot();
 createRoot(document.getElementById("root")!).render(<Safe><App /></Safe>);
 
-if ("serviceWorker" in navigator && import.meta.env.PROD && !window.magpie) {
+if ("serviceWorker" in navigator && import.meta.env.PROD && !window.koel) {
   const sw = navigator.serviceWorker;
   sw.addEventListener("message", (e: MessageEvent<{ open?: string }>) => e.data.open && openFromNotice(e.data.open));
   window.addEventListener("load", async () => {

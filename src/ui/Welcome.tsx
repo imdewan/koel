@@ -27,7 +27,7 @@ export function Welcome({ step }: { step: Step }) {
       <div className="welcome-stage drag"><Bird progress={FILL[step]} from={at > 0 ? "right" : "around"} /></div>
       <div className="welcome-side">
         <header className="welcome-top drag">
-          <Mark size={24} /><b>Magpie</b>
+          <Mark size={24} /><b>Koel</b>
           {at >= 0 && <ol className="trail" aria-label={`Step ${at + 1} of ${TRAIL.length}`}>{TRAIL.map((s, i) => <li key={s} className={cx(i < at && "past", i === at && "now")} />)}</ol>}
         </header>
         <div className="welcome-step" key={step}>
@@ -96,7 +96,7 @@ function Login() {
         <PasswordField label="Master password" value={pass} onChange={setPass} autoComplete="new-password" error={error?.pass} autoFocus={!!google} />
         <Strength value={pass} />
       </div>
-      {!synced && <p className="note">This Magpie has no database, so your login stays in this browser and does not sync.</p>}
+      {!synced && <p className="note">This Koel has no database, so your login stays in this browser and does not sync.</p>}
       {!google && <ServerChoice />}
       <div className="sheet-foot start"><Button kind="solid" size="l" type="submit" busy={busy} disabled={!email || !pass}>Create login</Button><Button kind="quiet" size="l" onClick={() => (google ? void forgetGoogle() : to("welcome"))}>{google ? "Use another account" : "Back"}</Button></div>
     </form>
@@ -111,7 +111,7 @@ function Recovery() {
     return (
       <div className="stack">
         <h1>Make a new recovery key</h1>
-        <p className="lead">You left before saving the first one. Magpie does not keep a copy, so make a new one now.</p>
+        <p className="lead">You left before saving the first one. Koel does not keep a copy, so make a new one now.</p>
         <NewRecoveryKey email={email} onDone={onDone} />
       </div>
     );
@@ -119,7 +119,7 @@ function Recovery() {
   return (
     <div className="stack">
       <h1>Save your recovery key</h1>
-      <p className="lead">If you forget your master password, this key is the only other way in. Magpie does not keep a copy.</p>
+      <p className="lead">If you forget your master password, this key is the only other way in. Koel does not keep a copy.</p>
       <RecoveryKey value={recoveryKey} email={email} onDone={onDone} />
     </div>
   );

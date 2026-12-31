@@ -41,7 +41,7 @@ export function App() {
     window.addEventListener("hashchange", hash);
     const right = (e: MouseEvent) => menuFrom(e);
     window.addEventListener("contextmenu", right);
-    const stop = window.magpie?.onCommand((name, value) => {
+    const stop = window.koel?.onCommand((name, value) => {
       if (name === "mailto") openMailLink(value ?? "");
       else if (name === "connect") location.hash = `#/connect?${value}`;
       else if (name === "saved") toast(`${value} is in Downloads`);
@@ -74,7 +74,7 @@ function Mail() {
     <div className={cx("app", !sidebar && "wide")}>
       <Sidebar />
       <main className="main">
-        {demo && <div className="strip">This is a demo. Nothing here is real mail.<button type="button" className="link" onClick={() => { history.replaceState(null, "", "/"); dissolve(() => leaveDemo()); }}>Set up Magpie</button></div>}
+        {demo && <div className="strip">This is a demo. Nothing here is real mail.<button type="button" className="link" onClick={() => { history.replaceState(null, "", "/"); dissolve(() => leaveDemo()); }}>Set up Koel</button></div>}
         {expired && <div className="strip">Your sign-in has ended. New mail will load after you enter your password.<button type="button" className="link" onClick={() => void lock()}>Sign in</button></div>}
         <div className="stage">
           <List covered={!!open || !!settings} />

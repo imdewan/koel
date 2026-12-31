@@ -35,7 +35,7 @@ export function Sidebar() {
         <div className="sidebar-in">
           <div className="brand drag">
             <Mark size={24} />
-            <b>Magpie</b>
+            <b>Koel</b>
             <Tool id="sidebar" icon="sidebar" />
           </div>
           <Profiles />

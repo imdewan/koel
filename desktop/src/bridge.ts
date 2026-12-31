@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
  */
 type Message = { id?: unknown; method?: string; params?: { name?: string; uri?: string; _meta?: Record<string, unknown> } };
 const file = process.argv[2];
-const key = process.env.MAGPIE_KEY ?? "";
+const key = process.env.KOEL_KEY ?? "";
 
 async function pass(line: string): Promise<void> {
   let message: Message;
@@ -31,11 +31,11 @@ async function pass(line: string): Promise<void> {
         ...(typeof version === "string" ? { "mcp-protocol-version": version, "mcp-method": String(message.method), ...(name ? { "mcp-name": `=?base64?${Buffer.from(name).toString("base64")}?=` } : {}) } : {}),
       },
     });
-    if (res.status === 401) return say("Magpie does not accept this key. Create a new one in Magpie, under Settings, Agents.");
+    if (res.status === 401) return say("Koel does not accept this key. Create a new one in Koel, under Settings, Agents.");
     const text = (await res.text()).trim();
     if (text) process.stdout.write(`${text.replace(/\n/g, "")}\n`);
   } catch {
-    say("Magpie is not running. Open it and try again.");
+    say("Koel is not running. Open it and try again.");
   }
 }
 

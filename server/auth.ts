@@ -71,7 +71,7 @@ export function authRoutes(db: Db, login: Login, secret: string): Hono {
       done = await signUp();
     } catch (err) {
       if (!isAPIError(err) || !/ALREADY_EXISTS/.test(String(err.body?.code))) throw err;
-      if (!(await unfinished(email))) return bad(c, "There is already a Magpie login for that address. Sign in instead.", 409);
+      if (!(await unfinished(email))) return bad(c, "There is already a Koel login for that address. Sign in instead.", 409);
       done = await signUp();
     }
     const { id } = done.response.user;

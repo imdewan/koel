@@ -44,7 +44,7 @@ export function newKdf(): Kdf {
 async function hkdf(secret: Bytes, info: string, length = 32): Promise<Bytes> {
   const key = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
-    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: enc.encode("magpie/" + info) },
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: enc.encode("koel/" + info) },
     key,
     length * 8,
   );
@@ -149,6 +149,6 @@ export function passwordStrength(pw: string): number {
   const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(pw)).length;
   const unique = new Set(pw).size;
   let bits = Math.min(pw.length, unique * 2) * (1.5 + classes * 0.9);
-  if (/^(.)\1+$/.test(pw) || /password|qwerty|12345|letmein|magpie/i.test(pw)) bits = Math.min(bits, 18);
+  if (/^(.)\1+$/.test(pw) || /password|qwerty|12345|letmein|koel/i.test(pw)) bits = Math.min(bits, 18);
   return bits < 28 ? 1 : bits < 42 ? 2 : bits < 58 ? 3 : 4;
 }

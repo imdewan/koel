@@ -34,8 +34,8 @@ export function Connect({ query, onDone }: { query: string; onDone: () => void }
     setSent(params.code ? "yes" : "no");
     // On the desktop the agent is waiting in a browser or another app, never in this window. A "no" is only
     // told to a web address: a stranger must not get to open one of the person's apps by being turned down.
-    if (window.magpie) {
-      if (params.code || /^https?:$/.test(url.protocol)) window.magpie.openExternal(url.toString());
+    if (window.koel) {
+      if (params.code || /^https?:$/.test(url.protocol)) window.koel.openExternal(url.toString());
     }
     else location.href = url.toString();
   };

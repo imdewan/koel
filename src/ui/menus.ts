@@ -252,7 +252,7 @@ function linkMenu(a: HTMLAnchorElement): MenuContent {
     const email = decodeURIComponent(a.href.replace(/^mailto:/i, "").split("?")[0]);
     return { ...personMenu(email, ""), items: [{ label: "Write to this address", icon: "draft", run: () => composeTo(a.href) }, ...personMenu(email, "").items.slice(1)] };
   }
-  const open = () => (window.magpie ? window.magpie.openExternal(a.href) : void window.open(a.href, "_blank", "noopener,noreferrer"));
+  const open = () => (window.koel ? window.koel.openExternal(a.href) : void window.open(a.href, "_blank", "noopener,noreferrer"));
   // The title is where the link really goes, whatever its text claims.
   return { title: a.href.replace(/^https?:\/\//, ""), items: [{ label: "Open link", icon: "link", run: open }, { label: "Copy link", icon: "copy", run: () => copyText(a.href) }] };
 }

@@ -11,7 +11,7 @@ export class Safe extends Component<Props, { broken: boolean }> {
   override componentDidCatch(): void {
     if (!this.props.close) return;
     this.props.close();
-    toast("That part of Magpie stopped working. Your mail is safe.", { tone: "error" });
+    toast("That part of Koel stopped working. Your mail is safe.", { tone: "error" });
     this.setState({ broken: false });
   }
   override render(): ReactNode {
@@ -20,7 +20,7 @@ export class Safe extends Component<Props, { broken: boolean }> {
     return (
       <main className="broken">
         <div className="stack">
-          <h1>Magpie stopped working</h1>
+          <h1>Koel stopped working</h1>
           <p className="lead">Your mail is safe, and so is anything you were writing. Loading the page again usually fixes it.</p>
           <div className="sheet-foot start"><Button kind="solid" size="l" onClick={() => location.reload()}>Load again</Button></div>
         </div>

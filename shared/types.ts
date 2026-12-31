@@ -107,7 +107,7 @@ export type Settings = {
   notifications: boolean;
   density: "comfortable" | "compact";
   historyDays: number;
-  /** Magpie is dark unless someone turns this on. The system setting is not followed. */
+  /** Koel is dark unless someone turns this on. The system setting is not followed. */
   light: boolean;
   t: number;
   /** Look up pictures for the people who write. */

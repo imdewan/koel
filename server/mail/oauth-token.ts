@@ -48,7 +48,7 @@ export async function exchange(provider: "google" | "microsoft", params: Record<
 
 export async function accessTokenFor(auth: OAuth): Promise<string> {
   // A sign-in belongs to the app it was made with. Google and Microsoft would only say "invalid".
-  if (auth.client && clients[auth.provider] && auth.client !== clients[auth.provider]!.id) throw new MailError("auth", "This account was connected in another copy of Magpie. Connect it again here.");
+  if (auth.client && clients[auth.provider] && auth.client !== clients[auth.provider]!.id) throw new MailError("auth", "This account was connected in another copy of Koel. Connect it again here.");
   const key = keyOf(auth.refresh);
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now() + 60_000) return hit.access;

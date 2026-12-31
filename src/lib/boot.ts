@@ -27,7 +27,7 @@ function followVault(): void {
     refreshRules();
     // An account added on another device starts syncing here straight away.
     for (const a of vault.accounts) if (!before.has(a.id)) void syncAccount(a, "full");
-    window.magpie?.watch(vault.accounts.map((a) => ({ id: a.id, access: { imap: a.imap, smtp: a.smtp, auth: a.auth } })));
+    window.koel?.watch(vault.accounts.map((a) => ({ id: a.id, access: { imap: a.imap, smtp: a.smtp, auth: a.auth } })));
   }
   const { profileId } = ui.get();
   if (profileId && !vault.profiles.some((p) => p.id === profileId)) ui.set({ profileId: vault.profiles[0]?.id ?? null, accountId: null });
@@ -39,11 +39,11 @@ function updateBadge(): void {
   const n = Object.values(unreadByProfile()).reduce((a, b) => a + b, 0);
   if (n === badge) return;
   badge = n;
-  document.title = n ? `(${n}) Magpie` : "Magpie";
-  window.magpie?.setBadge(n);
+  document.title = n ? `(${n}) Koel` : "Koel";
+  window.koel?.setBadge(n);
 }
 
-/** Links that open Magpie at something: mailto handlers and app shortcuts. */
+/** Links that open Koel at something: mailto handlers and app shortcuts. */
 function openFromLink(): void {
   const q = new URLSearchParams(location.search);
   const mailto = q.get("mailto");
@@ -85,7 +85,7 @@ onOpen(() => {
     if (mine !== opened) return;
     startSync();
     followVault();
-    window.magpie?.watch(session.get().vault.accounts.map((a) => ({ id: a.id, access: { imap: a.imap, smtp: a.smtp, auth: a.auth } })));
+    window.koel?.watch(session.get().vault.accounts.map((a) => ({ id: a.id, access: { imap: a.imap, smtp: a.smtp, auth: a.auth } })));
     openFromLink();
     if (later) openMailLink(later);
     later = null;
@@ -94,15 +94,15 @@ onOpen(() => {
 onClose(() => {
   opened++;
   badge = -1;
-  document.title = "Magpie";
+  document.title = "Koel";
   stopSync();
   reset();
   clearQueue();
   clearHistory();
   compose.set({ drafts: {}, active: null });
   api.useMail(null);
-  window.magpie?.setBadge(0);
-  window.magpie?.watch([]);
+  window.koel?.setBadge(0);
+  window.koel?.watch([]);
   ui.set({ open: null, focus: null, overlay: null, settings: null, toasts: [], selected: new Set() });
 });
 
@@ -119,7 +119,7 @@ export async function boot(): Promise<void> {
     updateBadge();
   });
   session.subscribe(() => applyTheme());
-  window.magpie?.onMail((id) => {
+  window.koel?.onMail((id) => {
     const a = session.get().vault.accounts.find((x) => x.id === id);
     if (a) void syncAccount(a, "quick");
   });

@@ -167,7 +167,7 @@ async function wipe(): Promise<void> {
   saved = null;
   for (const fn of hooks.close) fn();
   await idb.clear("meta", "index", "bodies");
-  for (const k of ["magpie:setup", "magpie:ui"]) localStorage.removeItem(k);
+  for (const k of ["koel:setup", "koel:ui"]) localStorage.removeItem(k);
   session.set({ status: "new", email: "", vault: emptyVault(), demo: false });
 }
 
@@ -325,7 +325,7 @@ whenRenewed((accountId, refresh) => {
 /* Demo */
 
 export function enterDemo(v: Vault): void {
-  session.set({ status: "open", email: "demo@magpie.app", vault: v, demo: true, synced: false, expired: false });
+  session.set({ status: "open", email: "demo@koel.email", vault: v, demo: true, synced: false, expired: false });
   for (const fn of hooks.open) fn();
 }
 

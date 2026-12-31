@@ -4,13 +4,13 @@ import { join, relative } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
-const api = process.env.MAGPIE_API ?? "http://127.0.0.1:4180";
+const api = process.env.KOEL_API ?? "http://127.0.0.1:4180";
 
 /** Lists the finished files in the service worker, so a new build is fetched whole or not at all. */
 const offline = (): Plugin => {
   let out = "dist";
   return {
-    name: "magpie-offline",
+    name: "koel-offline",
     apply: "build",
     configResolved: (c) => void (out = c.build.outDir),
     closeBundle() {

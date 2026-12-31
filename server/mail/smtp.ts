@@ -20,7 +20,7 @@ const bracket = (id: string) => `<${id.replace(/[\s<>]/g, "")}>`;
 
 /** Build the finished message once, so what is sent and what is filed in Sent are the same bytes. */
 export async function compose(m: Outgoing, keepBcc = false): Promise<{ raw: Buffer; messageId: string; recipients: string[] }> {
-  const domain = m.from.email.split("@")[1] || "magpie.local";
+  const domain = m.from.email.split("@")[1] || "koel.local";
   const messageId = m.messageId ?? `${randomUUID()}@${domain}`;
   const composer = new MailComposer({
     from: toAddress(m.from),

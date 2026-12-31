@@ -15,7 +15,7 @@ type Setup = {
 export const setup = createStore<Setup>({ active: false, step: "welcome", recoveryKey: "", google: null, notice: "" });
 
 /** Kept so a reload or a closed tab carries on at the same step. Never holds the key itself. */
-const KEY = "magpie:setup";
+const KEY = "koel:setup";
 const RESUMES: Step[] = ["recovery", "profiles", "accounts", "practice", "done"];
 
 export const to = (step: Step): void => {

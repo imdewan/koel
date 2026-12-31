@@ -1,14 +1,14 @@
-/* Magpie opens from this copy, so it starts at once and works with no connection. Mail and logins never pass through here. */
+/* Koel opens from this copy, so it starts at once and works with no connection. Mail and logins never pass through here. */
 const VERSION = "__VERSION__";
 const FILES = __FILES__;
-const CACHE = `magpie-${VERSION}`;
+const CACHE = `koel-${VERSION}`;
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
-    for (const name of await caches.keys()) if (name.startsWith("magpie-") && name !== CACHE) await caches.delete(name);
+    for (const name of await caches.keys()) if (name.startsWith("koel-") && name !== CACHE) await caches.delete(name);
     await self.clients.claim();
   })());
 });

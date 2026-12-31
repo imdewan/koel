@@ -45,15 +45,15 @@ function usePixels(cell: number, paint: React.RefObject<Paint>, still = false) {
     });
     visible.observe(canvas);
     document.addEventListener("visibilitychange", wake);
-    window.addEventListener("magpie:theme", wake);
-    canvas.addEventListener("magpie:draw", wake);
+    window.addEventListener("koel:theme", wake);
+    canvas.addEventListener("koel:draw", wake);
     return () => {
       cancelAnimationFrame(frame);
       size.disconnect();
       visible.disconnect();
       document.removeEventListener("visibilitychange", wake);
-      window.removeEventListener("magpie:theme", wake);
-      canvas.removeEventListener("magpie:draw", wake);
+      window.removeEventListener("koel:theme", wake);
+      canvas.removeEventListener("koel:draw", wake);
     };
   }, [cell, paint, still]);
   return ref;
@@ -77,7 +77,7 @@ const cells = (() => {
 
 const ease = (t: number) => 1 - (1 - t) ** 4;
 
-/** The magpie, gathering itself out of loose pixels. `progress` says how much of it has arrived. */
+/** The koel, gathering itself out of loose pixels. `progress` says how much of it has arrived. */
 export function Bird({ progress = 1, cell = 3, from = "around", horizon = true }: { progress?: number; cell?: number; from?: "around" | "right"; horizon?: boolean }) {
   const born = useRef<Float32Array>(new Float32Array(cells.length).fill(-1));
   const target = useRef({ p: 0, shown: 0 });
@@ -156,7 +156,7 @@ export function Bird({ progress = 1, cell = 3, from = "around", horizon = true }
   const ref = usePixels(cell, paint);
   useEffect(() => {
     target.current.p = progress;
-    ref.current?.dispatchEvent(new Event("magpie:draw"));
+    ref.current?.dispatchEvent(new Event("koel:draw"));
   }, [progress, ref]);
   return (
     <div

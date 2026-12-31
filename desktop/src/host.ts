@@ -108,7 +108,7 @@ export class Host {
     const cookies = Object.entries(this.#jar[away ? server : "local"] ?? {}).map(([k, v]) => `${k}=${v}`).join("; ");
     const init: RequestInit = {
       method: req.method, body, redirect: "manual",
-      headers: { "x-magpie": req.headers.get("x-magpie") ?? "", "content-type": req.headers.get("content-type") ?? "application/json", ...(cookies ? { cookie: cookies } : {}) },
+      headers: { "x-koel": req.headers.get("x-koel") ?? "", "content-type": req.headers.get("content-type") ?? "application/json", ...(cookies ? { cookie: cookies } : {}) },
     };
     let res: Response;
     try {
@@ -163,7 +163,7 @@ export class Host {
     const next = res.headers.get("location");
     if (url.pathname === "/oauth/authorize" && next?.startsWith("/#/connect?")) {
       this.#o.onConnect(next.slice("/#/connect?".length), url.searchParams.get("redirect_uri") ?? "");
-      return new Response(notice("Look at Magpie", "It is asking you what this agent may do. You can close this page after you answer."), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+      return new Response(notice("Look at Koel", "It is asking you what this agent may do. You can close this page after you answer."), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
     }
     return res;
   }
@@ -187,11 +187,11 @@ export class Host {
       try {
         const res = await fetch(`${url.origin}/api/config`, { signal: AbortSignal.timeout(8000), redirect: "error" });
         const config = (await res.json()) as Partial<Config>;
-        if (config.mode !== "web") return { ok: false, error: "There is no Magpie server at that address." };
+        if (config.mode !== "web") return { ok: false, error: "There is no Koel server at that address." };
         ai = !!config.ai;
         if (!config.sync) return { ok: false, error: "That server has no database, so it cannot keep a login." };
       } catch {
-        return { ok: false, error: "No Magpie server answered at that address." };
+        return { ok: false, error: "No Koel server answered at that address." };
       }
       this.#settings = { syncServer: url.origin, ai };
     }

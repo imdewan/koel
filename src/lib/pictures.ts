@@ -95,7 +95,7 @@ export function proofOf(email: string, auth: "pass" | "fail" | undefined, pic: P
   const mark = pic?.mark?.trademark ? pic.mark : null;
   const logo = mark ? ` ${mark.by || "A certificate authority"} confirmed that ${mark.owner} owns the logo.` : "";
   const name = companyOf(domain)?.name;
-  if (name) return { gold: true, strong: "Verified by the Magpie team", text: `This message really came from ${name}, at ${domain}.${logo}` };
+  if (name) return { gold: true, strong: "Verified by the Koel team", text: `This message really came from ${name}, at ${domain}.${logo}` };
   if (mark) return { gold: false, strong: "Verified sender", text: `This message really came from ${domain}.${logo}` };
   return null;
 }

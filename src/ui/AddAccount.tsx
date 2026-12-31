@@ -158,8 +158,8 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
     return (
       <div className="stack">
         <h2>This is the demo</h2>
-        <p className="lead">Set up Magpie to add your own accounts. It takes about two minutes.</p>
-        <div className="sheet-foot"><Button kind="solid" onClick={() => { history.replaceState(null, "", "/"); ui.set({ overlay: null }); leaveDemo(); }}>Set up Magpie</Button></div>
+        <p className="lead">Set up Koel to add your own accounts. It takes about two minutes.</p>
+        <div className="sheet-foot"><Button kind="solid" onClick={() => { history.replaceState(null, "", "/"); ui.set({ overlay: null }); leaveDemo(); }}>Set up Koel</Button></div>
       </div>
     );
   }
@@ -198,11 +198,11 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
         <b>{NAMES[pick] ?? p?.name ?? setup?.label ?? "Any other email"}</b>
         {!fixing && <button type="button" className="link" onClick={reset}>Choose another</button>}
       </div>
-      {stuck === "desktop" && <div className="help"><p>{p!.name} keeps mail encrypted on its own servers, so it needs a small program called Bridge running on your computer. Add this account in the Magpie desktop app.</p></div>}
-      {stuck === "oauth" && <div className="help"><p>{p!.name} only lets apps in through Microsoft's own sign-in page, and this Magpie has not been registered with Microsoft yet. Whoever runs it can add that. The README lists the steps.</p></div>}
+      {stuck === "desktop" && <div className="help"><p>{p!.name} keeps mail encrypted on its own servers, so it needs a small program called Bridge running on your computer. Add this account in the Koel desktop app.</p></div>}
+      {stuck === "oauth" && <div className="help"><p>{p!.name} only lets apps in through Microsoft's own sign-in page, and this Koel has not been registered with Microsoft yet. Whoever runs it can add that. The README lists the steps.</p></div>}
       {!stuck && useOauth && (
         <>
-          <p className="lead">{busy ? `Finish signing in to ${p!.oauth === "google" ? "Google" : "Microsoft"} in the window that opened. This page carries on by itself.` : `You sign in on ${p!.oauth === "google" ? "Google" : "Microsoft"}'s own page. Magpie never sees your password.`}</p>
+          <p className="lead">{busy ? `Finish signing in to ${p!.oauth === "google" ? "Google" : "Microsoft"} in the window that opened. This page carries on by itself.` : `You sign in on ${p!.oauth === "google" ? "Google" : "Microsoft"}'s own page. Koel never sees your password.`}</p>
           {error && <p className="note error" role="alert">{error.text}</p>}
           {p!.method !== "oauth" && !busy && <button type="button" className="link" onClick={() => { setByPassword(true); focus("input[type=email]"); }}>Use an app password instead</button>}
         </>
@@ -212,7 +212,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
           {address}
           {p?.steps && (
             <div className="help">
-              <b>{p.method === "app-password" ? `${NAMES[p.id] ?? p.name} needs a password made just for Magpie` : `Before you sign in to ${p.name}`}</b>
+              <b>{p.method === "app-password" ? `${NAMES[p.id] ?? p.name} needs a password made just for Koel` : `Before you sign in to ${p.name}`}</b>
               <ol>{p.steps.map((x) => <li key={x}>{x}</li>)}</ol>
               {p.link && <a className="btn line s" href={p.link} target="_blank" rel="noopener noreferrer"><span className="btn-text">{p.method === "bridge" ? "Get Bridge" : "Open that page"}</span></a>}
             </div>

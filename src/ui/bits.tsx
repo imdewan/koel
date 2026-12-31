@@ -52,8 +52,8 @@ export function Tile({ seed, size = 20, label }: { seed: number; size?: number; 
   const [, redraw] = useState(0);
   useEffect(() => {
     const fn = () => redraw((n) => n + 1);
-    window.addEventListener("magpie:theme", fn);
-    return () => window.removeEventListener("magpie:theme", fn);
+    window.addEventListener("koel:theme", fn);
+    return () => window.removeEventListener("koel:theme", fn);
   }, []);
   return <img className="tile" src={tile(seed, Math.max(10, Math.round(size / 1.5)), isDark())} width={size} height={size} alt={label ?? ""} draggable={false} />;
 }

@@ -301,7 +301,7 @@ function notify(a: Account, fresh: Msg[]): void {
     try {
       new Notification(title, options).onclick = () => {
         window.focus();
-        window.magpie?.focus();
+        window.koel?.focus();
         openFromNotice(m.id);
       };
     } catch {
@@ -325,7 +325,7 @@ function beat(): void {
   const now = Date.now();
   const hidden = document.hidden;
   // The desktop app is told about new mail the moment it lands, so it only needs a slow safety net.
-  const every = window.magpie ? 120_000 : hidden ? 120_000 : 25_000;
+  const every = window.koel ? 120_000 : hidden ? 120_000 : 25_000;
   if (now - lastFull > 5 * 60_000) {
     lastFull = lastQuick = now;
     void syncAll("full");

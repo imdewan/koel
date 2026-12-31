@@ -48,10 +48,10 @@ export const canOpen = (f: AttachmentInfo): boolean => SAFE.test(f.type);
 
 export async function openFile(m: Msg, f: AttachmentInfo): Promise<void> {
   if (!canOpen(f)) return saveFile(m, f);
-  const tab = window.magpie ? null : window.open("", "_blank");
+  const tab = window.koel ? null : window.open("", "_blank");
   const blob = await fetchFile(m, f);
   if (!blob) return tab?.close();
-  if (window.magpie) return window.magpie.openFile(f.name, f.type, await blob.arrayBuffer());
+  if (window.koel) return window.koel.openFile(f.name, f.type, await blob.arrayBuffer());
   const url = URL.createObjectURL(new Blob([blob], { type: f.type }));
   if (tab) tab.location.href = url;
   else window.open(url, "_blank");

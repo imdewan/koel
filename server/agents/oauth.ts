@@ -58,7 +58,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
 
   for (const path of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"]) {
     app.get(path, (c) =>
-      c.json({ resource: `${base(c)}/mcp`, authorization_servers: [base(c)], scopes_supported: SCOPES, bearer_methods_supported: ["header"], resource_name: "Magpie" }),
+      c.json({ resource: `${base(c)}/mcp`, authorization_servers: [base(c)], scopes_supported: SCOPES, bearer_methods_supported: ["header"], resource_name: "Koel" }),
     );
   }
   app.get("/.well-known/oauth-authorization-server", (c) =>
@@ -93,7 +93,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
   app.get("/oauth/authorize", async (c) => {
     const q = c.req.query() as Record<string, string>;
     const client = await findClient(deps, q.client_id ?? "");
-    if (!client) return c.text("Magpie does not know this agent. Remove the connection in the agent and add it again.", 400);
+    if (!client) return c.text("Koel does not know this agent. Remove the connection in the agent and add it again.", 400);
     if (!isRedirect(q.redirect_uri) || !client.redirects.some((r) => matches(r, q.redirect_uri))) return c.text("This agent asked to return to an address it did not register, so the request was stopped.", 400);
     const back = (error: string) => {
       const url = new URL(q.redirect_uri);
@@ -113,7 +113,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
     if (!(await deps.login.user(c))) return c.json({ error: "Sign in first." }, 401);
     const client = await findClient(deps, c.req.query("id") ?? "");
     const redirect = c.req.query("redirect_uri") ?? "";
-    if (!client || !isRedirect(redirect) || !client.redirects.some((r) => matches(r, redirect))) return c.json({ error: "Magpie does not know this agent." }, 404);
+    if (!client || !isRedirect(redirect) || !client.redirects.some((r) => matches(r, redirect))) return c.json({ error: "Koel does not know this agent." }, 404);
     const url = new URL(redirect);
     return c.json({ name: client.name, verified: client.verified, returnsTo: url.host || url.protocol });
   });
@@ -124,7 +124,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
     if (!userId) return c.json({ error: "Sign in first." }, 401);
     const b = await body(c);
     const client = await findClient(deps, String(b.clientId));
-    if (!client || !isRedirect(b.redirectUri) || !client.redirects.some((r) => matches(r, b.redirectUri))) return c.json({ error: "Magpie does not know this agent." }, 400);
+    if (!client || !isRedirect(b.redirectUri) || !client.redirects.some((r) => matches(r, b.redirectUri))) return c.json({ error: "Koel does not know this agent." }, 400);
     if (typeof b.codeHash !== "string" || typeof b.wrap !== "string" || typeof b.challenge !== "string") return c.json({ error: "Something was missing. Try again." }, 400);
     const payload = {
       userId, clientId: client.id, name: cleanName(b.name) || client.name, redirectUri: b.redirectUri, challenge: b.challenge, wrap: b.wrap,
@@ -155,7 +155,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
       const { agents, agentTokens: tokens } = t;
       const [row] = await q.select({ agentId: agents.id, scopes: agents.scopes, wrap: tokens.wrap }).from(tokens).innerJoin(agents, eq(agents.id, tokens.agentId))
         .where(and(eq(tokens.hash, key), eq(tokens.kind, "refresh"), gt(tokens.expiresAt, Date.now())));
-      if (!row) return fail(c, "invalid_grant", "This connection has ended. Connect to Magpie again.");
+      if (!row) return fail(c, "invalid_grant", "This connection has ended. Connect to Koel again.");
       const vaultKey = await unwrapWith(form.refresh_token, row.wrap);
       const pair = await issueTokens(deps.db, row.agentId, vaultKey);
       // A short overlap, so a reply lost on the way does not cut the agent off.

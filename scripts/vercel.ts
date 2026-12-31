@@ -19,7 +19,7 @@ const json = (file: string, data: unknown) => writeFileSync(file, JSON.stringify
 json(`${fn}/.vc-config.json`, {
   runtime: "nodejs24.x", handler: "index.cjs", launcherType: "Nodejs", shouldAddHelpers: false, supportsResponseStreaming: true, maxDuration: 60, memory: 1024,
   // Next to the database: every request talks to it, some of them a few times.
-  regions: [process.env.MAGPIE_REGION ?? "fra1"],
+  regions: [process.env.KOEL_REGION ?? "fra1"],
 });
 json(`${out}/config.json`, {
   version: 3,

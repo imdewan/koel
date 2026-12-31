@@ -4,7 +4,7 @@ import { ImapFlow } from "imapflow";
 import { SMTPServer } from "smtp-server";
 import type { MailAccess } from "../../shared/types.ts";
 
-export const PASS = "magpie-test";
+export const PASS = "koel-test";
 export const IMAP_PORT = Number(process.env.TEST_IMAP_PORT ?? 41993);
 
 export function access(user: string, smtpPort = 1): MailAccess {

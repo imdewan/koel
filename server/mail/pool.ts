@@ -44,7 +44,7 @@ export async function createClient(access: MailAccess, opts: { autoIdle?: boolea
     ...(target.servername ? { servername: target.servername } : {}),
     auth,
     logger: false,
-    clientInfo: { name: "Magpie", version: "0.1" },
+    clientInfo: { name: "Koel", version: "0.1" },
     disableAutoIdle: !opts.autoIdle,
     connectionTimeout: 12_000,
     greetingTimeout: 10_000,

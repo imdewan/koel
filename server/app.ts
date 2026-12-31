@@ -110,7 +110,7 @@ export function createApp(options: AppOptions): Hono {
   /* Only this app's own pages may use the API. The custom header cannot be sent cross-site without permission. */
   app.use("/api/*", async (c, next) => {
     if (c.req.path.startsWith("/api/tools/") || c.req.path === "/api/config" || c.req.path.startsWith("/api/oauth/callback/") || c.req.path === "/api/auth/callback/google") return next();
-    if (c.req.header("x-magpie") !== "1") return c.json({ error: "This address is for the Magpie app." }, 403);
+    if (c.req.header("x-koel") !== "1") return c.json({ error: "This address is for the Koel app." }, 403);
     return next();
   });
   const upTo = (maxSize: number) => bodyLimit({ maxSize, onError: (c) => c.json({ error: "That is too large to send from here." }, 413) });
@@ -170,7 +170,7 @@ export function createApp(options: AppOptions): Hono {
       if (!slot || slot.until < now) {
         if (recent.size > 5000) recent.clear();
         recent.set(key, { n: 1, until: now + 60_000 });
-      } else if (++slot.n > 600) return c.json({ error: "Too many requests. Magpie will try again in a minute." }, 429);
+      } else if (++slot.n > 600) return c.json({ error: "Too many requests. Koel will try again in a minute." }, 429);
       if ((barred.get(key) ?? 0) > now) return c.json({ error: "Too many wrong passwords. Wait a few minutes and try again." }, 429);
       c.set("user", key);
     }
@@ -353,7 +353,7 @@ export function createApp(options: AppOptions): Hono {
     if (options.onSignIn) {
       if (waiting.size > 20) waiting.clear();
       waiting.set(state, { state, verifier, redirect });
-    } else setCookie(c, "magpie_oauth", JSON.stringify({ state, verifier, redirect }), { httpOnly: true, sameSite: "Lax", secure: redirect.startsWith("https:"), path: "/api/oauth", maxAge: 600 });
+    } else setCookie(c, "koel_oauth", JSON.stringify({ state, verifier, redirect }), { httpOnly: true, sameSite: "Lax", secure: redirect.startsWith("https:"), path: "/api/oauth", maxAge: 600 });
     const url = new URL(OAUTH[provider].authorize);
     url.search = new URLSearchParams({
       client_id: client.id, redirect_uri: redirect, response_type: "code", scope: `${OAUTH[provider].scope} ${OAUTH[provider].also}`.trim(), state,
@@ -371,27 +371,27 @@ export function createApp(options: AppOptions): Hono {
         waiting.delete(state);
         options.onSignIn({ state, ...data });
         c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
-        return c.html(notice(data.ok ? "You are signed in" : "That did not work", data.ok ? "Go back to Magpie. You can close this page." : (data.error ?? "")));
+        return c.html(notice(data.ok ? "You are signed in" : "That did not work", data.ok ? "Go back to Koel. You can close this page." : (data.error ?? "")));
       }
       // The result goes only to the window that opened this one, on this same site.
       const nonce = randomBytes(12).toString("base64url");
       c.header("Content-Security-Policy", `default-src 'none'; script-src 'nonce-${nonce}'`);
-      deleteCookie(c, "magpie_oauth", { path: "/api/oauth" });
+      deleteCookie(c, "koel_oauth", { path: "/api/oauth" });
       const json = JSON.stringify(data).replace(/</g, "\\u003c");
-      return c.html(`<!doctype html><title>Magpie</title><p>You can close this window.</p><script nonce="${nonce}">new BroadcastChannel("magpie-oauth").postMessage(${json});window.close()</script>`);
+      return c.html(`<!doctype html><title>Koel</title><p>You can close this window.</p><script nonce="${nonce}">new BroadcastChannel("koel-oauth").postMessage(${json});window.close()</script>`);
     };
     let kept: Pending | undefined;
     try {
-      kept = options.onSignIn ? waiting.get(state) : JSON.parse(getCookie(c, "magpie_oauth") ?? "");
+      kept = options.onSignIn ? waiting.get(state) : JSON.parse(getCookie(c, "koel_oauth") ?? "");
     } catch {
       // Handled below, together with one that was never started.
     }
     // An unknown page load must not disturb a sign-in that is still going on in the app.
-    if (!kept && options.onSignIn) return c.html(notice("Nothing to finish here", "Start again from Magpie."), 400);
+    if (!kept && options.onSignIn) return c.html(notice("Nothing to finish here", "Start again from Koel."), 400);
     if (!kept) return page({ error: "That sign-in took too long. Try again." });
     if (c.req.query("error") || c.req.query("state") !== kept.state || !(provider in OAUTH)) return page({ error: "The sign-in was cancelled." });
     const json = await exchange(provider, { grant_type: "authorization_code", code: c.req.query("code") ?? "", redirect_uri: kept.redirect, code_verifier: kept.verifier, ...(provider === "microsoft" ? { scope: OAUTH.microsoft.scope } : {}) });
-    if (typeof json.refresh_token !== "string") return page({ error: "No lasting access was granted. Remove Magpie from your account's connected apps and try again." });
+    if (typeof json.refresh_token !== "string") return page({ error: "No lasting access was granted. Remove Koel from your account's connected apps and try again." });
     const claims = JSON.parse(Buffer.from(String(json.id_token).split(".")[1] ?? "", "base64url").toString("utf8") || "{}");
     const refresh = json.refresh_token;
     const picture = await ownPicture(provider, claims, async () => String((await exchange(provider, { grant_type: "refresh_token", refresh_token: refresh, scope: OAUTH[provider].also })).access_token));

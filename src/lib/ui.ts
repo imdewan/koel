@@ -71,7 +71,7 @@ export const ui = createStore<Ui>({
   firstSync: {},
 });
 
-const KEEP = "magpie:ui";
+const KEEP = "koel:ui";
 /** On a phone the sidebar is a drawer that starts shut. That must not decide how it looks on a wide screen. */
 let wideSidebar = true;
 export const narrow = (): boolean => matchMedia("(max-width: 760px)").matches;

@@ -36,10 +36,10 @@ export function AiConsent({ run }: { run: () => void }) {
     <Sheet label="Turn on AI help" className="small" onClose={close}>
       <div className="stack">
         <h2>Turn on AI help?</h2>
-        <p className="lead">Magpie can sum up long conversations, draft replies the way you write, and answer questions about your mail.</p>
+        <p className="lead">Koel can sum up long conversations, draft replies the way you write, and answer questions about your mail.</p>
         <ul className="points">
           <li>The messages it needs are sent to Google's Gemini, and only when you ask for something.</li>
-          <li>Magpie's own server passes them on and keeps nothing.</li>
+          <li>Koel's own server passes them on and keeps nothing.</li>
           <li>It never sends, moves or deletes mail. You read every draft first.</li>
         </ul>
         {!ready && <p className="note">There is no Gemini key here yet, so you will need to add your own. It is free to make one.</p>}

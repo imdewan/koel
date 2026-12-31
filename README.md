@@ -1,5 +1,5 @@
 <p align="center"><img src="brand/icon.png" width="96" alt=""></p>
-<h1 align="center">Magpie</h1>
+<h1 align="center">Koel</h1>
 <p align="center">Every inbox. One login.<br>A fast, free, keyboard-first email client for all your accounts, on the web and the desktop, with a connector for AI agents.</p>
 
 <p align="center"><img src="brand/screenshot.png" width="900" alt="The inbox: profiles on the left, tabs for important mail, other mail and news on top"></p>
@@ -42,10 +42,10 @@ It opens at http://localhost:4180 and keeps its data in `./data`. For work on th
 
 1. Make a Postgres database at [neon.tech](https://neon.tech) and copy its **pooled** address.
 2. Import this repository at [vercel.com/new](https://vercel.com/new).
-3. Add `DATABASE_URL` and `MAGPIE_SECRET` (`openssl rand -base64 32`). The other settings are in [.env.example](.env.example).
+3. Add `DATABASE_URL` and `KOEL_SECRET` (`openssl rand -base64 32`). The other settings are in [.env.example](.env.example).
 4. Deploy. The build creates and updates the tables by itself.
 
-The function runs in Frankfurt (`fra1`). Set `MAGPIE_REGION` to [the region](https://vercel.com/docs/regions) closest to your database.
+The function runs in Frankfurt (`fra1`). Set `KOEL_REGION` to [the region](https://vercel.com/docs/regions) closest to your database.
 
 ### Desktop
 
@@ -109,7 +109,7 @@ TypeScript throughout. React and Vite in the browser, one [Hono](https://hono.de
 `npm run check` checks types. `npm test` runs the tests. They use a small mail server that stays on your machine:
 
 ```bash
-docker run -d --name mail-test -e USER_PASSWORD=magpie-test -p 127.0.0.1:41993:31993 dovecot/dovecot
+docker run -d --name mail-test -e USER_PASSWORD=koel-test -p 127.0.0.1:41993:31993 dovecot/dovecot
 ```
 
 ## Licence

@@ -11,7 +11,7 @@ const listen = (channel: string) => (fn: Fn) => {
 const ask = (channel: string) => (...args: unknown[]) => ipcRenderer.invoke(channel, ...args);
 const tell = (channel: string) => (...args: unknown[]) => ipcRenderer.send(channel, ...args);
 
-contextBridge.exposeInMainWorld("magpie", {
+contextBridge.exposeInMainWorld("koel", {
   platform: process.platform,
   focus: tell("focus"),
   setBadge: tell("badge"),

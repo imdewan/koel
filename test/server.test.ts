@@ -24,7 +24,7 @@ let cookie = "";
 let vaultKey: Uint8Array<ArrayBuffer>;
 
 const post = async (path: string, data: unknown, init: RequestInit = {}) =>
-  fetch(base + path, { method: "POST", ...init, body: JSON.stringify(data), headers: { "content-type": "application/json", "x-magpie": "1", cookie, ...init.headers } });
+  fetch(base + path, { method: "POST", ...init, body: JSON.stringify(data), headers: { "content-type": "application/json", "x-koel": "1", cookie, ...init.headers } });
 
 before(async () => {
   setAllowPrivate(true);
@@ -78,7 +78,7 @@ test("register, sign in, and the server never sees a key", async () => {
   await assert.rejects(k.open(wrong.kek, { iv, ct }));
 
   const dump = JSON.stringify([await db.q.select().from(db.t.users), await db.q.select().from(db.t.logins), await db.q.select().from(db.t.vaults)]);
-  for (const secret of [PASSWORD, authKey, k.b64(vaultKey), me, "magpie-test"]) assert.equal(dump.includes(secret), false);
+  for (const secret of [PASSWORD, authKey, k.b64(vaultKey), me, "koel-test"]) assert.equal(dump.includes(secret), false);
 });
 
 test("an unknown address gets a steady answer, so accounts cannot be guessed", async () => {
@@ -89,8 +89,8 @@ test("an unknown address gets a steady answer, so accounts cannot be guessed", a
 });
 
 test("two devices saving at once: the second is told, not overwritten", async () => {
-  const put = (b: number, data: string) => fetch(`${base}/api/vault`, { method: "PUT", body: JSON.stringify({ base: b, data }), headers: { "content-type": "application/json", "x-magpie": "1", cookie } });
-  const start = await (await fetch(`${base}/api/vault`, { headers: { "x-magpie": "1", cookie } })).json();
+  const put = (b: number, data: string) => fetch(`${base}/api/vault`, { method: "PUT", body: JSON.stringify({ base: b, data }), headers: { "content-type": "application/json", "x-koel": "1", cookie } });
+  const start = await (await fetch(`${base}/api/vault`, { headers: { "x-koel": "1", cookie } })).json();
   assert.equal((await put(start.version, start.data)).status, 200);
   const clash = await put(start.version, "stale");
   assert.equal(clash.status, 409);
@@ -104,7 +104,7 @@ test("mail routes need a session and the app header", async () => {
 });
 
 async function makeKey(scopes: string[], profiles: string[] = []): Promise<string> {
-  const token = `mag_${k.b64(k.random(32))}`;
+  const token = `koel_${k.b64(k.random(32))}`;
   const res = await post("/api/agents", { name: "Test agent", scopes, profiles, hash: await k.sha256(token), wrap: await k.wrapFor(token, vaultKey) });
   assert.equal(res.status, 200);
   return token;
@@ -161,10 +161,10 @@ test("sending, organizing and reminders, with the vault updated safely", async (
   await call("organize_mail", { ids: [messages[0].id], action: "star" });
   await call("remind_me", { id: messages[0].id, at: new Date(Date.now() + 3600_000).toISOString() });
   assert.equal((await call("list_mail", {})).messages.length, 0);
-  const v = await (await fetch(`${base}/api/vault`, { headers: { "x-magpie": "1", cookie } })).json();
+  const v = await (await fetch(`${base}/api/vault`, { headers: { "x-koel": "1", cookie } })).json();
   const vault = await k.openJson<Vault>(await k.aesKey(vaultKey), v.data);
   assert.equal(vault.reminders[0].mid, "inv42@example.com");
-  const list = await (await fetch(`${base}/api/agents`, { headers: { "x-magpie": "1", cookie } })).json();
+  const list = await (await fetch(`${base}/api/agents`, { headers: { "x-koel": "1", cookie } })).json();
   assert.equal(list.events[0].tool, "list_mail");
   assert.equal(JSON.stringify(list.events).includes("Invoice"), false);
 });

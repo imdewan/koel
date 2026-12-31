@@ -17,7 +17,7 @@ export type LoginOptions = { secret: string; publicUrl?: string; google?: { id: 
 type Ready = Omit<LoginOptions, "google"> & { google?: { id: string; secret: string } };
 
 const DAY = 86_400;
-const SESSION = "magpie.session_token";
+const SESSION = "koel.session_token";
 
 /** Starts a session for someone who proved themselves with the recovery key. Has no address, so only this server can call it. */
 const recovery = () => ({
@@ -39,7 +39,7 @@ const forget = async <T extends object>(account: T) => ({
 });
 
 const build = (db: Db, base: string, o: Ready) => betterAuth({
-  appName: "Magpie",
+  appName: "Koel",
   baseURL: base,
   basePath: "/api/auth",
   secret: o.secret,
@@ -60,7 +60,7 @@ const build = (db: Db, base: string, o: Ready) => betterAuth({
   session: { expiresIn: 90 * DAY, updateAge: DAY },
   onAPIError: { errorURL: "/?signin=google" },
   advanced: {
-    cookiePrefix: "magpie",
+    cookiePrefix: "koel",
     useSecureCookies: base.startsWith("https:"),
     cookies: { session_token: { attributes: { sameSite: "strict" } } },
     ipAddress: { disableIpTracking: true },
