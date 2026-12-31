@@ -47,6 +47,7 @@
     "dev": "vite",
     "dev:api": "node --watch server/node.ts",
     "build": "tsc --noEmit && vite build",
+    "build:vercel": "npm run build && node scripts/vercel.ts",
     "start": "node server/node.ts",
     "db:generate": "DB=pg drizzle-kit generate && DB=sqlite drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
