@@ -88,10 +88,16 @@ export async function start(): Promise<void> {
 
 /* Creating, unlocking, signing in */
 
-export type NewLogin = { email: string; password: string; vault: Vault; synced: boolean; google?: boolean };
+export type NewLogin = {
+  email: string; password: string; vault: Vault; synced: boolean; google?: boolean;
+  /** From the email that confirms the address. */
+  code?: string;
+  /** Erase the login that is there first. */
+  over?: boolean;
+};
 
 /** Make a master login. Returns the recovery key, which is shown once and stored nowhere. */
-export async function create({ email, password, vault: first, synced, google }: NewLogin): Promise<string> {
+export async function create({ email, password, vault: first, synced, google, code, over }: NewLogin): Promise<string> {
   const kdf = newKdf();
   const { authKey, kek } = await deriveMaster(password, kdf);
   const raw = random(32);
@@ -101,8 +107,10 @@ export async function create({ email, password, vault: first, synced, google }: 
   const recoveryWrapped = await pack(recovery.kek, raw);
   const data = await sealJson(await aesKey(raw), first);
   let version = 0;
-  if (synced) version = (await (google ? api.setup : api.register)({ email, kdf, authKey, wrapped, recoveryAuth: recovery.authKey, recoveryWrapped, vault: data })).version;
-  else await idb.put("meta", "recovery", { auth: await sha256(recovery.authKey), wrapped: recoveryWrapped });
+  if (synced) version = (await (google ? api.setup : api.register)({ email, kdf, authKey, wrapped, recoveryAuth: recovery.authKey, recoveryWrapped, vault: data, code, over })).version;
+  // Starting over on a device that still has the old login: nothing of it can be opened any more.
+  if (saved) await clearDevice();
+  if (!synced) await idb.put("meta", "recovery", { auth: await sha256(recovery.authKey), wrapped: recoveryWrapped });
   await begin(raw, { email, kdf, wrapped, vault: data, version, synced });
   return recoveryKey;
 }
@@ -164,12 +172,16 @@ export async function signOut(): Promise<void> {
   await wipe();
 }
 
-async function wipe(): Promise<void> {
+async function clearDevice(): Promise<void> {
   key = null;
   saved = null;
   for (const fn of hooks.close) fn();
   await idb.clear("meta", "index", "bodies");
   for (const k of ["koel:setup", "koel:ui", "koel:here"]) localStorage.removeItem(k);
+}
+
+async function wipe(): Promise<void> {
+  await clearDevice();
   session.set({ status: "new", email: "", vault: emptyVault(), demo: false });
 }
 

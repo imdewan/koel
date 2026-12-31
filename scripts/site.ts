@@ -32,9 +32,13 @@ const DRAW: Record<string, (what: string) => string> = {
   },
 };
 
+/** Parts that are only true for a server that is set up for them: `<!-- if:codes -->…<!-- else -->…<!-- end -->`. */
+const TRUE: Record<string, boolean> = { codes: !!(process.env.KOEL_SMTP_URL && process.env.KOEL_MAIL_FROM) };
+
 /** `<!-- include:header -->` becomes site/_header.html, with the current page marked in it. `<!-- icon:clock -->` is drawn. */
 const fill = (html: string, page: string): string =>
   html
+    .replace(/[ \t]*<!-- if:([a-z]+) -->([\s\S]*?)(?:<!-- else -->([\s\S]*?))?<!-- end -->/g, (_, what: string, yes: string, no = "") => (TRUE[what] ? yes : no))
     .replace(/<!-- include:([a-z]+) -->/g, (_, part: string) => readFileSync(join(DIR, `_${part}.html`), "utf8").trimEnd())
     .replace(/<!-- (mark|github|brand|seal|icon)(?::([a-z0-9]+))? -->/g, (_, kind: string, what = "") => DRAW[kind](what))
     .replaceAll(`href="/${page}"`, `href="/${page}" aria-current="page"`);

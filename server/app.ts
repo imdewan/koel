@@ -10,6 +10,7 @@ import { mcpRoutes } from "./agents/mcp.ts";
 import { oauthRoutes } from "./agents/oauth.ts";
 import { aiRoutes, sharedKey } from "./ai.ts";
 import { authRoutes } from "./auth.ts";
+import { createCodes, type Postman } from "./codes.ts";
 import { allow, type Db, getVault, putVault } from "./db/index.ts";
 import { body, clientIp, hash, type Json, origin } from "./http.ts";
 import { createLogin } from "./login.ts";
@@ -41,6 +42,10 @@ export type AppOptions = {
   mcpUrl?: string;
   /** Desktop: the server it syncs with has AI help to share. */
   ai?: boolean;
+  /** Desktop: the server it syncs with asks for a code from an email. */
+  codes?: boolean;
+  /** Sends Koel's own emails. Without it nobody is asked to confirm their address. */
+  postman?: Postman;
   /** Desktop: the browser that signs in is not the app, so the answer goes to the app this way. */
   onSignIn?: (result: unknown) => void;
 };
@@ -97,6 +102,7 @@ export function createApp(options: AppOptions): Hono {
   });
 
   const login = db ? createLogin(db, { secret, publicUrl: options.publicUrl, google: hosted ? oauthClients().google : undefined }) : null;
+  const codes = db && options.postman ? createCodes(db, secret, options.postman, options.publicUrl?.replace(/\/$/, "")) : null;
   const config: Omit<Config, "mcp"> = {
     version: VERSION,
     mode,
@@ -104,6 +110,7 @@ export function createApp(options: AppOptions): Hono {
     ...(options.syncServer ? { syncServer: options.syncServer } : {}),
     oauth: { google: !!oauthClients().google, microsoft: !!oauthClients().microsoft },
     googleLogin: !!login?.google,
+    codes: options.codes ?? !!codes,
     ai: options.ai ?? (hosted && !!db && !!sharedKey()),
     nearby: allowsPrivate(),
     maxAttachmentBytes: hosted ? (db ? 20 : 3) * 1024 * 1024 : 25 * 1024 * 1024,
@@ -123,7 +130,7 @@ export function createApp(options: AppOptions): Hono {
   app.use("/oauth/*", upTo(64 * 1024));
 
   const agents: AgentDeps | null = db && login ? { db, login, vaults: options.vaults ?? dbVaults(db), publicUrl: options.publicUrl } : null;
-  if (db && login) app.route("/api", authRoutes(db, login, secret));
+  if (db && login) app.route("/api", authRoutes(db, login, secret, codes));
   if (agents) {
     app.route("/", mcpRoutes(agents));
     app.route("/", oauthRoutes(agents));

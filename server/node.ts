@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createApp } from "./app.ts";
+import { envPostman } from "./codes.ts";
 import { openPostgres, openSqlite } from "./db/index.ts";
 import { envOAuthClients, SECURITY_HEADERS } from "./env.ts";
 import { setAllowPrivate } from "./mail/guard.ts";
@@ -19,7 +20,7 @@ if (!process.env.KOEL_SECRET && !existsSync(secretFile)) writeFileSync(secretFil
 if (process.env.KOEL_ALLOW_PRIVATE === "1") setAllowPrivate(true);
 setOAuthClients(envOAuthClients());
 const db = process.env.KOEL_NO_SYNC === "1" ? null : process.env.DATABASE_URL ? await openPostgres(process.env.DATABASE_URL) : await openSqlite(join(dir, "koel.db"));
-const app = createApp({ mode: "web", db, secret: process.env.KOEL_SECRET ?? readFileSync(secretFile, "utf8"), publicUrl: process.env.KOEL_URL });
+const app = createApp({ mode: "web", db, secret: process.env.KOEL_SECRET ?? readFileSync(secretFile, "utf8"), publicUrl: process.env.KOEL_URL, postman: envPostman() });
 app.use("*", async (c, next) => {
   await next();
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) c.header(k, v);

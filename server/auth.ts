@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { isAPIError } from "better-auth/api";
 import { and, eq } from "drizzle-orm";
 import { type Context, Hono } from "hono";
+import { type Codes } from "./codes.ts";
 import { allow, type Db, getVault, putVault, sweep } from "./db/index.ts";
 import { body, clientIp, hash, type Json } from "./http.ts";
 import { type Auth, keepCookies, type Login } from "./login.ts";
@@ -26,8 +27,14 @@ function sealed(b: Json) {
   return { authKey, row: { version: 1, data, kdf: JSON.stringify(b.kdf), wrapped, recoveryHash: hash(recovery), recoveryWrapped } };
 }
 
-/** The app's own sign-in routes. Better Auth does the work; `secret` answers questions about addresses that have no login. */
-export function authRoutes(db: Db, login: Login, secret: string): Hono {
+/** One plain address, with nothing a mail program could read as a second one. */
+const MAILABLE = /^[^\s@<>()[\]\\"',;:]+@[^\s@<>()[\]\\"',;:]+\.[^\s@<>()[\]\\"',;:.]{2,}$/;
+
+/**
+ * The app's own sign-in routes. Better Auth does the work; `secret` answers questions about addresses that have no login.
+ * With `codes`, whoever makes a login first shows that they read mail at its address.
+ */
+export function authRoutes(db: Db, login: Login, secret: string, codes: Codes | null = null): Hono {
   const { q, t } = db;
   const app = new Hono();
   const bad = (c: Context, message: string, status: 400 | 401 | 409 | 429 = 400) => c.json({ error: message }, status);
@@ -38,6 +45,13 @@ export function authRoutes(db: Db, login: Login, secret: string): Hono {
   const vaultOf = async (userId: string) => (await q.select().from(t.vaults).where(eq(t.vaults.userId, userId)))[0];
   const userAt = async (email: string) => (await q.select().from(t.users).where(eq(t.users.email, email)))[0];
   const keep = (userId: string, row: NonNullable<ReturnType<typeof sealed>>["row"]) => q.insert(t.vaults).values({ userId, ...row, updatedAt: Date.now() });
+
+  /** Take a login away, with everything that belongs to it. */
+  const erase = async (userId: string): Promise<void> => {
+    await q.delete(t.uploads).where(eq(t.uploads.userId, userId));
+    await q.delete(t.users).where(eq(t.users.id, userId));
+    login.forget(userId);
+  };
 
   /** Is this the key made from the current master password? */
   const proves = async (auth: Auth, userId: string, authKey: unknown): Promise<boolean> => {
@@ -58,12 +72,37 @@ export function authRoutes(db: Db, login: Login, secret: string): Hono {
     return c.json({ kdf: { alg: "argon2id", salt, m: 65536, t: 3, p: 1 } });
   });
 
+  app.post("/auth/code", async (c) => {
+    if (!codes) return bad(c, "This Koel does not send codes.");
+    const b = await body(c);
+    const email = cleanEmail(b.email);
+    if (!email || !MAILABLE.test(email)) return bad(c, "Enter a valid email address.");
+    if (!(await allow(db, `code:${clientIp(c)}`, 20, 3600_000)) || !(await allow(db, `code:${email}`, 3, 600_000)) || !(await allow(db, `codes:${email}`, 10, 24 * 3600_000))) return slow(c);
+    const user = await userAt(email);
+    try {
+      await codes.send(b.over === true ? "erase" : "join", email, !!user && !!(await vaultOf(user.id)));
+    } catch (err) {
+      console.error("a code could not be sent:", (err as { code?: string }).code ?? (err as Error).name);
+      return c.json({ error: "The email could not be sent. Try again in a minute." }, 502);
+    }
+    return c.json({ ok: true });
+  });
+
   app.post("/auth/register", async (c) => {
-    if (!(await allow(db, `register:${clientIp(c)}`, 10, 3600_000))) return slow(c);
+    if (!(await allow(db, `register:${clientIp(c)}`, codes ? 30 : 10, 3600_000))) return slow(c);
     const b = await body(c);
     const email = cleanEmail(b.email);
     const made = sealed(b);
     if (!email || !made) return bad(c, "Something was missing. Try again.");
+    if (codes) {
+      const code = text(b.code, 10);
+      if (!code) return c.json({ error: "Confirm your email address first.", code: "confirm" }, 400);
+      const over = b.over === true;
+      if (!(await codes.take(over ? "erase" : "join", email, code))) return bad(c, "That code is not right, or it is too old.");
+      // The address is theirs. What an unfinished sign-up left there can go, and a whole login if they asked for that.
+      const old = await userAt(email);
+      if (old && (over || !(await vaultOf(old.id)))) await erase(old.id);
+    }
     const auth = login.auth(c);
     const signUp = () => auth.api.signUpEmail({ body: { email, password: made.authKey, name: "" }, headers: headersOf(c), returnHeaders: true });
     let done: Awaited<ReturnType<typeof signUp>>;
@@ -77,6 +116,7 @@ export function authRoutes(db: Db, login: Login, secret: string): Hono {
     }
     const { id } = done.response.user;
     try {
+      if (codes) await q.update(t.users).set({ emailVerified: true }).where(eq(t.users.id, id));
       await keep(id, made.row);
     } catch (err) {
       await q.delete(t.users).where(eq(t.users.id, id));
@@ -172,10 +212,7 @@ export function authRoutes(db: Db, login: Login, secret: string): Hono {
     const auth = login.auth(c);
     if (!(await proves(auth, userId, (await body(c)).authKey))) return bad(c, "That is not your master password.", 401);
     const { headers } = await auth.api.signOut({ headers: headersOf(c), returnHeaders: true });
-    await q.delete(t.uploads).where(eq(t.uploads.userId, userId));
-    // Everything else that belongs to someone goes with them.
-    await q.delete(t.users).where(eq(t.users.id, userId));
-    login.forget(userId);
+    await erase(userId);
     keepCookies(c, headers);
     return c.json({ ok: true });
   });

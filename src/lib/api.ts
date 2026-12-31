@@ -142,6 +142,8 @@ export const api = {
   discover: (email: string) => post<Discovery>("/api/mail/discover", { email }),
   probe: (access: MailAccess) => post<{ folders: Folder[] }>("/api/mail/probe", { access: accessOf(access) }),
   params: async (email: string) => (await post<{ kdf: Kdf }>("/api/auth/params", { email })).kdf,
+  /** Emails a code to this address. `over` is for erasing the login that is there. */
+  sendCode: (email: string, over: boolean) => post("/api/auth/code", { email, over }),
   register: (data: object) => post<{ version: number }>("/api/auth/register", data),
   me: async () => (await request("GET", "/api/auth/me")).json() as Promise<Me>,
   google: (join: boolean) => post<{ url: string }>("/api/auth/google", { join }),

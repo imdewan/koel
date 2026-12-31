@@ -109,6 +109,17 @@ The app is at `/app`. Set `KOEL_SITE=1` to also serve the website you see at koe
 
 It runs in Frankfurt (`fra1`). Set `KOEL_REGION` to [the region](https://vercel.com/docs/regions) closest to your database.
 
+### Confirming addresses
+
+Koel can email a code to each new login's address. The same kind of code lets someone who lost both their password and recovery key erase the login and start over. Set these two, with any mail service that has SMTP:
+
+```
+KOEL_SMTP_URL=smtps://resend:YOUR_API_KEY@smtp.resend.com:465
+KOEL_MAIL_FROM=Koel <hello@example.com>
+```
+
+Without them, Koel sends no emails and asks for no codes.
+
 ## Connect your accounts
 
 | Provider | What it needs |

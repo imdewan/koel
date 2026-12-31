@@ -187,6 +187,47 @@ export function SignIn() {
   );
 }
 
+/** Shows that somebody reads mail at the address they typed. `make` finishes the login with the code. */
+export function CodeStep({ email, over, make, back }: { email: string; over: boolean; make: (code: string) => Promise<void>; back: () => void }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState("");
+  const go = async (value = code) => {
+    if (busy) return;
+    if (value.length < 6) return setError("Type all 6 digits.");
+    setBusy(true);
+    setError(null);
+    try {
+      await make(value);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+  const type = (text: string) => {
+    const digits = text.replace(/\D/g, "").slice(0, 6);
+    setCode(digits);
+    setError(null);
+    // Erasing a login should take a press of the button that says so.
+    if (digits.length === 6 && digits !== code && !over) void go(digits);
+  };
+  const again = async () => {
+    setSent("Sending…");
+    setSent(await api.sendCode(email, over).then(() => "Sent again. Only the newest code works.", (err: Error) => err.message));
+  };
+  return (
+    <form noValidate className="stack login" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+      <h1>Check your email</h1>
+      <p className="lead">We sent a 6-digit code to <b>{email}</b>. {over ? "With it, your old login is erased for good and the new one takes its place." : "It shows that the address is yours."}</p>
+      <Field label="Code" value={code} onChange={type} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" className="six" autoFocus error={error} hint="It works for 10 minutes." />
+      <Button kind="solid" size="l" type="submit" busy={busy}>{over ? "Erase and start over" : "Create login"}</Button>
+      <p className="other" aria-live="polite">{sent || <>Nothing there? Look in spam, or <button type="button" className="link" onClick={() => void again()}>send it again</button></>}</p>
+      <p className="other"><button type="button" className="link" onClick={back}>Use another address</button></p>
+    </form>
+  );
+}
+
 export function Recover({ email: known, back }: { email?: string; back: () => void }) {
   const [email, setEmail] = useState(known ?? "");
   const [key, setKey] = useState("");
@@ -223,6 +264,7 @@ export function Recover({ email: known, back }: { email?: string; back: () => vo
         <Strength value={pass} />
       </div>
       <Button kind="solid" size="l" type="submit" busy={busy}>Set new password</Button>
+      {api.config?.codes && <p className="other">Lost the key too? <button type="button" className="link" onClick={() => { clearGoogle(); setup.set({ google: null, over: email.trim() }); to("login"); }}>Start over</button></p>}
       <p className="other"><button type="button" className="link" onClick={back}>Back to sign in</button></p>
     </form>
   );

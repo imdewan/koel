@@ -2,6 +2,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "./app.ts";
+import { envPostman } from "./codes.ts";
 import { openPostgres } from "./db/index.ts";
 import { envOAuthClients } from "./env.ts";
 import { setOAuthClients } from "./mail/oauth-token.ts";
@@ -13,7 +14,7 @@ const ready = missing
   ? null
   : (setOAuthClients(envOAuthClients()),
     // The build has already brought the database up to date.
-    openPostgres(DATABASE_URL!, null).then((db) => getRequestListener(createApp({ mode: "web", db, secret: KOEL_SECRET!, publicUrl: KOEL_URL }).fetch)));
+    openPostgres(DATABASE_URL!, null).then((db) => getRequestListener(createApp({ mode: "web", db, secret: KOEL_SECRET!, publicUrl: KOEL_URL, postman: envPostman() }).fetch)));
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (ready) return void (await (await ready)(req, res));

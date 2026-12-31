@@ -9,10 +9,12 @@ type Setup = {
   recoveryKey: string;
   /** Someone Google vouched for, who still has to choose or type a master password. */
   google: Me | null;
+  /** Set while someone who lost both keys replaces their login: the address they typed so far. */
+  over: string | null;
   /** Why the last try at signing in did not work, shown on the next screen. */
   notice: string;
 };
-export const setup = createStore<Setup>({ active: false, step: "welcome", recoveryKey: "", google: null, notice: "" });
+export const setup = createStore<Setup>({ active: false, step: "welcome", recoveryKey: "", google: null, over: null, notice: "" });
 
 /** Kept so a reload or a closed tab carries on at the same step. Never holds the key itself. */
 const KEY = "koel:setup";
@@ -24,7 +26,7 @@ export const to = (step: Step): void => {
 };
 export const finishSetup = (): void => {
   localStorage.removeItem(KEY);
-  setup.set({ active: false, step: "welcome", recoveryKey: "", google: null, notice: "" });
+  setup.set({ active: false, step: "welcome", recoveryKey: "", google: null, over: null, notice: "" });
 };
 export const resumeSetup = (): void => {
   const step = localStorage.getItem(KEY) as Step | null;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MIN_PASSWORD } from "../../shared/crypto.ts";
 import { emptyVault, newId } from "../../shared/types.ts";
-import { api } from "../lib/api.ts";
+import { api, type ApiError } from "../lib/api.ts";
 import { openDemo } from "../lib/boot.ts";
 import { combo } from "../lib/commands.ts";
 import { dissolve } from "../lib/dither.ts";
@@ -15,12 +15,20 @@ import { AddAccount } from "./AddAccount.tsx";
 import { Button, Choice, cx, Field, Keys, PasswordField, useMedia } from "./bits.tsx";
 import { type Look, LookPicker, newSeed, ProfileFace } from "./Look.tsx";
 import { Icon, Mark } from "./icons.tsx";
-import { NewRecoveryKey, Recover, RecoveryKey, ServerChoice, settleServer, SignIn, Strength, WithGoogle } from "./Login.tsx";
+import { CodeStep, NewRecoveryKey, Recover, RecoveryKey, ServerChoice, settleServer, SignIn, Strength, WithGoogle } from "./Login.tsx";
 import { Bird } from "./scene.tsx";
 
 /** How much of the bird has arrived at each step. It is whole when the setup is. */
 const FILL: Record<Step, number> = { welcome: 1, "sign-in": 1, recover: 1, login: 0.18, recovery: 0.36, profiles: 0.52, accounts: 0.7, practice: 0.86, done: 1 };
 const TRAIL: Step[] = ["login", "recovery", "profiles", "accounts", "practice", "done"];
+
+/** One step back. Starting over began at the recovery key, or on the lock screen. */
+function back(step: Step): void {
+  const over = setup.get().over !== null;
+  if (over) setup.set({ over: null });
+  if (over && session.get().status === "locked") return setup.set({ active: false, step: "welcome" });
+  to(over ? "recover" : step === "recover" ? "sign-in" : "welcome");
+}
 
 export function Welcome({ step }: { step: Step }) {
   const at = TRAIL.indexOf(step);
@@ -29,7 +37,7 @@ export function Welcome({ step }: { step: Step }) {
       <div className="welcome-stage drag"><Bird progress={FILL[step]} from={at > 0 ? "right" : "around"} /></div>
       <div className="welcome-side">
         <header className="welcome-top drag">
-          {(step === "login" || step === "sign-in" || step === "recover") && <button type="button" className="tool" aria-label="Back" onClick={() => (step === "recover" ? to("sign-in") : to("welcome"))}><Icon name="back" /></button>}
+          {(step === "login" || step === "sign-in" || step === "recover") && <button type="button" className="tool" aria-label="Back" onClick={() => back(step)}><Icon name="back" /></button>}
           <Mark size={24} /><b>Koel</b>
           {at >= 0 && <ol className="trail" aria-label={`Step ${at + 1} of ${TRAIL.length}`}>{TRAIL.map((s, i) => <li key={s} className={cx(i < at && "past", i === at && "now")} />)}</ol>}
         </header>
@@ -64,45 +72,56 @@ function First() {
 }
 
 function Login() {
-  const google = useStore(setup, (s) => s.google);
-  const [email, setEmail] = useState(google?.email ?? "");
+  const { google, over } = useStore(setup, (s) => s);
+  const [email, setEmail] = useState(google?.email ?? over ?? "");
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ email?: string; pass?: string } | null>(null);
+  const [asked, setAsked] = useState(false);
   const synced = !!api.config?.sync;
+  const mail = email.trim().toLowerCase();
+  const make = async (code?: string) => {
+    setup.set({ active: true });
+    const recoveryKey = await create({ email: mail, password: pass, vault: emptyVault(), synced: !!api.config?.sync, google: !!google, code, over: over !== null });
+    clearGoogle();
+    setup.set({ recoveryKey, over: null });
+    to("recovery");
+  };
+  const ask = async () => {
+    await api.sendCode(mail, over !== null);
+    setBusy(false);
+    setAsked(true);
+  };
   const go = async () => {
-    const mail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return setError({ email: "Type a full address, such as name@example.com." });
     if (pass.length < MIN_PASSWORD) return setError({ pass: `Use at least ${MIN_PASSWORD} characters. Four random words work well.` });
     setBusy(true);
     setError(null);
     if (!(await settleServer())) return setBusy(false);
     try {
-      setup.set({ active: true });
-      const recoveryKey = await create({ email: mail, password: pass, vault: emptyVault(), synced: !!api.config?.sync, google: !!google });
-      clearGoogle();
-      setup.set({ recoveryKey });
-      to("recovery");
+      // The desktop app may have met this server before it began to ask for codes. Then the server says so itself.
+      await (api.config?.codes && !google ? ask() : make().catch((err: ApiError) => (err.code === "confirm" ? ask() : Promise.reject(err))));
     } catch (err) {
       setError({ email: (err as Error).message });
       setBusy(false);
     }
   };
+  if (asked) return <CodeStep email={mail} over={over !== null} make={make} back={() => setAsked(false)} />;
   return (
     <form noValidate className="stack login" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-      <h1>{google ? "Choose a master password" : "Create your master login"}</h1>
-      <p className="lead">{google ? `You are signed in as ${google.email}. Now pick the password that locks your mail. Google never sees it, and neither do we, so nobody can reset it for you.` : "This one password opens all your accounts. It never leaves this device, so nobody can reset it for you."}</p>
+      <h1>{over !== null ? "Start over" : google ? "Choose a master password" : "Create your master login"}</h1>
+      <p className="lead">{over !== null ? "Nobody can open your old login without its password or recovery key. You can erase it and make a new one. Your accounts, profiles and settings in Koel will be gone. Your mail stays with your email providers." : google ? `You are signed in as ${google.email}. Now pick the password that locks your mail. Google never sees it, and neither do we, so nobody can reset it for you.` : "This one password opens all your accounts. It never leaves this device, so nobody can reset it for you."}</p>
       {google
         ? <>{error?.email && <p className="note error" role="alert">{error.email}</p>}<input type="text" autoComplete="username" value={google.email} readOnly hidden /></>
-        : <Field label="Email" type="email" value={email} onChange={(v) => { setEmail(v); setError(null); }} placeholder="name@example.com" autoComplete="username" autoCapitalize="off" autoFocus error={error?.email} hint="Only used as your login name." />}
+        : <Field label="Email" type="email" value={email} onChange={(v) => { setEmail(v); setError(null); }} placeholder="name@example.com" autoComplete="username" autoCapitalize="off" autoFocus error={error?.email} hint={api.config?.codes ? "Your login name. We send a code there." : "Only used as your login name."} />}
       <div className="stack tight">
-        <PasswordField label="Master password" value={pass} onChange={(v) => { setPass(v); setError(null); }} autoComplete="new-password" error={error?.pass} autoFocus={!!google} />
+        <PasswordField label={over !== null ? "New master password" : "Master password"} value={pass} onChange={(v) => { setPass(v); setError(null); }} autoComplete="new-password" error={error?.pass} autoFocus={!!google} />
         <Strength value={pass} />
       </div>
       {!synced && <p className="note">This Koel has no database, so your login stays in this browser and does not sync.</p>}
       {!google && <ServerChoice />}
-      <Button kind="solid" size="l" type="submit" busy={busy}>Create login</Button>
-      {google
+      <Button kind="solid" size="l" type="submit" busy={busy}>{over !== null ? "Email me a code" : "Create login"}</Button>
+      {over !== null ? null : google
         ? <p className="other"><button type="button" className="link" onClick={() => void forgetGoogle()}>Use another account</button></p>
         : <><WithGoogle /><p className="other">Have a login already? <button type="button" className="link" onClick={() => to("sign-in")}>Sign in</button></p></>}
     </form>

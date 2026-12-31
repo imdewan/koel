@@ -40,7 +40,8 @@
               <tr><td>What agents did, such as "searched mail", never its contents</td><td>So you can check on them</td><td>30 days</td></tr>
               <tr><td>Large attachments you send, in encrypted pieces</td><td>To put them together for sending</td><td>Until sent, at most a few hours</td></tr>
               <tr><td>A code for each message you send, not its contents</td><td>So that nothing is sent twice</td><td>60 days</td></tr>
-              <tr><td>Counters with an IP address or an email address</td><td>To stop password guessing and abuse</td><td>Minutes to a day</td></tr>
+              <!-- if:codes --><tr><td>A scrambled form of the code we email you</td><td>To check it when you sign up or start over</td><td>Until you use it, or soon after its 10 minutes</td></tr>
+<!-- end -->              <tr><td>Counters with an IP address or an email address</td><td>To stop password guessing and abuse</td><td>Minutes to a day</td></tr>
               </tbody>
               </table></div>
             </div>
@@ -81,7 +82,8 @@
               <tbody>
               <tr><td>Vercel</td><td>Runs the server. It sees your IP address, as every web host does, and keeps short technical logs</td></tr>
               <tr><td>Neon</td><td>Holds the database, in Frankfurt, Germany</td></tr>
-              <tr><td>Google</td><td>Signing in with Google and AI help, if you use them</td></tr>
+              <!-- if:codes --><tr><td>Resend</td><td>Sends the email with your code. It gets your address and the code</td></tr>
+<!-- end -->              <tr><td>Google</td><td>Signing in with Google and AI help, if you use them</td></tr>
               <tr><td>Gravatar, DuckDuckGo, Google</td><td>Pictures and logos of senders. Our server asks, so they do not learn who you are. Gravatar gets a scrambled form of the sender's address. You can turn this off</td></tr>
               <tr><td>Your email providers</td><td>They hold your mail, as before</td></tr>
               <tr><td>Agents you connect</td><td>They receive the mail you let them read</td></tr>

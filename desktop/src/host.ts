@@ -37,7 +37,7 @@ export class Host {
   #secret!: string;
   #door!: ServerType;
   #jar: Record<string, Record<string, string>> = {};
-  #settings: { syncServer?: string; ai?: boolean } = {};
+  #settings: { syncServer?: string; ai?: boolean; codes?: boolean } = {};
   port = 0;
 
   constructor(options: HostOptions) {
@@ -93,7 +93,7 @@ export class Host {
     const server = this.#settings.syncServer;
     this.#app = createApp({
       mode: "desktop", db: this.#db, secret: this.#secret, publicUrl: url, mcpUrl: `${server ?? url}/mcp`, onSignIn: this.#o.onSignIn,
-      ...(server ? { syncServer: server, ai: !!this.#settings.ai } : { bridge: this.#o.bridge }),
+      ...(server ? { syncServer: server, ai: !!this.#settings.ai, codes: !!this.#settings.codes } : { bridge: this.#o.bridge }),
     });
   }
 
@@ -178,6 +178,7 @@ export class Host {
     } else {
       let url: URL;
       let ai = false;
+      let codes = false;
       try {
         url = new URL(/^https?:\/\//i.test(raw) ? raw : `${HERE.test(raw.split("/")[0]) ? "http" : "https"}://${raw}`);
       } catch {
@@ -189,11 +190,12 @@ export class Host {
         const config = (await res.json()) as Partial<Config>;
         if (config.mode !== "web") return { ok: false, error: "There is no Koel server at that address." };
         ai = !!config.ai;
+        codes = !!config.codes;
         if (!config.sync) return { ok: false, error: "That server has no database, so it cannot keep a login." };
       } catch {
         return { ok: false, error: "No Koel server answered at that address." };
       }
-      this.#settings = { syncServer: url.origin, ai };
+      this.#settings = { syncServer: url.origin, ai, codes };
     }
     this.#save("server.json", this.#settings);
     this.#build();

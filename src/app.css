@@ -621,6 +621,8 @@ input[type="time"] { height: 30px; padding: 0 8px; border: 0; border-radius: 7px
 .login .field-box input { padding: 0 14px; font-size: 15px; }
 .login .field-box { padding-right: 7px; }
 .login .btn.l { width: 100%; font-size: 15px; }
+.login .six input { font-family: "Geist Mono", monospace; font-size: 21px; letter-spacing: .3em; }
+.login .lead b { color: var(--text); font-weight: 550; overflow-wrap: anywhere; }
 .with-google { display: grid; gap: 20px; }
 .with-google .btn-text { display: inline-flex; align-items: center; gap: 11px; }
 .google { background: var(--bg); }
