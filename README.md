@@ -2,6 +2,8 @@
 <h1 align="center">Magpie</h1>
 <p align="center">Every inbox. One login.<br>A fast, free, keyboard-first email client for all your accounts, on the web and the desktop, with a connector for AI agents.</p>
 
+<p align="center"><img src="brand/screenshot.png" width="900" alt="The inbox: profiles on the left, tabs for important mail, other mail and news on top"></p>
+
 ## What it does
 
 - **All your accounts behind one master login.** Gmail, Outlook, iCloud, Zoho, Yahoo, Fastmail and anything else that speaks IMAP.
