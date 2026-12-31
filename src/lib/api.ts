@@ -1,4 +1,4 @@
-import type { Account, Agent, AgentEvent, Body, Config, Folder, Header, MailAccess, MailOp, MailOpResult, Outgoing, SyncRequest, SyncResult } from "../../shared/types.ts";
+import type { Account, Agent, AgentEvent, AiJob, Body, Config, Folder, Header, MailAccess, MailOp, MailOpResult, Outgoing, SyncRequest, SyncResult } from "../../shared/types.ts";
 import { b64, random } from "../../shared/crypto.ts";
 import type { Kdf } from "../../shared/crypto.ts";
 
@@ -34,7 +34,7 @@ async function request(method: string, path: string, data?: unknown, signal?: Ab
       credentials: "same-origin",
     });
   } catch (err) {
-    if ((err as Error).name === "AbortError") throw err;
+    if (signal?.aborted) throw signal.reason;
     throw new ApiError("You seem to be offline.", 0);
   }
   if (!res.ok && res.status !== 204) {
@@ -163,6 +163,8 @@ export const api = {
       throw err;
     }
   },
+  /** Answers arrive line by line. With a key of the person's own, the desktop app asks Google directly. */
+  ai: (job: AiJob, data: object, own: boolean, signal: AbortSignal) => request("POST", `/api/ai/${own ? "own/" : ""}${job}`, data, signal),
   oauthStart: (provider: string, email: string) => post<{ url: string }>("/api/oauth/start", { provider, email }),
   agents: async () => (await request("GET", "/api/agents")).json() as Promise<{ agents: Agent[]; events: AgentEvent[] }>,
   addAgent: (data: object) => post<{ id: string }>("/api/agents", data),

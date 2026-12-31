@@ -8,6 +8,7 @@ import type { Config, MailAccess, MailOp, Outgoing, OutgoingAttachment, SyncRequ
 import { type AgentDeps, cleanScopes, type VaultStore } from "./agents/access.ts";
 import { mcpRoutes } from "./agents/mcp.ts";
 import { oauthRoutes } from "./agents/oauth.ts";
+import { aiRoutes, sharedKey } from "./ai.ts";
 import { authRoutes } from "./auth.ts";
 import { allow, type Db, getVault, putVault } from "./db/index.ts";
 import { body, clientIp, type Json, origin } from "./http.ts";
@@ -32,6 +33,8 @@ export type AppOptions = {
   syncServer?: string;
   bridge?: Config["bridge"];
   mcpUrl?: string;
+  /** Desktop: the server it syncs with has AI help to share. */
+  ai?: boolean;
   /** Desktop: the browser that signs in is not the app, so the answer goes to the app this way. */
   onSignIn?: (result: unknown) => void;
 };
@@ -94,6 +97,7 @@ export function createApp(options: AppOptions): Hono {
     ...(options.syncServer ? { syncServer: options.syncServer } : {}),
     oauth: { google: !!oauthClients().google, microsoft: !!oauthClients().microsoft },
     googleLogin: !!login?.google,
+    ai: options.ai ?? (hosted && !!db && !!sharedKey()),
     maxAttachmentBytes: hosted ? (db ? 20 : 3) * 1024 * 1024 : 25 * 1024 * 1024,
     ...(options.bridge ? { bridge: options.bridge } : {}),
   };
@@ -266,6 +270,7 @@ export function createApp(options: AppOptions): Hono {
     return c.json({ ok: res.status < 400 });
   });
   app.route("/api/mail", mail);
+  app.route("/api/ai", aiRoutes({ db, hosted, user: async (c) => (hosted ? (login ? login.user(c) : clientIp(c)) : "local") }));
 
   /* Connecting an account through Google or Microsoft */
 

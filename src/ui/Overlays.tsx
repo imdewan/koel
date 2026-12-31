@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { markdownToHtml } from "../../shared/markdown.ts";
 import { newId, type Profile } from "../../shared/types.ts";
 import { remind } from "../lib/actions.ts";
-import { act, type Command, commands, folderCommands, moveCommand, switchProfile, titleOf } from "../lib/commands.ts";
+import { aiShown, withAi } from "../lib/ai.ts";
+import { act, type Command, commands, editor, folderCommands, moveCommand, switchProfile, titleOf } from "../lib/commands.ts";
 import { index, people, thread } from "../lib/mailbox.ts";
 import { compose, newMessage, patchDraft, sendLater } from "../lib/outbox.ts";
 import { session, update, vault } from "../lib/session.ts";
@@ -11,7 +12,7 @@ import { dismiss, go, toast, ui, type Toast } from "../lib/ui.ts";
 import { parseWhen, presets, fullDate } from "../lib/when.ts";
 import { AddAccount } from "./AddAccount.tsx";
 import { Button, cx, Field, Keys, Sheet, Tile, Toggle } from "./bits.tsx";
-import { editor } from "./Composer.tsx";
+import { AiConsent, AskSheet } from "./Assist.tsx";
 import { Icon } from "./icons.tsx";
 
 const close = () => ui.set({ overlay: null });
@@ -30,6 +31,8 @@ export function Overlays() {
     case "add-account": return <Sheet label="Add an email account" className="account-sheet" onClose={close}><AddAccount profileId={o.profileId} accountId={o.accountId} onDone={close} /></Sheet>;
     case "profile": return <ProfileSheet id={o.id} />;
     case "split": return <SplitSheet />;
+    case "ask": return <AskSheet start={o.start} />;
+    case "ai-consent": return <AiConsent run={o.run} />;
     default: return null;
   }
 }
@@ -115,7 +118,9 @@ function Palette() {
     const hits = list.map((c) => ({ c, n: score(q, titleOf(c), c.words) })).filter((x) => x.n).sort((a, b) => b.n - a.n).slice(0, 12).map((x) => item(x.c));
     const who = people().filter((p) => score(q, p.name || p.email, p.email)).slice(0, 3).map((p): Item => ({ id: `to-${p.email}`, title: `Write to ${p.name || p.email}`, detail: p.name ? p.email : undefined, icon: <Icon name="user" />, run: () => { close(); newMessage({ to: [{ name: p.name, email: p.email }] }); } }));
     const search: Item = { id: "search-for", title: `Search mail for "${q.trim()}"`, icon: <Icon name="search" />, run: () => go({ kind: "search", text: q.trim() }) };
-    return [...hits, ...who, search];
+    const ask: Item[] = aiShown() && q.trim().length > 5 ? [{ id: "ask-for", title: `Ask "${q.trim()}"`, detail: "AI", icon: <Icon name="ask" />, run: () => withAi(() => ui.set({ overlay: { kind: "ask", start: q.trim() } })) }] : [];
+    // A question goes to the top of the list. Anything else is most likely a command or a search.
+    return /\?\s*$|^(what|when|where|who|which|how|did|do|does|is|are|has|have|was)\s.+\s/i.test(q) ? [...ask, ...hits, ...who, search] : [...hits, ...who, search, ...ask];
   }, [list]);
   return <Picker label="Command palette" placeholder="What do you want to do?" find={find} />;
 }
@@ -184,7 +189,7 @@ function SnippetSheet() {
 /* Shortcuts */
 
 const COMPOSE_KEYS: [string, string][] = [
-  ["Send", "mod+enter"], ["Send and mark done", "mod+shift+enter"], ["Send later", "mod+shift+l"], ["Remind me if nobody replies", "mod+shift+h"], ["Insert a snippet", "mod+;"], ["Attach files", "mod+shift+a"], ["Move an introduction to Bcc", "mod+shift+i"], ["Edit To, Cc or Bcc", "mod+shift+o"], ["Discard the draft", "mod+shift+,"], ["Close and keep the draft", "escape"],
+  ["Send", "mod+enter"], ["Send and mark done", "mod+shift+enter"], ["Send later", "mod+shift+l"], ["Remind me if nobody replies", "mod+shift+h"], ["Insert a snippet", "mod+;"], ["Write with AI", "mod+j"], ["Attach files", "mod+shift+a"], ["Move an introduction to Bcc", "mod+shift+i"], ["Edit To, Cc or Bcc", "mod+shift+o"], ["Discard the draft", "mod+shift+,"], ["Close and keep the draft", "escape"],
 ];
 function Shortcuts() {
   const groups = new Map<string, [string, string[]][]>();

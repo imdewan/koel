@@ -10,14 +10,14 @@ import { changePassword, deleteLogin, lock, newSecret, session, signOut, update,
 import { useStore } from "../lib/store.ts";
 import { toast, ui, type Ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
-import { Button, Choice, CopyButton, cx, Face, Field, PasswordField, Tile, Toggle, Tool } from "./bits.tsx";
+import { Button, Choice, CopyButton, cx, Face, Field, Keys, PasswordField, Tile, Toggle, Tool } from "./bits.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { NewRecoveryKey, RecoveryKey, Strength } from "./Login.tsx";
 
 type Page = NonNullable<Ui["settings"]>;
 const PAGES: { id: Page; name: string; icon: IconName }[] = [
   { id: "general", name: "General", icon: "settings" }, { id: "accounts", name: "Accounts", icon: "mail" }, { id: "profiles", name: "Profiles and tabs", icon: "user" }, { id: "agents", name: "Agents", icon: "agent" },
-  { id: "snippets", name: "Snippets", icon: "snippet" }, { id: "security", name: "Security", icon: "shield" },
+  { id: "snippets", name: "Snippets", icon: "snippet" }, { id: "ai", name: "AI help", icon: "assist" }, { id: "security", name: "Security", icon: "shield" },
 ];
 
 export function Settings({ page }: { page: Page }) {
@@ -37,6 +37,7 @@ export function Settings({ page }: { page: Page }) {
           {page === "profiles" && <Profiles />}
           {page === "agents" && <Agents />}
           {page === "snippets" && <Snippets />}
+          {page === "ai" && <AiHelp />}
           {page === "security" && <Security />}
         </div>
       </div>
@@ -87,6 +88,28 @@ function General() {
         {login !== null && <Toggle on={login} onChange={(on) => { setLogin(on); void window.magpie!.loginItem.set(on); }} label="Open Magpie when you log in" note="Scheduled mail and reminders need Magpie to be open somewhere." />}
         {links === false && <Row label="Open email links in Magpie" note="When you click an email address on a website or in another app."><Button size="s" onClick={() => void window.magpie!.mailLinks.set().then(setLinks)}>Set as default</Button></Row>}
         {!window.magpie && "registerProtocolHandler" in navigator && <Row label="Open email links in Magpie" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/?mailto=%s`)}>Set as default</Button></Row>}
+      </Group>
+    </>
+  );
+}
+
+function AiHelp() {
+  const s = useStore(session, (x) => x.vault.settings);
+  const demo = useStore(session, (x) => x.demo);
+  const [key, setKey] = useState(s.aiKey ?? "");
+  if (demo) return <Group title="AI help" note="Set up Magpie with your own mail to use this."><span /></Group>;
+  const on = s.ai === "on";
+  return (
+    <>
+      <Group title="AI help" note="Sums up conversations, drafts replies the way you write, and answers questions about your mail.">
+        <Toggle on={on} onChange={(x) => setPref({ ai: x ? "on" : "off" })} label="Use AI help" note="Only when you ask for something, the messages it needs are sent to Google's Gemini. Magpie's own server passes them on and keeps nothing." />
+        {on && [["Sum up a conversation", "m"], ["Reply with AI", "w"], ["Ask about your mail", "q"], ["Write or change text while writing", "mod+j"]].map(([label, keys]) => <Row key={keys} label={label}><Keys keys={keys} /></Row>)}
+      </Group>
+      <Group title="Your own Gemini key" note={api.config?.ai ? "Not needed: this server has a key to share. With your own, the shared limits do not apply to you." : "Needed here, because this copy of Magpie has no key to share."}>
+        <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); setPref({ aiKey: key.trim(), ...(key.trim() ? { ai: "on" as const } : {}) }); toast(key.trim() ? "Your key is saved" : "Your key is removed"); }}>
+          <PasswordField label="Gemini key" value={key} onChange={setKey} autoComplete="off" hint="Kept in your encrypted vault. With a key on Google's free tier, Google may use what is sent to improve its products. With a paid key it does not." />
+          <div className="sheet-foot start"><Button kind="solid" type="submit" disabled={key.trim() === (s.aiKey ?? "")}>Save</Button><a className="btn line m" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"><span className="btn-text">Get a key</span></a></div>
+        </form>
       </Group>
     </>
   );

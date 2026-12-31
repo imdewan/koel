@@ -37,7 +37,7 @@ export class Host {
   #secret!: string;
   #door!: ServerType;
   #jar: Record<string, Record<string, string>> = {};
-  #settings: { syncServer?: string } = {};
+  #settings: { syncServer?: string; ai?: boolean } = {};
   port = 0;
 
   constructor(options: HostOptions) {
@@ -93,7 +93,7 @@ export class Host {
     const server = this.#settings.syncServer;
     this.#app = createApp({
       mode: "desktop", db: this.#db, secret: this.#secret, publicUrl: url, mcpUrl: `${server ?? url}/mcp`, onSignIn: this.#o.onSignIn,
-      ...(server ? { syncServer: server } : { bridge: this.#o.bridge }),
+      ...(server ? { syncServer: server, ai: !!this.#settings.ai } : { bridge: this.#o.bridge }),
     });
   }
 
@@ -102,7 +102,7 @@ export class Host {
     const { pathname, search } = new URL(req.url);
     const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.arrayBuffer();
     const server = this.#settings.syncServer;
-    const local = /^\/api\/(mail|oauth|config)(\/|$)/.test(pathname);
+    const local = /^\/api\/(mail|oauth|config|ai\/own)(\/|$)/.test(pathname);
     const away = server && (!local || (pathname.startsWith("/api/mail/") && this.#belongsToServer(body)));
     const base = away ? server : "http://127.0.0.1";
     const cookies = Object.entries(this.#jar[away ? server : "local"] ?? {}).map(([k, v]) => `${k}=${v}`).join("; ");
@@ -177,6 +177,7 @@ export class Host {
       this.#settings = {};
     } else {
       let url: URL;
+      let ai = false;
       try {
         url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
       } catch {
@@ -187,11 +188,12 @@ export class Host {
         const res = await fetch(`${url.origin}/api/config`, { signal: AbortSignal.timeout(8000), redirect: "error" });
         const config = (await res.json()) as Partial<Config>;
         if (config.mode !== "web") return { ok: false, error: "There is no Magpie server at that address." };
+        ai = !!config.ai;
         if (!config.sync) return { ok: false, error: "That server has no database, so it cannot keep a login." };
       } catch {
         return { ok: false, error: "No Magpie server answered at that address." };
       }
-      this.#settings = { syncServer: url.origin };
+      this.#settings = { syncServer: url.origin, ai };
     }
     this.#save("server.json", this.#settings);
     this.#build();

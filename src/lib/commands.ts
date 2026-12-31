@@ -1,4 +1,5 @@
 import { markDone, markRead, moveTo, returnToInbox, sortSender, spam, toggleRead, toggleStar, trash, undoLast, unsubscribe } from "./actions.ts";
+import { aiShown, summarize, withAi } from "./ai.ts";
 import { dissolve } from "./dither.ts";
 import { index, message, thread, type Thread } from "./mailbox.ts";
 import { compose, newMessage, openDraft, reply, undoSend } from "./outbox.ts";
@@ -41,6 +42,9 @@ const current = (): Thread | undefined => {
 };
 const has = () => targets().length > 0;
 const reading = () => !!ui.get().open;
+
+/** The editor on screen, for overlays and commands that work on it. */
+export const editor: { insert: ((html: string) => void) | null; assist: (() => void) | null } = { insert: null, assist: null };
 
 /** The open conversation registers how to move around inside itself. */
 export type Reader = { next(): void; prev(): void; toggle(): void; expandAll(): void; scroll(by: number): boolean; focused(): string | undefined };
@@ -160,6 +164,17 @@ const BASE: Command[] = [
   { id: "open", title: "Open", group: "Conversation", keys: ["enter", "o"], hidden: true, when: () => !reading() && !!ui.get().focus, run: () => openThread(ui.get().focus!) },
   { id: "reply", title: "Reply", group: "Conversation", keys: ["r"], when: () => !!current(), run: () => write("reply") },
   { id: "forward", title: "Forward", group: "Conversation", keys: ["f"], when: () => !!current(), run: () => write("forward") },
+  { id: "write-ai", title: "Reply with AI", group: "Conversation", keys: ["w"], words: "gemini draft write", when: () => aiShown() && !!current(), run: () => {
+    write("replyAll");
+    withAi(() => setTimeout(() => editor.assist?.(), 60));
+  } },
+  { id: "summarize", title: "Sum up", group: "Conversation", keys: ["m"], words: "ai gemini summary summarize short tldr", when: () => aiShown() && !!current(), run: () => {
+    const t = current()!;
+    withAi(() => {
+      if (ui.get().open !== t.id) openThread(t.id);
+      void summarize(t);
+    });
+  } },
   { id: "done", title: "Mark done", group: "Conversation", keys: ["e"], words: "archive finish", when: has, run: () => act(markDone) },
   { id: "not-done", title: "Move to inbox", group: "Conversation", keys: ["shift+e"], words: "unarchive not done", when: has, run: () => act(returnToInbox) },
   { id: "remind", title: "Remind me", group: "Conversation", keys: ["h"], words: "snooze later", when: has, run: () => ui.set({ overlay: { kind: "remind", threads: targets() } }) },
@@ -222,6 +237,7 @@ const BASE: Command[] = [
     if (v.kind !== "search") go({ kind: "search", text: "" });
     setTimeout(() => document.querySelector<HTMLInputElement>(".search input")?.select());
   } },
+  { id: "ask", title: "Ask about your mail", group: "Go to", keys: ["q"], words: "ai gemini question find answer", when: aiShown, run: () => withAi(() => ui.set({ overlay: { kind: "ask" } })) },
   { id: "go-inbox", title: "Go to Inbox", group: "Go to", keys: ["g i"], run: () => go({ kind: "inbox" }, { split: "important" }) },
   { id: "go-other", title: "Go to Other", group: "Go to", keys: ["g o"], run: () => go({ kind: "inbox" }, { split: "other" }) },
   { id: "go-news", title: "Go to News", group: "Go to", keys: ["g n"], run: () => go({ kind: "inbox" }, { split: "news" }) },

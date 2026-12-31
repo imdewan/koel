@@ -7,14 +7,13 @@ import { cleanCompose, cleanFragment } from "../lib/sanitize.ts";
 import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { markDone } from "../lib/actions.ts";
-import { act } from "../lib/commands.ts";
+import { aiShown, withAi } from "../lib/ai.ts";
+import { act, editor } from "../lib/commands.ts";
 import { ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
 import { Button, bytes, cx, Face, Tile, Tool } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
-
-/** The editor on screen, for overlays that put text into it. */
-export const editor: { insert: ((html: string) => void) | null; sendAt: ((date: Date) => void) | null } = { insert: null, sendAt: null };
+import { WriteBar } from "./Assist.tsx";
 
 export function ComposeSheet() {
   const draft = useStore(compose, (s) => (s.active ? s.drafts[s.active] : undefined));
@@ -37,6 +36,7 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
   const [ccOpen, setCcOpen] = useState(d.cc.length > 0 || d.bcc.length > 0);
   const [quote, setQuote] = useState(false);
   const [warn, setWarn] = useState<string | null>(null);
+  const [assist, setAssist] = useState(false);
   const [drop, setDrop] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -65,8 +65,9 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
       document.execCommand("insertHTML", false, cleanCompose(html));
       wrote();
     };
+    editor.assist = () => withAi(() => setAssist(true));
     return () => {
-      editor.insert = null;
+      editor.insert = editor.assist = null;
     };
   });
 
@@ -138,7 +139,7 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
     const keys: Record<string, () => void> = {
-      "mod+enter": () => go(false), "mod+shift+enter": () => go(true), "mod+shift+l": later, "mod+shift+h": () => ui.set({ overlay: { kind: "remind-reply" } }), "mod+;": () => ui.set({ overlay: { kind: "snippets" } }), "mod+shift+a": () => files.current?.click(),
+      "mod+enter": () => go(false), "mod+shift+enter": () => go(true), "mod+shift+l": later, "mod+shift+h": () => ui.set({ overlay: { kind: "remind-reply" } }), "mod+;": () => ui.set({ overlay: { kind: "snippets" } }), "mod+j": () => aiShown() && editor.assist?.(), "mod+shift+a": () => files.current?.click(),
       "mod+shift+,": () => discardDraft(d.id), "mod+shift+<": () => discardDraft(d.id), "mod+shift+i": introduced, "mod+shift+o": () => field("to"), "mod+shift+c": () => field("cc"), "mod+shift+b": () => field("bcc"), "mod+shift+f": () => field("from"), "mod+shift+s": () => field("subject"),
       "mod+shift+m": () => body.current?.focus(), "mod+shift+7": () => format("insertOrderedList"), "mod+shift+8": () => format("insertUnorderedList"), "mod+shift+9": () => format("formatBlock", "blockquote"), escape: () => closeDraft(d.id),
     };
@@ -224,6 +225,7 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
         </div>
       )}
       {warn && <p className="warn-line" role="alert">{warn}</p>}
+      {assist && <WriteBar draft={() => now() ?? d} read={() => body.current!.innerHTML} show={(html) => { body.current!.innerHTML = cleanCompose(html); wrote(); }} onClose={() => { setAssist(false); body.current?.focus(); }} />}
       <div className="composer-foot">
         <Button kind="solid" onClick={() => go(false)} keys="mod+enter">Send</Button>
         <Tool icon="later" label="Send later" tip="above" onClick={later} />
@@ -232,6 +234,7 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
         </button>
         <span className="sep" />
         <Tool icon="attach" label="Attach files" tip="above" onClick={() => files.current?.click()} />
+        {aiShown() && <Tool icon="assist" label="Write with AI" tip="above" active={assist} onClick={() => (assist ? setAssist(false) : editor.assist?.())} />}
         <Tool icon="snippet" label="Insert a snippet" tip="above" onClick={() => ui.set({ overlay: { kind: "snippets" } })} />
         <span className="formats">
           <Tool icon="bold" label="Bold" tip="above" onClick={() => format("bold")} />

@@ -5,7 +5,7 @@ import type { Msg, Thread } from "./mailbox.ts";
 
 /** Lowercased text per message, built the first time it is searched and kept with the message. */
 const text = new WeakMap<Msg, string>();
-function haystack(m: Msg): string {
+export function haystack(m: Msg): string {
   let s = text.get(m);
   if (s === undefined) {
     s = `${m.subject}\n${m.from.name} ${m.from.email}\n${m.to.map((a) => `${a.name} ${a.email}`).join(" ")}\n${m.snippet}`.toLowerCase();

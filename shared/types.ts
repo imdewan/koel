@@ -112,6 +112,10 @@ export type Settings = {
   t: number;
   /** Look up pictures for the people who write. */
   pictures: boolean;
+  /** AI help sends the text of a message to Google's Gemini, so it waits for a yes. */
+  ai: "ask" | "on" | "off";
+  /** The person's own Gemini key, used instead of the server's. */
+  aiKey: string;
 };
 
 export type Vault = {
@@ -233,6 +237,8 @@ export type Config = {
   /** Whether the master login itself can start with a Google account. */
   googleLogin: boolean;
   maxAttachmentBytes: number;
+  /** Whether this server has a Gemini key to share. */
+  ai: boolean;
   mcp: string;
   /** Desktop only: how a local agent starts the bundled stdio bridge. */
   bridge?: { command: string; args: string[]; env: Record<string, string> };
@@ -248,6 +254,8 @@ export const DEFAULT_SETTINGS: Settings = {
   historyDays: 90,
   light: false,
   pictures: true,
+  ai: "ask",
+  aiKey: "",
   t: 0,
 };
 
@@ -272,3 +280,13 @@ export function newId(prefix = ""): Id {
   for (const b of bytes) out += (b % 36).toString(36);
   return prefix + out;
 }
+
+/* AI help */
+
+export type AiJob = "summary" | "answer" | "find" | "write" | "rewrite";
+export type AiSummary = { summary: string; asks: { what: string; by: string }[] };
+/** `sources` counts from 1, in the order the mails were sent. */
+export type AiAnswer = { answer: string; sources: number[] };
+export type AiFind = { words: string[]; from: string; after: string; before: string };
+/** One line of the answer as it arrives. */
+export type AiLine = { model: string } | { text: string } | { data: AiSummary | AiAnswer | AiFind } | { done: true } | { error: string };

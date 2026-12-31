@@ -15,6 +15,8 @@ import { go, ui } from "../lib/ui.ts";
 import { listing } from "../lib/view.ts";
 import { fullDate, shortDate } from "../lib/when.ts";
 import { Button, bytes, cx, Dots, Face, Keys, Tool, useCopy, Verified } from "./bits.tsx";
+import { aiShown } from "../lib/ai.ts";
+import { Summary } from "./Assist.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon } from "./icons.tsx";
 import { bare } from "./List.tsx";
@@ -99,6 +101,8 @@ function Conversation({ t }: { t: Thread }) {
         <Tool id="move" icon="folder" />
         <Tool id="trash" icon="trash" />
         <div className="bar-tools">
+          {aiShown() && <Tool id="summarize" icon="brief" />}
+          {aiShown() && <Tool id="ask" icon="ask" />}
           {at >= 0 && <span className="place">{at + 1} of {list.length}</span>}
           <Tool icon="back" label="Newer" disabled={at <= 0} onClick={() => moveFocus(-1)} />
           <Tool icon="next" label="Older" disabled={at < 0 || at >= list.length - 1} onClick={() => moveFocus(1)} />
@@ -108,6 +112,7 @@ function Conversation({ t }: { t: Thread }) {
         <div className="page" ref={scroller}>
           <div className="column">
             <h1 className="title">{bare(t.inbound?.subject || t.msgs[0].subject) || "No subject"}</h1>
+            <Summary t={t} />
             {t.msgs.map((m) => m.draft ? (Object.values(drafts).some((d) => d.sourceId === m.id && d.id === active) ? null : <DraftCard key={m.id} m={m} />) : (
               <Message key={m.id} m={m} open={open.has(m.id)} on={on === m.id && count > 1} flip={flip} focus={setOn} />
             ))}

@@ -25,6 +25,8 @@ export type Overlay =
   | { kind: "add-account"; profileId?: string; accountId?: string }
   | { kind: "profile"; id: string | null }
   | { kind: "split" }
+  | { kind: "ask"; start?: string }
+  | { kind: "ai-consent"; run: () => void }
   | { kind: "connect"; query: string };
 
 export type Toast = { id: number; text: string; undo?: () => void; until?: number; tone?: "error" };
@@ -40,7 +42,7 @@ export type Ui = {
   focus: string | null;
   selected: ReadonlySet<string>;
   overlay: Overlay;
-  settings: null | "general" | "accounts" | "profiles" | "agents" | "snippets" | "security";
+  settings: null | "general" | "accounts" | "profiles" | "agents" | "snippets" | "ai" | "security";
   sidebar: boolean;
   online: boolean;
   toasts: Toast[];

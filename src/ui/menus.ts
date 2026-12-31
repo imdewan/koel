@@ -1,4 +1,5 @@
 import type { AttachmentInfo } from "../../shared/types.ts";
+import { aiShown, summarize, withAi } from "../lib/ai.ts";
 import { markAllRead, markDone, remind, returnToInbox, sortSender, spam, toggleRead, toggleStar, trash, unsubscribe } from "../lib/actions.ts";
 import { composeTo } from "../lib/boot.ts";
 import { act, answer, command, openThread, runCommand, sortedProfiles, switchProfile, titleOf, toggleSelect } from "../lib/commands.ts";
@@ -57,6 +58,7 @@ function threadMenu(id: string): MenuContent | null {
         { label: "Reply", icon: "reply", keys: key("reply"), run: () => answer(id, "reply") } as MenuItem,
         ...(crowd ? [{ label: "Reply to all", icon: "replyAll", keys: "a", run: () => answer(id, "replyAll") } as MenuItem] : []),
         { label: "Forward", icon: "forward", keys: key("forward"), run: () => answer(id, "forward") } as MenuItem,
+        ...(aiShown() ? [{ label: "Sum up", icon: "brief", keys: key("summarize"), run: () => withAi(() => { if (!reading) openThread(id); void summarize(t); }) } as MenuItem] : []),
       ]),
       null,
       inbox ? { label: "Mark done", icon: "done", keys: key("done"), run: () => act(markDone, ids) } : { label: "Move to inbox", icon: "inbox", keys: key("not-done"), run: () => act(returnToInbox, ids) },
