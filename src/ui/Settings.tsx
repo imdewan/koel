@@ -9,7 +9,7 @@ import { changePassword, deleteLogin, lock, newSecret, session, signOut, update,
 import { useStore } from "../lib/store.ts";
 import { toast, ui, type Ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
-import { Button, Choice, CopyButton, cx, Field, PasswordField, Tile, Toggle, Tool } from "./bits.tsx";
+import { Button, Choice, CopyButton, cx, Face, Field, PasswordField, Tile, Toggle, Tool } from "./bits.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { NewRecoveryKey, RecoveryKey, Strength } from "./Login.tsx";
 
@@ -71,6 +71,7 @@ function General() {
         <Row label="After finishing a conversation"><Choice label="After finishing a conversation" value={s.autoAdvance} options={[{ id: "next", name: "Open the next" }, { id: "list", name: "Back to the list" }]} onChange={(autoAdvance) => setPref({ autoAdvance })} /></Row>
         <Row label="List spacing"><Choice label="List spacing" value={s.density} options={[{ id: "comfortable", name: "Comfortable" }, { id: "compact", name: "Compact" }]} onChange={(density) => setPref({ density })} /></Row>
         <Toggle on={s.images === "load"} onChange={(on) => setPref({ images: on ? "load" : "ask" })} label="Show images" note="Tracking pixels are always blocked, either way." />
+        <Toggle on={s.pictures} onChange={(pictures) => setPref({ pictures })} label="Show pictures of people" note="Looks up a scrambled form of the address at Gravatar, and company icons at DuckDuckGo. Senders are never told." />
       </Group>
       <Group title="Sending">
         <Row label="Time to undo a send"><Choice label="Time to undo a send" value={String(s.undoSeconds)} options={["0", "5", "10", "20", "30"].map((n) => ({ id: n, name: n === "0" ? "Off" : `${n}s` }))} onChange={(n) => setPref({ undoSeconds: Number(n) })} /></Row>
@@ -100,9 +101,9 @@ function Accounts() {
           const state = syncing[a.id];
           const broken = state && state !== "busy" ? state : null;
           return (
-            <article key={a.id} className={cx("card", open === a.id && "open")}>
+            <article key={a.id} data-menu="account" data-id={a.id} className={cx("card", open === a.id && "open")}>
               <button type="button" className="card-head" aria-expanded={open === a.id} onClick={() => setOpen(open === a.id ? null : a.id)}>
-                <Tile seed={hashSeed(a.email)} size={28} />
+                <Face email={a.email} size={28} />
                 <span><b>{a.email}</b><small className={broken ? "error" : undefined}>{broken ?? `${v.profiles.find((p) => p.id === a.profileId)?.name ?? ""}, ${state === "busy" ? "syncing" : "connected"}`}</small></span>
                 {broken && <span className="btn solid s" role="button" onClick={(e) => { e.stopPropagation(); ui.set({ overlay: { kind: "add-account", accountId: a.id } }); }}>Connect again</span>}
                 <Icon name="down" size={12} />
@@ -147,7 +148,7 @@ function Profiles() {
           {v.profiles.map((p) => {
             const count = v.accounts.filter((a) => a.profileId === p.id).length;
             return (
-              <article key={p.id} className="card">
+              <article key={p.id} data-menu="profile" data-id={p.id} className="card">
                 <div className="card-head">
                   <Tile seed={p.seed} size={36} />
                   <span><b>{p.name}</b><small>{count === 1 ? "1 account" : `${count} accounts`}</small></span>
@@ -337,7 +338,7 @@ function NewKey({ onDone }: { onDone: () => void }) {
     );
   }
   return (
-    <form className="help stack" onSubmit={(e) => { e.preventDefault(); void make(); }}>
+    <form noValidate className="help stack" onSubmit={(e) => { e.preventDefault(); void make(); }}>
       <Field label="Name" value={name} onChange={setName} placeholder="My script" autoFocus />
       <ScopePicker scopes={scopes} onChange={setScopes} />
       <ProfilePicker picked={profiles} onChange={setProfiles} />
@@ -368,7 +369,7 @@ function Snippets() {
         </Row>
       ))}
       {edit ? (
-        <form className="help stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <form noValidate className="help stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <Field label="Name" value={edit.name} onChange={(name) => setEdit({ ...edit, name })} placeholder="Book a call" autoFocus />
           <Field label="Subject, if it starts a message" value={edit.subject ?? ""} onChange={(subject) => setEdit({ ...edit, subject: subject || undefined })} />
           <div className="field"><label htmlFor="snippet-body">Text</label><textarea id="snippet-body" rows={7} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} placeholder={"Hi {first},\n\nWould Tuesday work?"} /></div>
@@ -417,7 +418,7 @@ function Security() {
         <Row label="Lock after no activity"><Choice label="Lock after" value={String(vault.settings.autoLockMinutes)} options={[{ id: "0", name: "Never" }, { id: "5", name: "5 min" }, { id: "30", name: "30 min" }, { id: "240", name: "4 hours" }]} onChange={(n) => setPref({ autoLockMinutes: Number(n) })} /></Row>
         {touch.can && <Toggle on={touch.on} label="Unlock with Touch ID" note="Your master password is kept in this Mac's keychain." onChange={(on) => { if (on) setTouchPass(""); else void window.magpie!.touchId.disable().then(() => setTouch({ can: true, on: false })); }} />}
         {touchPass !== null && (
-          <form className="help stack" onSubmit={async (e) => {
+          <form noValidate className="help stack" onSubmit={async (e) => {
             e.preventDefault();
             try {
               await wrapForAgent(touchPass, "check");
@@ -434,7 +435,7 @@ function Security() {
       </Group>
       <Group title="Change master password" note="You also get a new recovery key. The old one stops working.">
         {recovery ? <RecoveryKey value={recovery} email={email} onDone={() => { setRecovery(null); toast("Your master password is changed"); }} /> : (
-          <form className="stack" onSubmit={(e) => { e.preventDefault(); void change(); }}>
+          <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); void change(); }}>
             <PasswordField label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" />
             <PasswordField label="New password" value={next} onChange={setNext} autoComplete="new-password" error={error} />
             <Strength value={next} />
@@ -447,7 +448,7 @@ function Security() {
       </Group>
       <Group title="Delete this login" note="Removes your vault, agents and everything saved here. Your email accounts themselves are not touched.">
         {closing ? (
-          <form className="help stack" onSubmit={(e) => { e.preventDefault(); void deleteLogin(closePass).catch((err: Error) => setCloseError(err.message)); }}>
+          <form noValidate className="help stack" onSubmit={(e) => { e.preventDefault(); void deleteLogin(closePass).catch((err: Error) => setCloseError(err.message)); }}>
             <PasswordField label="Master password" value={closePass} onChange={setClosePass} error={closeError} hint="This cannot be undone." autoFocus />
             <div className="sheet-foot start"><Button kind="solid" type="submit" disabled={!closePass}>Delete everything</Button><Button kind="quiet" onClick={() => setClosing(false)}>Cancel</Button></div>
           </form>

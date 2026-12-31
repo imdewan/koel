@@ -30,6 +30,8 @@ export type Account = MailAccess & {
   name: string;
   provider: string;
   signature?: string;
+  /** A small picture as a data address, from the service this account belongs to. */
+  picture?: string;
   order: number;
   t: number;
 };
@@ -106,6 +108,8 @@ export type Settings = {
   /** Magpie is dark unless someone turns this on. The system setting is not followed. */
   light: boolean;
   t: number;
+  /** Look up pictures for the people who write. */
+  pictures: boolean;
 };
 
 export type Vault = {
@@ -231,7 +235,9 @@ export const DEFAULT_SETTINGS: Settings = {
   autoLockMinutes: 0,
   notifications: true,
   density: "comfortable",
-  historyDays: 90, light: false,
+  historyDays: 90,
+  light: false,
+  pictures: true,
   t: 0,
 };
 

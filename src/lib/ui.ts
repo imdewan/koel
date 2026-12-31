@@ -70,21 +70,26 @@ export const ui = createStore<Ui>({
 });
 
 const KEEP = "magpie:ui";
+/** On a phone the sidebar is a drawer that starts shut. That must not decide how it looks on a wide screen. */
+let wideSidebar = true;
+export const narrow = (): boolean => matchMedia("(max-width: 760px)").matches;
+export const fitSidebar = (): void => ui.set({ sidebar: !narrow() && wideSidebar });
 export function restoreUi(): void {
   try {
     const kept = JSON.parse(localStorage.getItem(KEEP) ?? "{}") as Partial<Ui>;
     const profiles = vault().profiles;
     const profileId = profiles.some((p) => p.id === kept.profileId) ? kept.profileId! : profiles.length === 1 ? profiles[0].id : kept.profileId === null ? null : (profiles[0]?.id ?? null);
-    ui.set({ profileId, sidebar: kept.sidebar ?? true, view: { kind: "inbox" }, split: "important", open: null, focus: null, selected: new Set(), accountId: null, settings: null, overlay: null, filter: "all" });
+    ui.set({ profileId, sidebar: !narrow() && (wideSidebar = kept.sidebar ?? true), view: { kind: "inbox" }, split: "important", open: null, focus: null, selected: new Set(), accountId: null, settings: null, overlay: null, filter: "all" });
   } catch {
     ui.set({ profileId: vault().profiles[0]?.id ?? null });
   }
 }
 ui.subscribe(() => {
+  if (!narrow()) wideSidebar = ui.get().sidebar;
   if (session.get().status !== "open" || session.get().demo) return;
-  const { profileId, sidebar } = ui.get();
+  const { profileId } = ui.get();
   try {
-    localStorage.setItem(KEEP, JSON.stringify({ profileId, sidebar }));
+    localStorage.setItem(KEEP, JSON.stringify({ profileId, sidebar: wideSidebar }));
   } catch {
     // Private windows can refuse storage. Nothing here is worth stopping for.
   }

@@ -1,5 +1,5 @@
 import { resolveMx } from "node:dns/promises";
-import { MX_HINTS, providerById, providerForDomain, type Provider } from "../../shared/providers.ts";
+import { MX_HINTS, providerById, providerForDomain, type Provider, settingsFor } from "../../shared/providers.ts";
 import type { Endpoint } from "../../shared/types.ts";
 
 export type Discovery = {
@@ -11,10 +11,11 @@ export type Discovery = {
   method: Provider["method"];
   /** False when the settings are a guess the person should check. */
   sure: boolean;
+  alt?: Provider["alt"];
 };
 
 function fromProvider(p: Provider): Discovery {
-  return { provider: p.id, name: p.name, imap: p.imap, smtp: p.smtp, user: "email", method: p.method, sure: true };
+  return { provider: p.id, name: p.name, imap: p.imap, smtp: p.smtp, user: "email", method: p.method, sure: true, ...(p.alt ? { alt: p.alt } : {}) };
 }
 
 const tag = (xml: string, name: string) => new RegExp(`<${name}>\\s*([^<]+?)\\s*</${name}>`, "i").exec(xml)?.[1];
@@ -61,7 +62,7 @@ export async function discover(email: string): Promise<Discovery> {
   const mx = await resolveMx(domain).catch(() => []);
   for (const { exchange } of mx.sort((a, b) => a.priority - b.priority)) {
     const hit = MX_HINTS.find(([re]) => re.test(exchange));
-    if (hit) return fromProvider(providerById(hit[1])!);
+    if (hit) return fromProvider(settingsFor(providerById(hit[1])!, domain, exchange));
   }
   const listed = await directory(domain);
   if (listed) return listed;

@@ -473,6 +473,8 @@ export async function load(): Promise<void> {
   if (orphans.length) void idb.putMany("index", orphans);
   settle();
   mailbox.set((s) => ({ version: s.version + 1, ready: true }));
+  // Shows up in the browser's performance tools: the moment the saved mail is on screen.
+  performance.mark("magpie:mail");
 }
 
 export function reset(): void {

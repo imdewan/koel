@@ -60,7 +60,7 @@ export function NewRecoveryKey({ email, onDone }: { email: string; onDone: () =>
     }
   };
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); void make(); }}>
+    <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); void make(); }}>
       <PasswordField label="Master password" value={pass} onChange={setPass} autoComplete="current-password" error={error} autoFocus />
       <div className="sheet-foot start"><Button kind="solid" size="l" type="submit" busy={busy} disabled={!pass}>Make a new key</Button></div>
     </form>
@@ -100,7 +100,7 @@ export function SignIn() {
     }
   };
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+    <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <h1>Sign in</h1>
       <p className="lead">Your profiles and accounts come with you.</p>
       <Field label="Email" type="email" value={email} onChange={setEmail} autoComplete="username" autoCapitalize="off" autoFocus />
@@ -136,7 +136,7 @@ export function Recover({ email: known, back }: { email?: string; back: () => vo
   };
   if (fresh) return <div className="stack"><h1>You are back in</h1><p className="lead">This is your new recovery key. The old one no longer works.</p><RecoveryKey value={fresh} email={email} onDone={() => dissolve(finishSetup)} label="Open inbox" /></div>;
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+    <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <h1>Use your recovery key</h1>
       <p className="lead">It is the 32-character key you saved when you set up Magpie.</p>
       {!known && <Field label="Email" type="email" value={email} onChange={setEmail} autoComplete="username" autoCapitalize="off" autoFocus />}

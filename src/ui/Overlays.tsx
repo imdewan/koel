@@ -235,7 +235,7 @@ function ProfileSheet({ id }: { id: string | null }) {
   };
   return (
     <Sheet label={had ? "Edit profile" : "New profile"} className="small" onClose={close}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <h2>{had ? "Edit profile" : "New profile"}</h2>
         <p className="lead">A profile keeps its accounts and tabs apart from the others.</p>
         <div className="profile-make">
@@ -263,7 +263,7 @@ function SplitSheet() {
   };
   return (
     <Sheet label="Add a tab" className="small" onClose={close}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <h2>Add a tab</h2>
         <p className="lead">Mail that matches gets its own tab at the top of the inbox.</p>
         <Field label="Name" value={name} onChange={setName} placeholder="GitHub" maxLength={24} autoFocus />

@@ -37,7 +37,7 @@ const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, 
   const swipe = useSwipe(t.id);
   return (
     <div
-      id={`t-${t.id}`} role="option" aria-selected={selected || focused} className={cx("row", t.unread && "unread", focused && "focus", selected && "picked", leaving && "leaving", tall && "tall")}
+      id={`t-${t.id}`} data-menu="thread" data-id={t.id} role="option" aria-selected={selected || focused} className={cx("row", t.unread && "unread", focused && "focus", selected && "picked", leaving && "leaving", tall && "tall")}
       style={{ transform: `translate3d(0,${y}px,0)` }}
       onMouseEnter={() => warm([t.id])}
       onClick={(e) => {
@@ -77,19 +77,35 @@ const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, 
   );
 });
 
-/** On a phone: push a row left to finish it, right to be reminded. */
+/** On a phone: push a row left to finish it, right to be reminded, or hold it to select. */
 function useSwipe(id: string) {
   const at = useRef<{ x: number; y: number; dx: number; on: boolean; el: HTMLElement } | null>(null);
+  const hold = useRef(0);
+  const held = useRef(false);
   return {
+    // The tap that ends a long press must not also open the conversation.
+    onClickCapture: (e: React.MouseEvent) => {
+      if (held.current) e.stopPropagation();
+      held.current = false;
+    },
     onTouchStart: (e: React.TouchEvent<HTMLElement>) => {
       const p = e.touches[0];
       at.current = { x: p.clientX, y: p.clientY, dx: 0, on: false, el: e.currentTarget.firstElementChild as HTMLElement };
+      held.current = false;
+      clearTimeout(hold.current);
+      hold.current = window.setTimeout(() => {
+        at.current = null;
+        held.current = true;
+        navigator.vibrate?.(8);
+        toggleSelect(id);
+      }, 420);
     },
     onTouchMove: (e: React.TouchEvent<HTMLElement>) => {
       const s = at.current;
       if (!s) return;
       const dx = e.touches[0].clientX - s.x;
       const dy = e.touches[0].clientY - s.y;
+      if (Math.hypot(dx, dy) > 8) clearTimeout(hold.current);
       if (!s.on && Math.abs(dy) > 10) return void (at.current = null);
       if (!s.on && Math.abs(dx) < 12) return;
       s.on = true;
@@ -99,6 +115,7 @@ function useSwipe(id: string) {
       s.el.parentElement!.dataset.swipe = dx < 0 ? "done" : "remind";
     },
     onTouchEnd: () => {
+      clearTimeout(hold.current);
       const s = at.current;
       at.current = null;
       if (!s?.on) return;
@@ -311,7 +328,7 @@ function Tabs() {
   return (
     <div className="tabs" role="tablist" ref={box}>
       {tabs.map((t) => (
-        <button key={t.id} type="button" role="tab" aria-selected={s.split === t.id} onMouseDown={(e) => e.preventDefault()} onClick={() => ui.set({ split: t.id, open: null, focus: null, selected: new Set(), filter: "all" })}>
+        <button key={t.id} type="button" role="tab" data-menu="tab" data-id={t.id} aria-selected={s.split === t.id} onMouseDown={(e) => e.preventDefault()} onClick={() => ui.set({ split: t.id, open: null, focus: null, selected: new Set(), filter: "all" })}>
           {t.name}
           {counts[t.id] ? <span className="n">{counts[t.id]}</span> : null}
         </button>

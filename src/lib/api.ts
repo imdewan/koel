@@ -57,7 +57,8 @@ async function mail<T>(a: Account, path: string, data: object, signal?: AbortSig
   return res.json();
 }
 
-export type Discovery = { provider: string; name: string; imap: MailAccess["imap"]; smtp: MailAccess["smtp"]; user: "email" | "local"; method: string; sure: boolean };
+export type Discovery = { provider: string; name: string; imap: MailAccess["imap"]; smtp: MailAccess["smtp"]; user: "email" | "local"; method: string; sure: boolean; alt?: Pick<MailAccess, "imap" | "smtp">[] };
+export type Picture = { src: string; logo?: true };
 export type RemoteTerms = { text?: string; from?: string; to?: string; subject?: string; after?: number; before?: number; unread?: boolean; starred?: boolean; attachment?: boolean };
 
 /** Everything the app asks of a mailbox. The demo swaps in its own version of this. */
@@ -72,6 +73,7 @@ export type MailApi = {
   send(a: Account, message: Outgoing, fileSent: boolean): Promise<{ messageId: string; filed: boolean }>;
   draft(a: Account, message: Outgoing, replace?: { path: string; uid: number }): Promise<{ path: string; uid?: number; messageId: string }>;
   unsubscribe(url: string): Promise<{ ok: boolean }>;
+  pictures(people: { h: string; d?: string }[]): Promise<Record<string, Picture | null>>;
 };
 
 const CHUNK = 2_400_000;
@@ -115,6 +117,7 @@ const live: MailApi = {
   send: async (a, message, fileSent) => mail(a, "send", { message: await uploadLarge(message), fileSent }),
   draft: async (a, message, replace) => mail(a, "draft", { message: await uploadLarge(message), replace }),
   unsubscribe: (url) => post("/api/mail/unsubscribe", { url }),
+  pictures: async (people) => (await post<{ pictures: Record<string, Picture | null> }>("/api/mail/pictures", { people })).pictures,
 };
 
 type Opened = { wrapped: string; vault: string; version: number };

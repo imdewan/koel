@@ -3,7 +3,7 @@ import type { Address, AttachmentInfo, Body } from "../../shared/types.ts";
 import { api } from "../lib/api.ts";
 import { composeTo } from "../lib/boot.ts";
 import { handleKey, moveFocus, openThread, runCommand, setReader } from "../lib/commands.ts";
-import { hashSeed } from "../lib/dither.ts";
+import { fetching, fileKey, openFile, saveFile } from "../lib/files.ts";
 import { allThreads, bodyNow, isMine, mailbox, type Msg, thread, type Thread, wroteIt } from "../lib/mailbox.ts";
 import { compose, openDraft, reply } from "../lib/outbox.ts";
 import { prepareHtml } from "../lib/sanitize.ts";
@@ -11,13 +11,14 @@ import { session, vault } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { ensureBodies } from "../lib/sync.ts";
 import { isDark } from "../lib/theme.ts";
-import { go, toast, ui } from "../lib/ui.ts";
+import { go, ui } from "../lib/ui.ts";
 import { listing } from "../lib/view.ts";
 import { fullDate, shortDate } from "../lib/when.ts";
-import { Button, bytes, cx, Dots, Keys, Tile, Tool, useCopy } from "./bits.tsx";
+import { Button, bytes, cx, Dots, Face, Keys, Tool, useCopy } from "./bits.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon } from "./icons.tsx";
 import { bare } from "./List.tsx";
+import { menuFrom } from "./menus.ts";
 
 export function ThreadView({ id }: { id: string }) {
   useStore(mailbox, (s) => s.version);
@@ -87,7 +88,7 @@ function Conversation({ t }: { t: Thread }) {
   const inInbox = t.roles.has("inbox");
 
   return (
-    <section className="reading" aria-label={t.last.subject || "Conversation"}>
+    <section className="reading" data-menu="thread" data-id={t.id} aria-label={t.last.subject || "Conversation"}>
       <header className="bar drag">
         <Tool icon="back" label="Back" onClick={() => ui.set({ open: null })} />
         <span className="sep" />
@@ -131,8 +132,8 @@ const Message = memo(function Message({ m, open, on, flip, focus }: { m: Msg; op
   const [details, setDetails] = useState(false);
   if (!open) {
     return (
-      <button type="button" id={`m-${m.id}`} className={cx("msg folded", on && "on")} onClick={() => { flip(m.id); focus(m.id); }}>
-        <Tile seed={hashSeed(m.from.email)} size={22} />
+      <button type="button" id={`m-${m.id}`} data-menu="message" data-id={m.id} className={cx("msg folded", on && "on")} onClick={() => { flip(m.id); focus(m.id); }}>
+        <Face email={m.from.email} size={22} />
         <b>{nameOf(m.from)}</b>
         <span className="snip">{m.snippet}</span>
         <time>{shortDate(m.date)}</time>
@@ -141,9 +142,9 @@ const Message = memo(function Message({ m, open, on, flip, focus }: { m: Msg; op
   }
   const people = [...m.to, ...m.cc];
   return (
-    <article id={`m-${m.id}`} className={cx("msg", on && "on")} onClick={() => focus(m.id)}>
+    <article id={`m-${m.id}`} data-menu="message" data-id={m.id} className={cx("msg", on && "on")} onClick={() => focus(m.id)}>
       <header>
-        <Tile seed={hashSeed(m.from.email)} size={30} />
+        <Face email={m.from.email} size={30} />
         <div className="msg-who">
           <b>{wroteIt(m) ? "Me" : m.from.name || m.from.email}</b>
           <button type="button" className="to" aria-expanded={details} onClick={() => setDetails(!details)}>
@@ -314,6 +315,7 @@ function Frame({ m, html, framed, parts }: { m: Msg; html: string; framed: boole
       doc.querySelectorAll("img").forEach((img) => img.addEventListener("load", fit));
       // Shortcuts keep working after a click inside the message.
       doc.addEventListener("keydown", (e) => handleKey(e));
+      doc.addEventListener("contextmenu", (e) => menuFrom(e, frame));
       doc.addEventListener("click", (e) => {
         const a = (e.target as Element).closest?.("a[href^='mailto:']") as HTMLAnchorElement | null;
         if (!a) return;
@@ -353,53 +355,17 @@ function Frame({ m, html, framed, parts }: { m: Msg; html: string; framed: boole
 
 /* Attachments */
 
-const SAFE = /^(image\/(png|jpe?g|gif|webp|avif)|application\/pdf|text\/plain|audio\/|video\/)/;
-
 function FileChip({ m, f }: { m: Msg; f: AttachmentInfo }) {
-  const [busy, setBusy] = useState(false);
-  const get = async (): Promise<Blob | null> => {
-    const [path, uid] = Object.entries(m.at).find(([, u]) => u) ?? [];
-    const account = vault().accounts.find((a) => a.id === m.acc);
-    if (!path || !uid || !account) return null;
-    setBusy(true);
-    try {
-      return await api.mail.part(account, path, uid, f.part);
-    } catch (err) {
-      toast((err as Error).message, { tone: "error" });
-      return null;
-    } finally {
-      setBusy(false);
-    }
-  };
-  const save = async () => {
-    const blob = await get();
-    if (!blob) return;
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = f.name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-  };
-  const view = async () => {
-    // Only kinds that cannot carry a script open here. Everything else is saved.
-    if (!SAFE.test(f.type)) return save();
-    const tab = window.magpie ? null : window.open("", "_blank");
-    const blob = await get();
-    if (!blob) return tab?.close();
-    const url = URL.createObjectURL(new Blob([blob], { type: f.type }));
-    if (tab) tab.location.href = url;
-    else window.open(url, "_blank");
-    setTimeout(() => URL.revokeObjectURL(url), 120_000);
-  };
+  const busy = useStore(fetching, (s) => s.busy.has(fileKey(m, f)));
   return (
-    <span className="file">
-      <button type="button" onClick={() => void view()} disabled={busy}>
+    <span className="file" data-menu="file" data-id={m.id} data-part={f.part}>
+      <button type="button" onClick={() => void openFile(m, f)} disabled={busy}>
         <Icon name="attach" size={14} />
         <span>{f.name}</span>
         <small>{bytes(f.size)}</small>
         {busy && <Dots />}
       </button>
-      <Tool icon="download" label="Save" tip="above" onClick={() => void save()} />
+      <Tool icon="download" label="Save" tip="above" onClick={() => void saveFile(m, f)} />
     </span>
   );
 }
@@ -420,14 +386,14 @@ function Contact({ people, account, t }: { people: Address[]; account: string; t
   if (!p) return <aside className="contact" />;
   return (
     <aside className="contact" aria-label={`About ${p.name || p.email}`}>
-      <Tile seed={hashSeed(p.email)} size={48} />
+      <Face email={p.email} size={56} />
       <h2>{p.name || p.email.split("@")[0]}</h2>
-      <button type="button" className="address" onClick={() => copy(p.email)} title="Copy address">{copied ? "Copied" : p.email}</button>
+      <button type="button" className="address" data-menu="person" data-id={p.email} data-name={p.name} onClick={() => copy(p.email)} title="Copy address">{copied ? "Copied" : p.email}</button>
       {people.length > 1 && <p className="also">With {people.slice(1, 4).map((a) => a.name || a.email).join(", ")}{people.length > 4 ? ` and ${people.length - 4} more` : ""}</p>}
       {recent.length > 0 && (
         <>
           <h3>Recent</h3>
-          {recent.map((x) => <button key={x.id} type="button" className="recent" onClick={() => openThread(x.id)}><span>{bare(x.last.subject) || "No subject"}</span><time>{shortDate(x.date)}</time></button>)}
+          {recent.map((x) => <button key={x.id} type="button" className="recent" data-menu="thread" data-id={x.id} onClick={() => openThread(x.id)}><span>{bare(x.last.subject) || "No subject"}</span><time>{shortDate(x.date)}</time></button>)}
         </>
       )}
       <div className="contact-tools">

@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "../../shared/types.ts";
 import { combo } from "../lib/commands.ts";
-import { hashSeed } from "../lib/dither.ts";
 import { people } from "../lib/mailbox.ts";
 import { addFiles, closeDraft, compose, discardDraft, type Draft, htmlToPlain, patchDraft, send } from "../lib/outbox.ts";
 import { cleanCompose, cleanFragment } from "../lib/sanitize.ts";
@@ -11,7 +10,7 @@ import { markDone } from "../lib/actions.ts";
 import { act } from "../lib/commands.ts";
 import { ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
-import { Button, bytes, cx, Tile, Tool } from "./bits.tsx";
+import { Button, bytes, cx, Face, Tile, Tool } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
 
 /** The editor on screen, for overlays that put text into it. */
@@ -285,7 +284,7 @@ function Recipients({ name, value, onChange, after }: { name: "To" | "Cc" | "Bcc
       <span className="line-name">{name}</span>
       <div className="people">
         {value.map((a) => (
-          <span key={a.email} className={cx("person", !EMAIL.test(a.email) && "wrong")} title={a.email}>
+          <span key={a.email} data-menu="person" data-id={a.email} data-name={a.name} className={cx("person", !EMAIL.test(a.email) && "wrong")} title={a.email}>
             {a.name || a.email}
             <button type="button" aria-label={`Remove ${a.name || a.email}`} tabIndex={-1} onClick={() => onChange(value.filter((x) => x !== a))}><Icon name="close" size={10} /></button>
           </span>
@@ -310,7 +309,7 @@ function Recipients({ name, value, onChange, after }: { name: "To" | "Cc" | "Bcc
         <ul className="suggest" role="listbox">
           {found.map((p, i) => (
             <li key={p.email} role="option" aria-selected={i === at} onMouseEnter={() => setAt(i)} onMouseDown={(e) => { e.preventDefault(); add([{ name: p.name, email: p.email }]); }}>
-              <Tile seed={hashSeed(p.email)} size={18} /><b>{p.name || p.email.split("@")[0]}</b><span>{p.email}</span>
+              <Face email={p.email} size={18} look={false} /><b>{p.name || p.email.split("@")[0]}</b><span>{p.email}</span>
             </li>
           ))}
         </ul>

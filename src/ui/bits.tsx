@@ -1,6 +1,7 @@
 import { type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { caps, command, runCommand, titleOf } from "../lib/commands.ts";
-import { tile } from "../lib/dither.ts";
+import { hashSeed, tile } from "../lib/dither.ts";
+import { usePicture } from "../lib/pictures.ts";
 import { isDark } from "../lib/theme.ts";
 import { Icon, type IconName } from "./icons.tsx";
 
@@ -55,6 +56,20 @@ export function Tile({ seed, size = 20, label }: { seed: number; size?: number; 
     return () => window.removeEventListener("magpie:theme", fn);
   }, []);
   return <img className="tile" src={tile(seed, Math.max(10, Math.round(size / 1.5)), isDark())} width={size} height={size} alt={label ?? ""} draggable={false} />;
+}
+
+/** A person or a company: their picture when there is one, and their own pattern until then. */
+export function Face({ email, size = 20, look = true }: { email: string; size?: number; look?: boolean }) {
+  const pic = usePicture(email, look);
+  const [bad, setBad] = useState(false);
+  // Site icons are often tiny. They sit at their own size on the tile rather than being blown up.
+  const [pad, setPad] = useState(0);
+  return (
+    <i className="face-pic" style={{ width: size, height: size }}>
+      <Tile seed={hashSeed(email.toLowerCase())} size={size} />
+      {pic && !bad && <img key={pic.src.length} className={pic.logo ? "logo" : undefined} src={pic.src} alt="" draggable={false} style={pic.logo ? { padding: Math.max(size * 0.14, pad) } : undefined} onLoad={(e) => pic.logo && setPad((size - e.currentTarget.naturalWidth) / 2)} onError={() => setBad(true)} />}
+    </i>
+  );
 }
 
 type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange"> & { label: string; hint?: ReactNode; error?: string | null; onChange: (v: string) => void; after?: ReactNode };

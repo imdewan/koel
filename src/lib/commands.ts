@@ -143,11 +143,14 @@ export function back(): void {
 }
 
 const filter = (f: "unread" | "starred") => ui.set((s) => ({ filter: s.filter === f ? "all" : f, focus: null, open: null, selected: new Set() }));
+/** Answer a conversation, opening it first when it is not on screen. */
+export function answer(id: string, mode: "reply" | "replyAll" | "forward", messageId?: string): void {
+  if (ui.get().open !== id) openThread(id);
+  reply(id, mode, messageId);
+}
 const write = (mode: "reply" | "replyAll" | "forward") => {
   const t = current();
-  if (!t) return;
-  if (ui.get().open !== t.id) openThread(t.id);
-  reply(t.id, mode, reader?.focused());
+  if (t) answer(t.id, mode, ui.get().open === t.id ? reader?.focused() : undefined);
 };
 const canWrite = () => vault().accounts.length > 0;
 const sender = () => current()?.inbound?.from.email;

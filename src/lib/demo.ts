@@ -294,6 +294,9 @@ export function demoMail(extra = 0): MailApi {
       await wait(200);
       return { ok: true };
     },
+    async pictures() {
+      return {};
+    },
   };
 }
 

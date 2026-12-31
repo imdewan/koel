@@ -12,12 +12,15 @@ export const OAUTH = {
     authorize: "https://accounts.google.com/o/oauth2/v2/auth",
     token: "https://oauth2.googleapis.com/token",
     scope: "openid email profile https://mail.google.com/",
+    also: "",
     extra: { access_type: "offline", prompt: "consent" } as Record<string, string>,
   },
   microsoft: {
     authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
     token: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
     scope: "openid email profile offline_access https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send",
+    /** Asked for at the same time, but it needs a token of its own. Only used for the person's picture. */
+    also: "https://graph.microsoft.com/User.Read",
     extra: { prompt: "select_account" } as Record<string, string>,
   },
 };

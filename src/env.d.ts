@@ -8,6 +8,8 @@ interface MagpieDesktop {
   setTheme(theme: "light" | "dark"): void;
   /** The mail server reported new mail for these accounts. */
   onMail(fn: (accountId: string) => void): () => void;
+  /** A Google or Microsoft sign-in finished in the browser. */
+  onSignIn(fn: (result: unknown) => void): () => void;
   onCommand(fn: (command: string, value?: string) => void): () => void;
   /** Accounts to watch for new mail. Sent again whenever they change. */
   watch(accounts: { id: string; access: unknown }[]): void;
@@ -21,6 +23,8 @@ interface MagpieDesktop {
   getSyncServer(): Promise<string>;
   setSyncServer(url: string): Promise<{ ok: boolean; error?: string }>;
   openExternal(url: string): void;
+  /** Hand an attachment to the program that normally opens it. */
+  openFile(name: string, type: string, data: ArrayBuffer): Promise<void>;
   loginItem: { get(): Promise<boolean>; set(on: boolean): Promise<void> };
 }
 

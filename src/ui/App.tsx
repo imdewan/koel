@@ -5,10 +5,12 @@ import { dissolve } from "../lib/dither.ts";
 import { leaveDemo, lock, session, touch } from "../lib/session.ts";
 import { setup } from "../lib/setup.ts";
 import { useStore } from "../lib/store.ts";
-import { ui } from "../lib/ui.ts";
+import { fitSidebar, ui } from "../lib/ui.ts";
 import { cx, useMedia } from "./bits.tsx";
 import { ComposeSheet } from "./Composer.tsx";
 import { List } from "./List.tsx";
+import { Menu } from "./Menu.tsx";
+import { menuAt, menuFrom } from "./menus.ts";
 import { Overlays, Toasts } from "./Overlays.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { ThreadView } from "./Thread.tsx";
@@ -35,11 +37,14 @@ export function App() {
     window.addEventListener("keydown", keys);
     window.addEventListener("pointerdown", moved, { passive: true });
     window.addEventListener("hashchange", hash);
+    const right = (e: MouseEvent) => menuFrom(e);
+    window.addEventListener("contextmenu", right);
     const stop = window.magpie?.onCommand((name, value) => (name === "mailto" ? composeTo(value ?? "") : runCommand(name)));
     return () => {
       window.removeEventListener("keydown", keys);
       window.removeEventListener("pointerdown", moved);
       window.removeEventListener("hashchange", hash);
+      window.removeEventListener("contextmenu", right);
       stop?.();
     };
   }, []);
@@ -57,9 +62,7 @@ function Mail() {
   const sidebar = useStore(ui, (s) => s.sidebar);
   const { demo, expired } = useStore(session, (s) => s);
   const phone = useMedia("(max-width: 760px)");
-  useEffect(() => {
-    if (phone) ui.set({ sidebar: false });
-  }, [phone]);
+  useEffect(fitSidebar, [phone]);
   return (
     <div className={cx("app", !sidebar && "wide")}>
       <Sidebar />
@@ -75,6 +78,7 @@ function Mail() {
       </main>
       <Overlays />
       <Toasts />
+      <Menu onAgain={menuAt} />
     </div>
   );
 }

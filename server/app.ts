@@ -15,6 +15,7 @@ import { MailError } from "./mail/errors.ts";
 import { fetchBodies, fetchPart, listFolders, olderHeaders, performOps, searchMail, syncFolders } from "./mail/imap.ts";
 import { exchange, OAUTH, oauthClients, renewedRefresh } from "./mail/oauth-token.ts";
 import { saveDraft, sendMail, verifySmtp } from "./mail/smtp.ts";
+import { ownPicture, pictures } from "./pictures.ts";
 import { pinnedFetch } from "./pinned.ts";
 
 export const VERSION = "0.1.0";
@@ -251,6 +252,8 @@ export function createApp(options: AppOptions): Hono {
     return reply(c, access, saved);
   });
 
+  mail.post("/pictures", async (c) => c.json({ pictures: await pictures((await body(c)).people) }));
+
   mail.post("/unsubscribe", async (c) => {
     const b = await body(c);
     const res = await pinnedFetch(String(b.url), { method: "POST", body: "List-Unsubscribe=One-Click", headers: { "content-type": "application/x-www-form-urlencoded" }, maxBytes: 2048 });
@@ -272,7 +275,7 @@ export function createApp(options: AppOptions): Hono {
     setCookie(c, "magpie_oauth", JSON.stringify({ state, verifier, redirect }), { httpOnly: true, sameSite: "Lax", secure: redirect.startsWith("https:"), path: "/api/oauth", maxAge: 600 });
     const url = new URL(OAUTH[provider].authorize);
     url.search = new URLSearchParams({
-      client_id: client.id, redirect_uri: redirect, response_type: "code", scope: OAUTH[provider].scope, state,
+      client_id: client.id, redirect_uri: redirect, response_type: "code", scope: `${OAUTH[provider].scope} ${OAUTH[provider].also}`.trim(), state,
       code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
       ...(b.email ? { login_hint: String(b.email) } : {}), ...OAUTH[provider].extra,
     }).toString();
@@ -296,10 +299,12 @@ export function createApp(options: AppOptions): Hono {
       return page({ error: "That sign-in took too long. Try again." });
     }
     if (c.req.query("error") || c.req.query("state") !== kept.state || !(provider in OAUTH)) return page({ error: "The sign-in was cancelled." });
-    const json = await exchange(provider, { grant_type: "authorization_code", code: c.req.query("code") ?? "", redirect_uri: kept.redirect, code_verifier: kept.verifier });
+    const json = await exchange(provider, { grant_type: "authorization_code", code: c.req.query("code") ?? "", redirect_uri: kept.redirect, code_verifier: kept.verifier, ...(provider === "microsoft" ? { scope: OAUTH.microsoft.scope } : {}) });
     if (typeof json.refresh_token !== "string") return page({ error: "No lasting access was granted. Remove Magpie from your account's connected apps and try again." });
     const claims = JSON.parse(Buffer.from(String(json.id_token).split(".")[1] ?? "", "base64url").toString("utf8") || "{}");
-    return page({ ok: true, state: kept.state, provider, refresh: json.refresh_token, email: claims.email ?? claims.preferred_username ?? "", name: claims.name ?? "" });
+    const refresh = json.refresh_token;
+    const picture = await ownPicture(provider, claims, async () => String((await exchange(provider, { grant_type: "refresh_token", refresh_token: refresh, scope: OAUTH[provider].also })).access_token));
+    return page({ ok: true, state: kept.state, provider, refresh, email: claims.email ?? claims.preferred_username ?? "", name: claims.name ?? "", picture });
   });
 
   /* Agents, as the app manages them */

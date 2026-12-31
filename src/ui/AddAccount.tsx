@@ -1,60 +1,72 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { providerById, type Provider } from "../../shared/providers.ts";
 import type { Account, Credentials, Endpoint } from "../../shared/types.ts";
-import { findSetup, oauthSignIn, passwordFor, saveAccount, type Setup, tryLogin } from "../lib/accounts.ts";
-import { api, ApiError } from "../lib/api.ts";
+import { MARKS } from "../brand/providers.ts";
+import { findSetup, oauthSignIn, passwordFor, saveAccount, type Setup, setupFor, tryLogin } from "../lib/accounts.ts";
+import { api, type ApiError } from "../lib/api.ts";
 import { leaveDemo, session, vault } from "../lib/session.ts";
 import { toast, ui } from "../lib/ui.ts";
 import { Button, Choice, cx, Field, PasswordField } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
 
-/** Type an address, follow at most three steps, done. The server settings only appear when they are needed. */
-export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra }: { profileId?: string; accountId?: string; onDone?: () => void; onAdded?: (a: Account) => void; bare?: boolean; extra?: (typing: boolean) => ReactNode }) {
+const PICKS = ["gmail", "outlook", "icloud", "yahoo", "zoho", "fastmail", "proton"];
+const NAMES: Record<string, string> = { gmail: "Google", outlook: "Outlook", icloud: "iCloud", yahoo: "Yahoo", zoho: "Zoho", fastmail: "Fastmail", proton: "Proton" };
+const EXAMPLE: Record<string, string> = { gmail: "name@gmail.com", outlook: "name@outlook.com", icloud: "name@icloud.com", yahoo: "name@yahoo.com", zoho: "name@zohomail.com", fastmail: "name@fastmail.com", proton: "name@proton.me" };
+
+export function Logo({ id, size = 18 }: { id: string; size?: number }) {
+  // Zoho's mark is four small squares in a row. At the size of the others it is only a smudge.
+  const wide = id === "zoho" ? Math.round(size * 1.5) : size;
+  return MARKS[id] ? <svg className="logo-mark" width={wide} height={wide} style={{ margin: (size - wide) / 2 }} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={MARKS[id]} /></svg> : <Icon name="mail" size={size} />;
+}
+
+type Props = { profileId?: string; accountId?: string; onDone?: () => void; onAdded?: (a: Account) => void; bare?: boolean; extra?: (typing: boolean) => ReactNode };
+
+/** Pick a service or type an address, follow at most three steps, done. Server settings only appear when they are needed. */
+export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra }: Props) {
   const fixing = vault().accounts.find((a) => a.id === accountId);
   const profiles = vault().profiles;
+  const [pick, setPick] = useState<string | null>(fixing ? (providerById(fixing.provider)?.id ?? "other") : null);
   const [email, setEmail] = useState(fixing?.email ?? "");
   const [name, setName] = useState(fixing?.name ?? vault().accounts[0]?.name ?? "");
   const [pass, setPass] = useState("");
+  const [login, setLogin] = useState("");
   const [into, setInto] = useState(fixing?.profileId ?? profileId ?? profiles[0]?.id ?? "");
-  const [setup, setSetup] = useState<Setup | null>(null);
+  /** Set once the servers for this address are known. */
+  const [setup, setSetup] = useState<Setup | null>(() => (fixing ? { ...setupFor(providerById(fixing.provider) ?? ({ id: "other", name: fixing.imap.host, domains: [], method: "password" } satisfies Provider), fixing.email), imap: fixing.imap, smtp: fixing.smtp, user: fixing.auth.user, alt: undefined } : null));
   const [manual, setManual] = useState(false);
+  /** Google also takes an app password, for people who would rather not use the sign-in window. */
+  const [byPassword, setByPassword] = useState(fixing?.auth.type === "password");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const passBox = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<{ on: "email" | "pass" | "form"; text: string } | null>(null);
+  const box = useRef<HTMLFormElement>(null);
+  const signing = useRef<AbortController | null>(null);
+  useEffect(() => () => signing.current?.abort(), []);
 
-  useEffect(() => {
-    if (fixing) void look(fixing.email);
-  }, []);
-  useEffect(() => {
-    if (!setup) return;
-    // The fields unfold first; something hidden cannot take the cursor.
-    const t = setTimeout(() => passBox.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true }), 60);
-    return () => clearTimeout(t);
-  }, [setup?.email]);
+  const p = pick && pick !== "other" ? (setup?.provider?.id === pick ? setup.provider : providerById(pick)!) : null;
+  const domain = email.trim().toLowerCase().split("@")[1] ?? "";
+  const oauthReady = !!p?.oauth && !!api.config?.oauth[p.oauth];
+  const useOauth = oauthReady && !byPassword;
+  const stuck = p?.desktopOnly && api.config?.mode !== "desktop" ? "desktop" : p?.method === "oauth" && !oauthReady ? "oauth" : null;
+  // iCloud lets in only the @icloud.com name, even for mail on a domain of one's own.
+  const needsLogin = p?.id === "icloud" && domain.includes(".") && !p.domains.includes(domain);
 
-  const look = async (address = email) => {
+  const focus = (selector: string) => setTimeout(() => box.current?.querySelector<HTMLInputElement>(selector)?.focus({ preventScroll: true }), 40);
+  const reset = () => {
+    signing.current?.abort();
+    setPick(null);
+    setSetup(null);
+    setManual(false);
+    setPass("");
     setError(null);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address.trim())) return setError("Type a full address, such as name@example.com.");
-    if (!fixing && vault().accounts.some((a) => a.email.toLowerCase() === address.trim().toLowerCase())) return setError("This account is already here.");
-    setBusy(true);
-    try {
-      const found = await findSetup(address);
-      setSetup(fixing ? { ...found, imap: fixing.imap, smtp: fixing.smtp, user: fixing.auth.user } : found);
-      if (!found.sure && !fixing) setManual(true);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    setByPassword(false);
   };
 
-  const finish = (auth: Credentials, given?: Partial<Setup>) => {
-    const a = saveAccount({ ...setup!, name, ...given }, auth, into, accountId);
+  const finish = (s: Setup, auth: Credentials) => {
+    const a = saveAccount({ ...s, name: name || s.name }, auth, into, accountId);
     if (onAdded) {
-      onAdded(a);
+      reset();
       setEmail("");
-      setPass("");
-      setSetup(null);
-      setManual(false);
+      onAdded(a);
     } else {
       ui.set({ profileId: a.profileId, accountId: null, view: { kind: "inbox" }, split: "important", settings: null, open: null, focus: null });
       toast(fixing ? `${a.email} is connected again` : `${a.email} is added`);
@@ -62,37 +74,80 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra 
     }
   };
 
-  const connect = async () => {
-    if (!setup) return look();
-    if (!pass) return setError("Type the password first.");
-    const shape = setup.provider?.shape;
-    const secret = passwordFor(setup, pass);
-    if (shape && !shape.pattern.test(secret)) return setError(shape.hint);
+  const oauth = async (provider: Provider) => {
     setError(null);
     setBusy(true);
+    signing.current?.abort();
+    const stop = (signing.current = new AbortController());
     try {
-      const auth: Credentials = { type: "password", user: setup.user, pass: secret };
-      await tryLogin(setup, auth);
-      finish(auth);
+      const got = await oauthSignIn(provider.oauth!, email, stop.signal);
+      const address = got.email || email;
+      const auth: Credentials = { type: "oauth", provider: provider.oauth!, user: address, refresh: got.refresh };
+      finish(await tryLogin({ ...setupFor(provider, address), name: got.name, picture: got.picture }, auth), auth);
     } catch (err) {
-      setError((err as ApiError).message);
-      if ((err as ApiError).code === "connect") setManual(true);
+      if (!stop.signal.aborted) setError({ on: "form", text: (err as Error).message });
     } finally {
-      setBusy(false);
+      if (signing.current === stop) setBusy(false);
     }
   };
 
-  const oauth = async (provider: "google" | "microsoft") => {
+  const choose = (id: string) => {
+    setError(null);
+    setPick(id);
+    if (id === "other") return void focus("input[type=email]");
+    const chosen = providerById(id)!;
+    // One press is enough where the service has a sign-in window of its own.
+    if (chosen.oauth && api.config?.oauth[chosen.oauth]) return void oauth(chosen);
+    focus("input[type=email]");
+  };
+
+  /** Work out the servers for the typed address. Its own domain knows better than the tile that was pressed. */
+  const look = async (): Promise<Setup | null> => {
+    const address = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      setError({ on: "email", text: "Type a full address, such as name@example.com." });
+      return null;
+    }
+    if (!fixing && vault().accounts.some((a) => a.email.toLowerCase() === address.toLowerCase())) {
+      setError({ on: "email", text: "This account is already here." });
+      return null;
+    }
+    const found = await findSetup(address);
+    if (!found.sure && p?.imap) return { ...setupFor(p, address), sure: true };
+    return found;
+  };
+
+  const connect = async () => {
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
-      const got = await oauthSignIn(provider, email);
-      const address = got.email || email;
-      const auth: Credentials = { type: "oauth", provider, user: address, refresh: got.refresh };
-      await tryLogin(setup!, auth);
-      finish(auth, { email: address, name: name || got.name });
+      let s = setup;
+      if (!s) {
+        s = await look();
+        if (!s) return;
+        const at = s.provider?.id ?? "other";
+        setSetup(s);
+        if (!s.sure) setManual(true);
+        if (at !== pick || !pass) {
+          // First press, or the address turned out to live somewhere else: show what that place needs.
+          setPick(at);
+          if (pick && pick !== "other" && at !== pick) setError({ on: "email", text: `This address is with ${s.label}, so these are the steps for it.` });
+          else if (pick) setError({ on: "pass", text: "Type the password first." });
+          return void focus("input[type=password]");
+        }
+      }
+      if (!pass) return setError({ on: "pass", text: "Type the password first." });
+      if (needsLogin && !login.trim()) return setError({ on: "form", text: "iCloud also needs your @icloud.com address to let you in." });
+      const secret = passwordFor(s, pass);
+      const shape = s.provider?.shape;
+      if (shape && !shape.pattern.test(secret)) return setError({ on: "pass", text: shape.hint });
+      const auth: Credentials = { type: "password", user: needsLogin ? login.trim() : s.user, pass: secret };
+      finish(await tryLogin(s, auth), auth);
     } catch (err) {
-      setError((err as Error).message);
+      const e = err as ApiError;
+      setError({ on: setup || pass ? "pass" : "email", text: e.message });
+      if (e.code === "connect") setManual(true);
     } finally {
       setBusy(false);
     }
@@ -108,55 +163,72 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra 
     );
   }
 
-  const p = setup?.provider;
   const size = bare ? "l" : "m";
-  // With one account in, the empty form should not compete with carrying on.
-  const waiting = bare && vault().accounts.length > 0 && !email;
-  const canOauth = p?.oauth && api.config?.oauth[p.oauth];
-  const needsOauth = p?.method === "oauth" && !canOauth;
-  const needsDesktop = p?.desktopOnly && api.config?.mode !== "desktop";
+  const address = (
+    <Field
+      label={pick ? "Email address" : "Or type any address"} type="email" value={email} onChange={(v) => { setEmail(v); if (!fixing) setSetup(null); setManual(false); setError(null); }}
+      placeholder={EXAMPLE[pick ?? ""] ?? "name@example.com"} autoComplete="email" autoCapitalize="off" spellCheck={false} disabled={!!fixing} error={error?.on === "email" ? error.text : null}
+    />
+  );
+
+  if (!pick) {
+    return (
+      <form noValidate ref={box} className="stack add-account" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
+        {!bare && <div className="stack tight"><h2>Add an email account</h2><p className="lead">Where is this email from?</p></div>}
+        <div className="services">
+          {PICKS.map((id, i) => <button key={id} type="button" className="service" style={{ animationDelay: `${i * 22}ms` }} onClick={() => choose(id)}><Logo id={id} size={20} /><span>{NAMES[id]}</span></button>)}
+          <button type="button" className="service" style={{ animationDelay: `${PICKS.length * 22}ms` }} onClick={() => choose("other")}><Logo id="other" size={20} /><span>Any other</span></button>
+        </div>
+        {address}
+        <div className={cx("sheet-foot", bare && "start")}>
+          {onDone && <Button kind="quiet" onClick={onDone}>Cancel</Button>}
+          {(email || !bare) && <Button kind="solid" size={size} type="submit" busy={busy} disabled={!email}>Continue</Button>}
+          {extra?.(!!email)}
+        </div>
+      </form>
+    );
+  }
+
   return (
-    <form className="stack add-account" onSubmit={(e) => { e.preventDefault(); if (!busy) void connect(); }}>
+    <form noValidate ref={box} className="stack add-account" onSubmit={(e) => { e.preventDefault(); if (useOauth) void oauth(p!); else void connect(); }}>
       {!bare && <h2>{fixing ? "Connect again" : "Add an email account"}</h2>}
-      <Field
-        label="Email address" type="email" value={email} onChange={(v) => { setEmail(v); setSetup(null); setManual(false); setError(null); }} placeholder="name@example.com" autoComplete="email" autoCapitalize="off" spellCheck={false} autoFocus={!fixing} disabled={!!fixing}
-        after={setup && <span className="found"><Icon name="done" size={13} />{setup.label}</span>} error={!setup ? error : null}
-      />
-      <div className={cx("unfold", !!setup && "open")}>
-        <div>
-          {setup && needsDesktop && (
-            <div className="help"><p>{p!.name} keeps mail encrypted on its own servers, so it needs a small program called Bridge running on your computer. Add this account in the Magpie desktop app.</p></div>
-          )}
-          {setup && needsOauth && (
-            <div className="help"><p>{p!.name} only allows sign-in through Microsoft, and this Magpie server has not been set up for that yet. Whoever runs it can add a Microsoft client ID. The steps are in the README.</p></div>
-          )}
-          {setup && !needsDesktop && !needsOauth && (
-            <div className="stack" ref={passBox}>
-              {canOauth && <Button kind="solid" size="l" busy={busy} onClick={() => void oauth(p!.oauth!)}>Sign in with {p!.oauth === "google" ? "Google" : "Microsoft"}</Button>}
-              {p?.method !== "oauth" && (
-                <>
-                  {p?.steps && !canOauth && (
-                    <div className="help">
-                      <b>{p.method === "app-password" ? `${p.name} needs a password made just for Magpie` : `Before you sign in to ${p.name}`}</b>
-                      <ol>{p.steps.map((x) => <li key={x}>{x}</li>)}</ol>
-                      {p.link && <a className="btn line s" href={p.link} target="_blank" rel="noopener noreferrer"><span className="btn-text">{p.method === "bridge" ? "Get Bridge" : "Open that page"}</span></a>}
-                    </div>
-                  )}
-                  <PasswordField label={p?.method === "app-password" ? "App password" : p?.method === "bridge" ? "Bridge password" : "Password"} value={pass} onChange={(v) => { setPass(v); setError(null); }} autoComplete="off" error={error} />
-                </>
-              )}
-              {p?.method === "oauth" && error && <p className="note error" role="alert">{error}</p>}
-              <Field label="Your name" value={name} onChange={setName} placeholder="Shown on mail you send" autoComplete="name" />
-              {profiles.length > 1 && !fixing && !bare && <div className="field"><label>Profile</label><Choice label="Profile" value={into} options={profiles.map((x) => ({ id: x.id, name: x.name }))} onChange={setInto} /></div>}
-              {manual ? <Servers setup={setup} onChange={setSetup} /> : <button type="button" className="link" onClick={() => setManual(true)}>Server settings</button>}
+      <div className="service-head">
+        <Logo id={pick} size={20} />
+        <b>{NAMES[pick] ?? p?.name ?? setup?.label ?? "Any other email"}</b>
+        {!fixing && <button type="button" className="link" onClick={reset}>Choose another</button>}
+      </div>
+      {stuck === "desktop" && <div className="help"><p>{p!.name} keeps mail encrypted on its own servers, so it needs a small program called Bridge running on your computer. Add this account in the Magpie desktop app.</p></div>}
+      {stuck === "oauth" && <div className="help"><p>{p!.name} only lets apps in through Microsoft's own sign-in page, and this Magpie has not been registered with Microsoft yet. Whoever runs it can add that. The README lists the steps.</p></div>}
+      {!stuck && useOauth && (
+        <>
+          <p className="lead">{busy ? `Finish signing in to ${p!.oauth === "google" ? "Google" : "Microsoft"} in the window that opened. This page carries on by itself.` : `You sign in on ${p!.oauth === "google" ? "Google" : "Microsoft"}'s own page. Magpie never sees your password.`}</p>
+          {error && <p className="note error" role="alert">{error.text}</p>}
+          {p!.method !== "oauth" && !busy && <button type="button" className="link" onClick={() => { setByPassword(true); focus("input[type=email]"); }}>Use an app password instead</button>}
+        </>
+      )}
+      {!stuck && !useOauth && (
+        <>
+          {address}
+          {p?.steps && (
+            <div className="help">
+              <b>{p.method === "app-password" ? `${NAMES[p.id] ?? p.name} needs a password made just for Magpie` : `Before you sign in to ${p.name}`}</b>
+              <ol>{p.steps.map((x) => <li key={x}>{x}</li>)}</ol>
+              {p.link && <a className="btn line s" href={p.link} target="_blank" rel="noopener noreferrer"><span className="btn-text">{p.method === "bridge" ? "Get Bridge" : "Open that page"}</span></a>}
             </div>
           )}
-        </div>
-      </div>
+          {needsLogin && <Field label="Your @icloud.com address" type="email" value={login} onChange={setLogin} placeholder="name@icloud.com" autoCapitalize="off" spellCheck={false} hint="iCloud signs you in with this, even for a domain of your own." />}
+          <PasswordField label={p?.method === "app-password" ? "App password" : p?.method === "bridge" ? "Bridge password" : "Password"} value={pass} onChange={(v) => { setPass(v); setError(null); }} autoComplete="off" autoFocus={!!fixing} error={error?.on === "pass" ? error.text : null} />
+          {error?.on === "form" && <p className="note error" role="alert">{error.text}</p>}
+          <Field label="Your name" value={name} onChange={setName} placeholder="Shown on mail you send" autoComplete="name" />
+          {profiles.length > 1 && !fixing && !bare && <div className="field"><label>Profile</label><Choice label="Profile" value={into} options={profiles.map((x) => ({ id: x.id, name: x.name }))} onChange={setInto} /></div>}
+          {setup && (manual ? <Servers setup={setup} onChange={setSetup} /> : <button type="button" className="link" onClick={() => setManual(true)}>Server settings</button>)}
+        </>
+      )}
       <div className={cx("sheet-foot", bare && "start")}>
         {onDone && <Button kind="quiet" onClick={onDone}>Cancel</Button>}
-        {!setup ? !waiting && <Button kind="solid" size={size} type="submit" busy={busy}>{bare ? "Next" : "Continue"}</Button> : !needsDesktop && !needsOauth && p?.method !== "oauth" && <Button kind="solid" size={size} type="submit" busy={busy}>{busy ? "Checking" : fixing ? "Connect" : "Add account"}</Button>}
-        {extra?.(!!email)}
+        {!stuck && useOauth && <Button kind="solid" size={size} type="submit" busy={busy}>{busy ? "Waiting" : `Continue with ${p!.oauth === "google" ? "Google" : "Microsoft"}`}</Button>}
+        {!stuck && !useOauth && <Button kind="solid" size={size} type="submit" busy={busy}>{busy ? "Checking" : fixing ? "Connect" : "Add account"}</Button>}
+        {extra?.(true)}
       </div>
     </form>
   );

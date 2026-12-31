@@ -282,6 +282,13 @@ function flag(msgs: Msg[], name: "seen" | "starred" | "answered", on: boolean): 
 }
 
 export const markRead = (ids: string[]): void => flag(messagesOf(ids), "seen", true);
+/** Everything in a folder or account at once. Easy to do by accident, so it can be undone. */
+export function markAllRead(ids: string[]): void {
+  const msgs = messagesOf(ids).filter((m) => !m.seen);
+  if (!msgs.length) return void toast("Everything is read already");
+  flag(msgs, "seen", true);
+  remember(ids.length === 1 ? "Marked read" : `${ids.length} conversations marked read`, () => flag(msgs.map((m) => message(m.id)).filter((m): m is Msg => !!m), "seen", false));
+}
 export function toggleRead(ids: string[]): void {
   const unread = ids.some((id) => thread(id)?.unread);
   if (unread) flag(messagesOf(ids), "seen", true);

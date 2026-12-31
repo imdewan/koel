@@ -18,6 +18,8 @@ export type Provider = {
   savesSent?: boolean;
   /** Needs a program on this computer, so it only works in the desktop app. */
   desktopOnly?: boolean;
+  /** Other servers to try when the first one does not know the account. */
+  alt?: { imap: Endpoint; smtp: Endpoint }[];
 };
 
 const tls = (host: string, port: number): Endpoint => ({ host, port, security: "tls" });
@@ -117,12 +119,12 @@ export const PROVIDERS: Provider[] = [
   {
     id: "zoho",
     name: "Zoho Mail",
-    domains: ["zoho.com", "zohomail.com", "zohomail.in"],
+    domains: ["zoho.com", "zohomail.com", "zohomail.eu", "zohomail.in", "zohomail.com.au", "zohomail.jp", "zohomail.sa", "zoho.eu", "zoho.in"],
     imap: tls("imap.zoho.com", 993),
     smtp: tls("smtp.zoho.com", 465),
     method: "app-password",
     link: "https://accounts.zoho.com/home#security/app_password",
-    steps: ["Turn on IMAP access in Zoho Mail settings.", "Create an app-specific password under Security.", "Paste it here."],
+    steps: ["In Zoho Mail, open Settings, Mail Accounts, and tick IMAP Access for your address.", "If you use two-step sign-in, create an app-specific password under Security. Otherwise your normal password works.", "Paste it here."],
     savesSent: true,
   },
   {
@@ -154,15 +156,29 @@ export const MX_HINTS: [RegExp, string][] = [
   [/\.mx\.microsoft$/i, "outlook"],
   [/\.messagingengine\.com$/i, "fastmail"],
   [/\.mail\.icloud\.com$/i, "icloud"],
-  [/\.zoho\.(com|eu|in)$/i, "zoho"],
+  [/\.zoho\.(com|eu|in|com\.au|jp|sa)$/i, "zoho"],
   [/\.protonmail\.ch$/i, "proton"],
   [/\.yahoodns\.net$/i, "yahoo"],
   [/\.yandex\.(net|ru)$/i, "yandex"],
 ];
 
+/**
+ * Zoho keeps each account in one region with servers of its own, and paid organisations are on a second pair.
+ * The region shows in the address for personal accounts and in the domain's MX records for everyone else.
+ */
+function zoho(p: Provider, domain: string, mx: string): Provider {
+  const region = (/zoho(?:mail)?\.(com\.au|eu|in|jp|sa)$/i.exec(domain) ?? /\.zoho\.(com\.au|eu|in|jp|sa)$/i.exec(mx))?.[1].toLowerCase() ?? "com";
+  const pair = (kind: "" | "pro") => ({ imap: tls(`imap${kind}.zoho.${region}`, 993), smtp: tls(`smtp${kind}.zoho.${region}`, 465) });
+  return p.domains.includes(domain) ? { ...p, ...pair("") } : { ...p, ...pair("pro"), alt: [pair("")] };
+}
+
+/** A provider's settings for one address. `mx` is the mail host of a domain of one's own, when it is known. */
+export const settingsFor = (p: Provider, domain: string, mx = ""): Provider => (p.id === "zoho" ? zoho(p, domain.toLowerCase(), mx) : p);
+
 export function providerForDomain(domain: string): Provider | undefined {
   const d = domain.toLowerCase();
-  return PROVIDERS.find((p) => p.domains.includes(d));
+  const p = PROVIDERS.find((x) => x.domains.includes(d));
+  return p && settingsFor(p, d);
 }
 
 export function providerById(id: string): Provider | undefined {

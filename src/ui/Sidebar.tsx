@@ -4,9 +4,9 @@ import { index, mailbox } from "../lib/mailbox.ts";
 import { waiting } from "../lib/actions.ts";
 import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
-import { go, scope, ui, type View } from "../lib/ui.ts";
+import { go, narrow, scope, ui, type View } from "../lib/ui.ts";
 import { listing, unreadByProfile } from "../lib/view.ts";
-import { Button, cx, Dots, Keys, Tile, Tool } from "./bits.tsx";
+import { Button, cx, Dots, Face, Keys, Tile, Tool } from "./bits.tsx";
 import { Icon, type IconName, Mark } from "./icons.tsx";
 
 export function Sidebar() {
@@ -23,7 +23,7 @@ export function Sidebar() {
   const custom = accounts.flatMap((a) => index(a.id).folders.filter((f) => !f.role).map((f) => ({ ...f, acc: a.id, email: a.email })));
   const at = (v: View) => !s.settings && JSON.stringify(v) === JSON.stringify(s.view);
   const item = (view: View, icon: IconName, name: string, cmd: string, n?: number) => (
-    <button key={name} type="button" className={cx("nav", at(view) && "on")} aria-current={at(view) ? "page" : undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => { runCommand(cmd); closeOnPhone(); }}>
+    <button key={name} type="button" data-menu="place" data-id={view.kind === "role" ? view.role : view.kind} className={cx("nav", at(view) && "on")} aria-current={at(view) ? "page" : undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => { runCommand(cmd); closeOnPhone(); }}>
       <Icon name={icon} />
       <span>{name}</span>
       {n ? <span className="n">{n}</span> : <Keys keys={command(cmd).keys![0]} />}
@@ -59,7 +59,7 @@ export function Sidebar() {
               {folders && custom.map((f) => {
                 const v: View = { kind: "folder", acc: f.acc, path: f.path, name: f.name };
                 return (
-                  <button key={f.acc + f.path} type="button" className={cx("nav", at(v) && "on")} title={f.email} onClick={() => { go(v); closeOnPhone(); }}>
+                  <button key={f.acc + f.path} type="button" data-menu="folder" data-id={f.acc} data-path={f.path} data-name={f.name} className={cx("nav", at(v) && "on")} title={f.email} onClick={() => { go(v); closeOnPhone(); }}>
                     <Icon name="folder" />
                     <span>{f.name}</span>
                   </button>
@@ -77,9 +77,10 @@ export function Sidebar() {
               const broken = state && state !== "busy" ? state : null;
               return (
                 <button
-                  key={a.id} type="button" className={cx("nav account", s.accountId === a.id && "on")} aria-pressed={s.accountId === a.id} title={broken ?? a.email}
+                  key={a.id} type="button" data-menu="account" data-id={a.id} className={cx("nav account", s.accountId === a.id && "on")} aria-pressed={s.accountId === a.id} title={broken ?? a.email}
                   onClick={() => (broken ? ui.set({ settings: "accounts", overlay: null }) : ui.set({ accountId: s.accountId === a.id ? null : a.id, open: null, focus: null, selected: new Set(), settings: null }))}
                 >
+                  <Face email={a.email} size={16} />
                   <span className="mail">{a.email}</span>
                   {state === "busy" ? <Dots /> : broken ? <span className="warn">Fix</span> : null}
                 </button>
@@ -105,7 +106,7 @@ export function Sidebar() {
 }
 
 const closeOnPhone = () => {
-  if (matchMedia("(max-width: 760px)").matches) ui.set({ sidebar: false });
+  if (narrow()) ui.set({ sidebar: false });
 };
 
 /** Work, home and anything else, one press apart. The chosen one opens up to show its name. */
@@ -115,7 +116,7 @@ function Profiles() {
   const unread = unreadByProfile();
   const all = profiles.length > 1;
   const button = (id: string | null, name: string, tile: React.ReactNode, key: string, n: number) => (
-    <button key={id ?? "all"} type="button" role="tab" aria-selected={active === id} aria-label={`${name}${n ? `, ${n} unread` : ""}`} className={cx("profile", active === id && "on")} onMouseDown={(e) => e.preventDefault()} onClick={() => switchProfile(id)}>
+    <button key={id ?? "all"} type="button" role="tab" data-menu="profile" data-id={id ?? ""} aria-selected={active === id} aria-label={`${name}${n ? `, ${n} unread` : ""}`} className={cx("profile", active === id && "on")} onMouseDown={(e) => e.preventDefault()} onClick={() => switchProfile(id)}>
       <span className="face">{tile}{n > 0 && active !== id && <i className="blip" />}</span>
       <span className="open"><span>{name}</span></span>
       <span className="tip" aria-hidden="true">{name}<Keys keys={key} /></span>

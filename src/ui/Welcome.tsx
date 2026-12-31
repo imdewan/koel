@@ -82,7 +82,7 @@ function Login() {
     }
   };
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+    <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <h1>Create your master login</h1>
       <p className="lead">This one password opens all your accounts. It never leaves this device, so nobody can reset it for you.</p>
       <Field label="Email" type="email" value={email} onChange={setEmail} placeholder="name@example.com" autoComplete="username" autoCapitalize="off" autoFocus error={error?.email} hint="Only used as your login name." />

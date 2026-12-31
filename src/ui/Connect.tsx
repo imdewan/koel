@@ -54,7 +54,7 @@ export function Connect({ query, onDone }: { query: string; onDone: () => void }
   }
   return (
     <main className="lock-screen">
-      <form className="stack lock-form wide" onSubmit={(e) => { e.preventDefault(); void approve(); }}>
+      <form noValidate className="stack lock-form wide" onSubmit={(e) => { e.preventDefault(); void approve(); }}>
         <h1>Let {client.name} use your mail?</h1>
         <p className="lead">{client.verified ? `This request comes from ${client.verified}.` : "This name was given by the agent itself."} You will return to {client.returnsTo}. Only continue if you started this.</p>
         <ScopePicker scopes={scopes} onChange={setScopes} />
