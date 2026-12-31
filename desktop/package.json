@@ -1,0 +1,87 @@
+{
+  "name": "magpie-desktop",
+  "productName": "Magpie",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Every inbox. One login.",
+  "author": {
+    "name": "Dewan Shakil"
+  },
+  "homepage": "https://github.com/imdewan/magpie",
+  "license": "MIT",
+  "main": "build/main.cjs",
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder"
+  },
+  "build": {
+    "appId": "app.magpie.desktop",
+    "productName": "Magpie",
+    "copyright": "MIT licensed",
+    "directories": {
+      "output": "release",
+      "buildResources": "../brand"
+    },
+    "files": [
+      "build/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "build/bridge.cjs"
+    ],
+    "protocols": [
+      {
+        "name": "Email link",
+        "schemes": [
+          "mailto"
+        ],
+        "role": "Viewer"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "../brand/icon.icns",
+      "identity": "-",
+      "darkModeSupport": true,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "title": "${productName}"
+    },
+    "win": {
+      "icon": "../brand/icon.png",
+      "target": [
+        "nsis"
+      ]
+    },
+    "linux": {
+      "icon": "../brand/icon.png",
+      "category": "Email",
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    }
+  }
+}
