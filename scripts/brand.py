@@ -90,14 +90,17 @@ def icon(size, n, mac=False):
     for y in range(tile): back.putpixel((0, y), int(30 - 22 * y / tile))
     back = back.resize((tile, tile)).convert("RGBA")
     grid = dither(n)
-    cell = int(tile * (.80 if mac else .78)) // n
-    art = Image.new("RGBA", (n * cell, n * cell), (0, 0, 0, 0))
+    rows = [i for i, r in enumerate(grid) if any(r)]
+    cols = [i for i in range(n) if any(r[i] for r in grid)]
+    grid = [r[cols[0]:cols[-1] + 1] for r in grid[rows[0]:rows[-1] + 1]]
+    cell = round(tile * .75 / len(grid[0]))
+    w, h = len(grid[0]) * cell, len(grid) * cell
+    art = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(art)
     for y, row in enumerate(grid):
         for x, on in enumerate(row):
             if on: d.rectangle([x * cell, y * cell, x * cell + cell - 1, y * cell + cell - 1], fill=(255, 255, 255, 255))
-    p = (tile - n * cell) // 2
-    back.alpha_composite(art, (p, p))
+    back.alpha_composite(art, ((tile - w) // 2, (tile - h) // 2))
     canvas.paste(back, (off, off), rounded(tile, 185 if mac else 0, (0, 0, tile, tile)) if mac else None)
     return canvas.resize((size, size), Image.LANCZOS)
 

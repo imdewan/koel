@@ -1,0 +1,333 @@
+import type { Account, Role, SyncRequest } from "../../shared/types.ts";
+import { retryNow, wakeReminders } from "./actions.ts";
+import { api, ApiError } from "./api.ts";
+import {
+  allThreads, applySync, bodyNow, cachedBody, folderByRole, hasBody, index, localCount, message, messagesIn, type Msg, saveBody, setFolders, thread, upsert,
+} from "./mailbox.ts";
+import { runOutbox, runScheduled } from "./outbox.ts";
+import { pull, session, vault } from "./session.ts";
+import { ui } from "./ui.ts";
+import { listing } from "./view.ts";
+
+/**
+ * Keeps the local mailbox current. The order matters more than the speed: the newest inbox page
+ * first, so there is something to read at once, then the rest, then history in the background.
+ */
+
+const FIRST_PAGE = 100;
+const PAGE = 250;
+const FAST = ["inbox"] as const;
+const COMMON: Role[] = ["inbox", "sent", "drafts"];
+const REST: Role[] = ["archive", "trash", "junk"];
+const MAX_LOCAL = 20_000;
+
+const running = new Map<string, Promise<void>>();
+const again = new Map<string, Set<string>>();
+let generation = 0;
+
+const status = (acc: string, value: "busy" | string | undefined) => ui.set((s) => ({ syncing: { ...s.syncing, [acc]: value } }));
+
+function requests(acc: string, roles: readonly Role[], extra: string[] = []): SyncRequest[] {
+  const idx = index(acc);
+  const paths = new Set([...roles.map((r) => folderByRole(acc, r)?.path).filter((p): p is string => !!p), ...extra]);
+  return [...paths].map((path) => ({ path, state: idx.states[path], limit: FIRST_PAGE }));
+}
+
+async function pass(a: Account, roles: readonly Role[], extra: string[] = []): Promise<Msg[]> {
+  const inbox = folderByRole(a.id, "inbox")?.path;
+  const wasEmpty = !index(a.id).states[inbox ?? ""];
+  const results = await api.mail.sync(a, requests(a.id, roles, extra));
+  const fresh: Msg[] = [];
+  for (const r of results) {
+    const added = applySync(a.id, r);
+    if (r.path === inbox && !wasEmpty) fresh.push(...added);
+  }
+  return fresh;
+}
+
+/** One account, one sync at a time. A request that arrives meanwhile is folded into the next run. */
+export function syncAccount(a: Account, depth: "quick" | "full" = "quick", extra: string[] = []): Promise<void> {
+  const busy = running.get(a.id);
+  if (busy) {
+    const set = again.get(a.id) ?? new Set();
+    extra.forEach((p) => set.add(p));
+    if (depth === "full") set.add("*");
+    again.set(a.id, set);
+    return busy;
+  }
+  const mine = generation;
+  const job = (async () => {
+    const idx = index(a.id);
+    const first = !Object.keys(idx.states).length;
+    if (first || depth === "full") status(a.id, "busy");
+    try {
+      if (!idx.folders.length || Date.now() - idx.listed > 3600_000) setFolders(a.id, await api.mail.folders(a));
+      if (mine !== generation) return;
+      if (first) {
+        ui.set((s) => ({ firstSync: { ...s.firstSync, [a.id]: true } }));
+        await pass(a, FAST);
+        ui.set((s) => ({ firstSync: { ...s.firstSync, [a.id]: false } }));
+      }
+      const fresh = await pass(a, depth === "full" || first ? COMMON : FAST, extra);
+      if (mine !== generation) return;
+      if (fresh.length) notify(a, fresh);
+      if (depth === "full" || first) await pass(a, REST);
+      status(a.id, undefined);
+      if (!ui.get().online) ui.set({ online: true });
+      void prefetch();
+      if (first || depth === "full") void backfill(a, mine);
+    } catch (err) {
+      if (mine !== generation) return;
+      ui.set((s) => ({ firstSync: { ...s.firstSync, [a.id]: false } }));
+      const e = err as ApiError;
+      if (e.status === 0) {
+        ui.set({ online: false });
+        status(a.id, undefined);
+      } else status(a.id, e.message);
+    }
+  })().finally(() => {
+    running.delete(a.id);
+    const next = again.get(a.id);
+    again.delete(a.id);
+    if (next && mine === generation) void syncAccount(a, next.has("*") ? "full" : "quick", [...next].filter((p) => p !== "*"));
+  });
+  running.set(a.id, job);
+  return job;
+}
+
+export function syncAll(depth: "quick" | "full" = "quick"): Promise<void[]> {
+  return Promise.all(vault().accounts.map((a) => syncAccount(a, depth)));
+}
+
+/** Something changed in a folder: look again soon. */
+const nudges = new Map<string, ReturnType<typeof setTimeout>>();
+export function nudge(acc: string, path?: string): void {
+  clearTimeout(nudges.get(acc));
+  nudges.set(acc, setTimeout(() => {
+    const a = vault().accounts.find((x) => x.id === acc);
+    if (a) void syncAccount(a, "quick", path ? [path] : []);
+  }, 250));
+}
+
+/* History, a page at a time, only while nothing else is going on */
+
+const idle = () => new Promise<void>((done) => ("requestIdleCallback" in window ? requestIdleCallback(() => done(), { timeout: 2000 }) : setTimeout(done, 50)));
+const filling = new Set<string>();
+
+async function backfill(a: Account, mine: number): Promise<void> {
+  if (filling.has(a.id) || session.get().demo) return;
+  filling.add(a.id);
+  try {
+    const horizon = Date.now() - vault().settings.historyDays * 86_400_000;
+    for (const role of ["inbox", "sent", "archive"] as Role[]) {
+      const folder = folderByRole(a.id, role);
+      if (!folder) continue;
+      while (mine === generation && localCount(a.id, folder.path) < MAX_LOCAL) {
+        const idx = index(a.id);
+        const state = idx.states[folder.path];
+        if (!state || idx.done[folder.path]) break;
+        let oldest = Infinity;
+        for (const m of messagesIn(a.id, folder.path)) if (m.date < oldest) oldest = m.date;
+        // The inbox is always fetched whole, because "done" has to mean done.
+        if (role !== "inbox" && oldest < horizon) break;
+        await idle();
+        if (!(await loadOlder(a, folder.path))) break;
+      }
+    }
+  } catch {
+    // The next full sync picks up where this stopped.
+  } finally {
+    filling.delete(a.id);
+  }
+}
+
+/** Fetch the next older page of a folder. Returns whether there may be more. */
+export async function loadOlder(a: Account, path: string): Promise<boolean> {
+  const idx = index(a.id);
+  const state = idx.states[path];
+  if (!state || idx.done[path]) return false;
+  const { headers, done } = await api.mail.older(a, path, state.lo, PAGE);
+  if (!index(a.id).states[path]) return false;
+  upsert(a.id, path, headers);
+  idx.states[path] = { ...idx.states[path], lo: headers.reduce((n, h) => Math.min(n, h.uid), state.lo) };
+  if (done) idx.done[path] = true;
+  return !done && headers.length > 0;
+}
+
+/* Bodies */
+
+const fetching = new Map<string, Promise<void>>();
+
+const locate = (m: Msg): { path: string; uid: number } | null => {
+  for (const path in m.at) if (m.at[path]) return { path, uid: m.at[path] };
+  return null;
+};
+
+async function fetchGroup(a: Account, path: string, msgs: Msg[], ahead: boolean): Promise<void> {
+  const byUid = new Map(msgs.map((m) => [m.at[path], m.id]));
+  const got = await api.mail.bodies(a, path, [...byUid.keys()], ahead);
+  for (const body of got) {
+    const id = byUid.get(body.uid);
+    if (id && message(id)) saveBody(id, body);
+  }
+}
+
+/** Make sure these messages can be shown. Resolves once every one of them is in memory. */
+export async function ensureBodies(msgs: Msg[], ahead = false): Promise<void> {
+  const need: Msg[] = [];
+  const waits: Promise<unknown>[] = [];
+  for (const m of msgs) {
+    if (bodyNow(m.id)) continue;
+    const busy = fetching.get(m.id);
+    if (busy) waits.push(busy);
+    else need.push(m);
+  }
+  const cached = await Promise.all(need.map((m) => cachedBody(m.id)));
+  const missing = need.filter((_, i) => !cached[i]);
+  const groups = new Map<string, Msg[]>();
+  for (const m of missing) {
+    const at = locate(m);
+    if (!at) continue;
+    const key = `${m.acc}|${at.path}`;
+    groups.set(key, [...(groups.get(key) ?? []), m]);
+  }
+  for (const [key, group] of groups) {
+    const acc = key.slice(0, key.indexOf("|"));
+    const a = vault().accounts.find((x) => x.id === acc);
+    if (!a) continue;
+    const job = fetchGroup(a, key.slice(key.indexOf("|") + 1), group, ahead).finally(() => group.forEach((m) => fetching.delete(m.id)));
+    group.forEach((m) => fetching.set(m.id, job));
+    waits.push(job);
+  }
+  await Promise.all(waits);
+}
+
+/** Quietly fetch what is most likely to be opened next, so opening it is instant. */
+let prefetching = false;
+export async function prefetch(): Promise<void> {
+  if (prefetching || session.get().status !== "open") return;
+  prefetching = true;
+  try {
+    const top = listing().threads.slice(0, 30);
+    for (const t of allThreads()) {
+      if (top.length >= 60) break;
+      if (t.unread && t.cat === "important" && t.roles.has("inbox") && !top.includes(t)) top.push(t);
+    }
+    const msgs = top.flatMap((t) => t.msgs.filter((m) => !m.seen || m === t.last).slice(-3)).filter((m) => m.size < 3_000_000);
+    const have = await hasBody(msgs.map((m) => m.id));
+    const need = msgs.filter((m) => !have.has(m.id) && !fetching.has(m.id));
+    for (let i = 0; i < need.length; i += 12) {
+      await idle();
+      await ensureBodies(need.slice(i, i + 12), true);
+    }
+  } catch {
+    // Only a head start. Opening the message will fetch it.
+  } finally {
+    prefetching = false;
+  }
+}
+
+export const warm = (ids: string[]): void => {
+  const msgs = ids.flatMap((id) => thread(id)?.msgs.slice(-4) ?? []);
+  if (msgs.length) void ensureBodies(msgs, true).catch(() => {});
+};
+
+/* New mail */
+
+function quietNow(a: Account): boolean {
+  const q = vault().profiles.find((p) => p.id === a.profileId)?.quiet;
+  if (!q) return false;
+  const now = new Date();
+  if (q.weekends && (now.getDay() === 0 || now.getDay() === 6)) return true;
+  const m = now.getHours() * 60 + now.getMinutes();
+  return q.from <= q.to ? m >= q.from && m < q.to : m >= q.from || m < q.to;
+}
+
+function notify(a: Account, fresh: Msg[]): void {
+  if (!vault().settings.notifications || quietNow(a) || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  if (document.hasFocus()) return;
+  const worth = fresh.filter((m) => !m.seen && thread(m.tid)?.cat === "important" && Date.now() - m.date < 3600_000);
+  for (const m of worth.slice(0, 3)) {
+    const n = new Notification(m.from.name || m.from.email, { body: `${m.subject}\n${m.snippet}`.slice(0, 180), tag: m.id, silent: false });
+    n.onclick = () => {
+      window.focus();
+      window.magpie?.focus();
+      ui.set({ profileId: a.profileId, accountId: null, view: { kind: "inbox" }, split: thread(m.tid)?.cat ?? "important", open: m.tid, focus: m.tid, settings: null, overlay: null });
+    };
+  }
+}
+
+/* The clock */
+
+let timers: ReturnType<typeof setInterval>[] = [];
+let lastQuick = 0;
+let lastFull = 0;
+
+function beat(): void {
+  if (session.get().status !== "open") return;
+  wakeReminders();
+  void runScheduled();
+  void runOutbox();
+  const now = Date.now();
+  const hidden = document.hidden;
+  // The desktop app is told about new mail the moment it lands, so it only needs a slow safety net.
+  const every = window.magpie ? 120_000 : hidden ? 120_000 : 25_000;
+  if (now - lastFull > 5 * 60_000) {
+    lastFull = lastQuick = now;
+    void syncAll("full");
+    void pull().catch(() => {});
+  } else if (now - lastQuick > every) {
+    lastQuick = now;
+    void syncAll("quick");
+    void pull().catch(() => {});
+  }
+}
+
+const wake = () => {
+  if (document.hidden) return;
+  retryNow();
+  const now = Date.now();
+  if (now - lastQuick > 8000) {
+    lastQuick = now;
+    void syncAll("quick");
+    void pull().catch(() => {});
+  }
+};
+const cameBack = () => {
+  ui.set({ online: true });
+  lastQuick = 0;
+  wake();
+};
+const wentAway = () => ui.set({ online: false });
+
+export function startSync(): void {
+  stopSync();
+  if (session.get().demo) {
+    timers = [setInterval(() => { wakeReminders(); void runScheduled(); }, 5000)];
+    void syncAll("full");
+    return;
+  }
+  lastFull = lastQuick = Date.now();
+  void syncAll("full");
+  void pull().catch(() => {});
+  timers = [setInterval(beat, 5000)];
+  document.addEventListener("visibilitychange", wake);
+  window.addEventListener("focus", wake);
+  window.addEventListener("online", cameBack);
+  window.addEventListener("offline", wentAway);
+}
+
+export function stopSync(): void {
+  generation++;
+  timers.forEach(clearInterval);
+  timers = [];
+  running.clear();
+  again.clear();
+  fetching.clear();
+  filling.clear();
+  document.removeEventListener("visibilitychange", wake);
+  window.removeEventListener("focus", wake);
+  window.removeEventListener("online", cameBack);
+  window.removeEventListener("offline", wentAway);
+  ui.set({ syncing: {}, firstSync: {} });
+}

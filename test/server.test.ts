@@ -137,7 +137,7 @@ for (const [era, connect] of [
     const draft = parse(await c.callTool({ name: "create_draft", arguments: { reply_to: found.messages[0].id, body: "Paid. **Thanks**" } }));
     assert.deepEqual(draft.to, ["Sam Park <sam@example.com>"]);
     assert.equal(draft.subject, "Re: Invoice 42");
-    const refused = (await c.callTool({ name: "send_email", arguments: { to: ["x@example.com"], body: "hi" } })) as Any;
+    const refused = (await c.callTool({ name: "send_email", arguments: { to: ["x@example.com"], body: "hi" } })) as unknown as Any;
     assert.equal(refused.isError, true);
     await c.close();
   });

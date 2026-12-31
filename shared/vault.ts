@@ -1,4 +1,4 @@
-import type { Vault } from "./types.ts";
+import type { Scheduled, Vault } from "./types.ts";
 import { DEFAULT_SETTINGS, emptyVault } from "./types.ts";
 
 type Item = { id: string; t: number };
@@ -18,8 +18,21 @@ function mergeList<T extends Item>(a: T[], b: T[], gone: Record<string, number>)
 }
 
 /**
+ * Two devices may both try to claim a scheduled send. The claim already saved on the server wins,
+ * whatever the clocks say, so exactly one device believes the message is its to send.
+ */
+function mergeScheduled(ours: Scheduled[], saved: Scheduled[], gone: Record<string, number>): Scheduled[] {
+  const claims = new Map(saved.filter((s) => s.claimedBy).map((s) => [s.id, s]));
+  return mergeList(ours, saved, gone).map((s) => {
+    const claim = claims.get(s.id);
+    return claim && s.claimedBy !== claim.claimedBy && !s.error ? claim : s;
+  });
+}
+
+/**
  * Combine two copies of a vault. Each item is a last-writer-wins record, so two devices that
- * changed different things both keep their change, whichever order they sync in.
+ * changed different things both keep their change, whichever order they sync in. `b` is the copy
+ * that is already saved.
  */
 export function mergeVaults(a: Vault, b: Vault, now = Date.now()): Vault {
   const gone: Record<string, number> = {};
@@ -33,6 +46,7 @@ export function mergeVaults(a: Vault, b: Vault, now = Date.now()): Vault {
   for (const key of LISTS) {
     (out as Record<string, unknown>)[key] = mergeList(a[key] as Item[], b[key] as Item[], gone);
   }
+  out.scheduled = mergeScheduled(a.scheduled, b.scheduled, gone);
   out.settings = { ...DEFAULT_SETTINGS, ...(a.settings.t >= b.settings.t ? a.settings : b.settings) };
   out.profiles.sort((x, y) => x.order - y.order);
   out.accounts.sort((x, y) => x.order - y.order);
