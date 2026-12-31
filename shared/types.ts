@@ -1,0 +1,259 @@
+/** Everything the app, the server and the desktop shell agree on. */
+
+export type Id = string;
+
+export type Endpoint = {
+  host: string;
+  port: number;
+  /** tls: encrypted from the first byte. starttls: upgraded before login. none: local bridges only. */
+  security: "tls" | "starttls" | "none";
+};
+
+export type Credentials =
+  | { type: "password"; user: string; pass: string }
+  | {
+      type: "oauth";
+      provider: "google" | "microsoft";
+      user: string;
+      refresh: string;
+      access?: string;
+      expires?: number;
+    };
+
+/** What the mail engine needs to reach a mailbox. Sent per request, never stored in the clear. */
+export type MailAccess = { imap: Endpoint; smtp: Endpoint; auth: Credentials };
+
+export type Account = MailAccess & {
+  id: Id;
+  profileId: Id;
+  email: string;
+  name: string;
+  provider: string;
+  signature?: string;
+  order: number;
+  t: number;
+};
+
+export type Theme = "system" | "light" | "dark";
+
+export type Profile = {
+  id: Id;
+  name: string;
+  theme: Theme;
+  /** Seed for the profile's dithered tile. */
+  seed: number;
+  order: number;
+  /** Quiet hours: no notifications between these minutes of the day. */
+  quiet?: { from: number; to: number; weekends: boolean };
+  t: number;
+};
+
+export type Snippet = { id: Id; name: string; subject?: string; body: string; t: number };
+
+/** A custom tab across the top of the inbox. `query` uses the search syntax. */
+export type Split = { id: Id; profileId: Id | null; name: string; query: string; order: number; t: number };
+
+export type Reminder = {
+  id: Id;
+  accountId: Id;
+  /** Message-ID of the newest message when the reminder was set. */
+  mid: string;
+  subject: string;
+  until: number;
+  /** Only bring the conversation back if nobody has replied. */
+  ifNoReply: boolean;
+  t: number;
+};
+
+export type Address = { name: string; email: string };
+
+export type OutgoingAttachment = { name: string; type: string; size: number; data: string };
+
+export type Outgoing = {
+  from: Address;
+  to: Address[];
+  cc: Address[];
+  bcc: Address[];
+  subject: string;
+  html: string;
+  text: string;
+  inReplyTo?: string;
+  references?: string[];
+  messageId?: string;
+  attachments: OutgoingAttachment[];
+};
+
+export type Scheduled = {
+  id: Id;
+  accountId: Id;
+  sendAt: number;
+  message: Outgoing;
+  /** One device claims the send first, so it can never go out twice. */
+  claimedBy?: string;
+  claimedAt?: number;
+  error?: string;
+  t: number;
+};
+
+/** Always (or never) treat a sender as important. */
+export type SenderRule = { id: string; cat: Category; t: number };
+
+export type Settings = {
+  undoSeconds: number;
+  images: "load" | "ask";
+  autoAdvance: "next" | "list";
+  autoLockMinutes: number;
+  notifications: boolean;
+  density: "comfortable" | "compact";
+  historyDays: number;
+  t: number;
+};
+
+export type Vault = {
+  v: 1;
+  profiles: Profile[];
+  accounts: Account[];
+  snippets: Snippet[];
+  splits: Split[];
+  reminders: Reminder[];
+  scheduled: Scheduled[];
+  rules: SenderRule[];
+  settings: Settings;
+  /** Deleted ids and when, so a merge never brings them back. */
+  gone: Record<string, number>;
+};
+
+export type Role = "inbox" | "archive" | "all" | "sent" | "drafts" | "trash" | "junk";
+export type Category = "important" | "other" | "news";
+
+export type Folder = { path: string; name: string; role?: Role };
+
+/** One message as the list needs it. Kept small: tens of thousands of these live in memory. */
+export type Header = {
+  uid: number;
+  mid: string;
+  thrid?: string;
+  refs: string[];
+  from: Address;
+  to: Address[];
+  cc: Address[];
+  replyTo?: Address[];
+  subject: string;
+  date: number;
+  seen: boolean;
+  starred: boolean;
+  answered: boolean;
+  draft: boolean;
+  snippet: string;
+  files: number;
+  cat: Category;
+  unsub?: { http?: string; mail?: string; oneClick: boolean };
+  size: number;
+};
+
+export type FolderState = {
+  validity: string;
+  /** Highest and lowest UID held locally. */
+  hi: number;
+  lo: number;
+  modseq?: string;
+  count: number;
+};
+
+export type SyncRequest = { path: string; state?: FolderState; limit: number };
+
+export type SyncResult = {
+  path: string;
+  /** True when the server's UIDs changed meaning and the local copy must be dropped. */
+  reset: boolean;
+  state: FolderState;
+  added: Header[];
+  flags: [uid: number, seen: 0 | 1, starred: 0 | 1, answered: 0 | 1][];
+  /** Every UID still in the window, as ranges. Present only when something may have left. */
+  present?: [number, number][];
+  error?: string;
+};
+
+export type AttachmentInfo = {
+  part: string;
+  name: string;
+  type: string;
+  size: number;
+  cid?: string;
+  inline: boolean;
+};
+
+export type Body = {
+  uid: number;
+  html?: string;
+  text?: string;
+  attachments: AttachmentInfo[];
+};
+
+export type MailOp =
+  | { op: "move"; path: string; uids: number[]; to: Role | string }
+  | { op: "flag"; path: string; uids: number[]; add?: string[]; remove?: string[] }
+  | { op: "delete"; path: string; uids: number[] };
+
+export type MailOpResult = { ok: boolean; to?: string; uidMap?: [number, number][]; error?: string };
+
+export type AgentScope = "read" | "organize" | "draft" | "send";
+
+export type Agent = {
+  id: Id;
+  name: string;
+  scopes: AgentScope[];
+  /** Profiles this agent may see. Empty means every profile. */
+  profiles: Id[];
+  createdAt: number;
+  lastUsed: number | null;
+  via: "key" | "oauth";
+};
+
+export type AgentEvent = { id: number; agentId: Id; agentName: string; at: number; tool: string; summary: string; ok: boolean };
+
+export type Config = {
+  version: string;
+  mode: "web" | "desktop";
+  /** Whether this server can hold encrypted vaults, so sign-in works on every device. */
+  sync: boolean;
+  syncServer?: string;
+  oauth: { google: boolean; microsoft: boolean };
+  maxAttachmentBytes: number;
+  mcp: string;
+  /** Desktop only: how a local agent starts the bundled stdio bridge. */
+  bridge?: { command: string; args: string[] };
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  undoSeconds: 10,
+  images: "load",
+  autoAdvance: "next",
+  autoLockMinutes: 0,
+  notifications: true,
+  density: "comfortable",
+  historyDays: 90,
+  t: 0,
+};
+
+export function emptyVault(): Vault {
+  return {
+    v: 1,
+    profiles: [],
+    accounts: [],
+    snippets: [],
+    splits: [],
+    reminders: [],
+    scheduled: [],
+    rules: [],
+    settings: { ...DEFAULT_SETTINGS },
+    gone: {},
+  };
+}
+
+export function newId(prefix = ""): Id {
+  const bytes = crypto.getRandomValues(new Uint8Array(9));
+  let out = "";
+  for (const b of bytes) out += (b % 36).toString(36);
+  return prefix + out;
+}

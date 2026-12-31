@@ -1,0 +1,42 @@
+{
+  "name": "magpie",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Every inbox. One login. A fast, free, keyboard-first email client for all your accounts, with a connector for AI agents.",
+  "license": "MIT",
+  "author": "Dewan Shakil",
+  "homepage": "https://github.com/imdewan/magpie",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/imdewan/magpie.git"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "dompurify": "^3.5.3",
+    "geist": "^1.10.0",
+    "hash-wasm": "^4.13.0",
+    "hono": "^5.0.7",
+    "imapflow": "^2.16.0",
+    "nodemailer": "^11.4.1",
+    "postgres": "^4.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/smtp-server": "^3.5.13",
+    "@vitejs/plugin-react": "^6.4.0",
+    "esbuild": "^0.28.2",
+    "smtp-server": "^3.23.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

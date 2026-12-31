@@ -1,0 +1,352 @@
+import { createHash, randomBytes } from "node:crypto";
+import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { stream } from "hono/streaming";
+import type { Config, MailAccess, MailOp, Outgoing, OutgoingAttachment, SyncRequest } from "../shared/types.ts";
+import { type AgentDeps, cleanScopes, type VaultStore } from "./agents/access.ts";
+import { mcpRoutes, origin } from "./agents/mcp.ts";
+import { oauthRoutes } from "./agents/oauth.ts";
+import { authRoutes, clientIp, putVault, sessionUser } from "./auth.ts";
+import { allow, type Db } from "./db.ts";
+import { body, type Json } from "./http.ts";
+import { discover } from "./mail/discover.ts";
+import { MailError } from "./mail/errors.ts";
+import { fetchBodies, fetchPart, listFolders, olderHeaders, performOps, searchMail, syncFolders } from "./mail/imap.ts";
+import { exchange, OAUTH, oauthClients, renewedRefresh } from "./mail/oauth-token.ts";
+import { saveDraft, sendMail, verifySmtp } from "./mail/smtp.ts";
+import { pinnedFetch } from "./pinned.ts";
+
+export const VERSION = "0.1.0";
+
+export type AppOptions = {
+  mode: Config["mode"];
+  db: Db | null;
+  /** Signs things that must survive a restart. Hosted: from the environment. */
+  secret: string;
+  publicUrl?: string;
+  vaults?: VaultStore;
+  syncServer?: string;
+  bridge?: Config["bridge"];
+  mcpUrl?: string;
+};
+
+/** The database as the vault store: the hosted case. */
+export function dbVaults(db: Db): VaultStore {
+  return {
+    async get(userId) {
+      const [row] = await db.all<{ version: number; data: string }>("select version, data from vaults where user_id = $1", [userId]);
+      return row ? { version: Number(row.version), data: row.data } : null;
+    },
+    put: (userId, base, data) => putVault(db, userId, base, data),
+  };
+}
+
+const isAccess = (a: unknown): a is MailAccess => {
+  const x = a as MailAccess;
+  const ep = (e: MailAccess["imap"]) => !!e && typeof e.host === "string" && Number.isInteger(e.port) && ["tls", "starttls", "none"].includes(e.security);
+  return !!x && ep(x.imap) && ep(x.smtp) && !!x.auth && typeof x.auth.user === "string" && (x.auth.type === "password" ? typeof x.auth.pass === "string" : typeof x.auth.refresh === "string");
+};
+
+function accessOf(b: Json): MailAccess {
+  if (!isAccess(b.access)) throw new MailError("refused", "The account details were incomplete.");
+  return b.access;
+}
+
+const numbers = (v: unknown, max: number): number[] => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, max) : []);
+const cleanPath = (v: unknown): string => {
+  if (typeof v !== "string" || !v || v.length > 1000 || /[\r\n\0]/.test(v)) throw new MailError("missing", "That folder name is not valid.");
+  return v;
+};
+
+export function createApp(options: AppOptions): Hono {
+  const { mode, db, secret } = options;
+  const app = new Hono();
+  const hosted = mode === "web";
+
+  app.onError((err, c) => {
+    if (err instanceof MailError) {
+      const status = { auth: 401, blocked: 403, missing: 404, refused: 400, timeout: 504, connect: 502, server: 502 }[err.code] as 400;
+      return c.json({ error: err.message, code: err.code }, status);
+    }
+    // Never log the request: it can hold account passwords.
+    console.error("request failed", c.req.method, new URL(c.req.url).pathname, err.name, err.message.slice(0, 200));
+    return c.json({ error: "Something went wrong on the server. Try again." }, 500);
+  });
+
+  app.use("*", async (c, next) => {
+    await next();
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("Referrer-Policy", "no-referrer");
+    if (c.req.path.startsWith("/api/")) c.header("Cache-Control", "no-store");
+  });
+
+  const config: Omit<Config, "mcp"> = {
+    version: VERSION,
+    mode,
+    sync: !!db,
+    ...(options.syncServer ? { syncServer: options.syncServer } : {}),
+    oauth: { google: !!oauthClients().google, microsoft: !!oauthClients().microsoft },
+    maxAttachmentBytes: hosted ? (db ? 20 : 3) * 1024 * 1024 : 25 * 1024 * 1024,
+    ...(options.bridge ? { bridge: options.bridge } : {}),
+  };
+  app.get("/api/config", (c) => c.json({ ...config, mcp: options.mcpUrl ?? `${origin(c, options.publicUrl)}/mcp` } satisfies Config));
+
+  /* Only this app's own pages may use the API. The custom header cannot be sent cross-site without permission. */
+  app.use("/api/*", async (c, next) => {
+    if (c.req.path.startsWith("/api/tools/") || c.req.path === "/api/config" || c.req.path.startsWith("/api/oauth/callback/")) return next();
+    if (c.req.header("x-magpie") !== "1") return c.json({ error: "This address is for the Magpie app." }, 403);
+    return next();
+  });
+  app.use("/api/*", bodyLimit({ maxSize: hosted ? 12 * 1024 * 1024 : 80 * 1024 * 1024, onError: (c) => c.json({ error: "That is too large to send from here." }, 413) }));
+
+  const agents: AgentDeps | null = db ? { db, vaults: options.vaults ?? dbVaults(db), publicUrl: options.publicUrl } : null;
+  if (db) app.route("/api", authRoutes(db, secret));
+  if (agents) {
+    app.route("/", mcpRoutes(agents));
+    app.route("/", oauthRoutes(agents));
+  }
+
+  /* Mail. The account details arrive with each request, are used, and are forgotten. */
+
+  const recent = new Map<string, { n: number; until: number }>();
+  const mail = new Hono<{ Variables: { user: string } }>();
+  mail.use("*", async (c, next) => {
+    if (hosted) {
+      const user = db ? await sessionUser(c, db) : null;
+      if (db && !user) return c.json({ error: "Sign in first.", code: "session" }, 401);
+      const key = user ?? clientIp(c);
+      const now = Date.now();
+      const slot = recent.get(key);
+      if (!slot || slot.until < now) {
+        if (recent.size > 5000) recent.clear();
+        recent.set(key, { n: 1, until: now + 60_000 });
+      } else if (++slot.n > 600) return c.json({ error: "Too many requests. Magpie will try again in a minute." }, 429);
+      c.set("user", key);
+    }
+    await next();
+  });
+
+  /** Tell the app when a sign-in token was replaced, so its vault keeps the current one. */
+  const reply = (c: Context, access: MailAccess, data: unknown) => {
+    const next = renewedRefresh(access.auth);
+    if (next) c.header("X-Renewed-Auth", next);
+    return c.json(data as Json);
+  };
+
+  mail.post("/discover", async (c) => {
+    const email = String((await body(c)).email ?? "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new MailError("refused", "Enter a full email address.");
+    return c.json(await discover(email));
+  });
+
+  mail.post("/probe", async (c) => {
+    const access = accessOf(await body(c));
+    if (hosted && db && !(await allow(db, `probe:${c.get("user")}`, 40, 900_000))) return c.json({ error: "Too many tries. Wait a few minutes and try again." }, 429);
+    const [folders] = await Promise.all([listFolders(access, "live"), verifySmtp(access)]);
+    return reply(c, access, { folders });
+  });
+
+  mail.post("/folders", async (c) => {
+    const access = accessOf(await body(c));
+    return reply(c, access, { folders: await listFolders(access) });
+  });
+
+  mail.post("/sync", async (c) => {
+    const b = await body(c);
+    const access = accessOf(b);
+    const reqs = (Array.isArray(b.folders) ? b.folders : []).slice(0, 30).map((f: SyncRequest) => ({ path: cleanPath(f.path), state: f.state, limit: Math.min(500, Number(f.limit) || 100) }));
+    return reply(c, access, { results: await syncFolders(access, reqs) });
+  });
+
+  mail.post("/older", async (c) => {
+    const b = await body(c);
+    const access = accessOf(b);
+    return reply(c, access, await olderHeaders(access, cleanPath(b.path), Number(b.before) || 0, Math.min(500, Number(b.limit) || 200)));
+  });
+
+  mail.post("/bodies", async (c) => {
+    const b = await body(c);
+    const access = accessOf(b);
+    return reply(c, access, { bodies: await fetchBodies(access, cleanPath(b.path), numbers(b.uids, 50), b.ahead ? "sync" : "live") });
+  });
+
+  mail.post("/part", async (c) => {
+    const b = await body(c);
+    const access = accessOf(b);
+    if (!/^[0-9.]{1,40}$/.test(String(b.part))) throw new MailError("missing", "That attachment is not valid.");
+    const file = await fetchPart(access, cleanPath(b.path), Number(b.uid), String(b.part));
+    // Always a download, never a page: a hostile attachment must not run as part of this site.
+    c.header("Content-Type", "application/octet-stream");
+    c.header("Content-Disposition", "attachment");
+    c.header("Content-Security-Policy", "sandbox; default-src 'none'");
+    return stream(c, async (s) => {
+      for (let i = 0; i < file.data.length; i += 256 * 1024) await s.write(file.data.subarray(i, i + 256 * 1024) as Uint8Array<ArrayBuffer>);
+    });
+  });
+
+  mail.post("/ops", async (c) => {
+    const b = await body(c);
+    const access = accessOf(b);
+    const ops = (Array.isArray(b.ops) ? b.ops : []).slice(0, 100).map((o: MailOp) => ({ ...o, path: cleanPath(o.path), uids: numbers(o.uids, 2000) }));
+    return reply(c, access, { results: await performOps(access, ops) });
+  });
+
+  mail.post("/search", async (c) => {
+    const b = await body(c);
+    const access = accessOf(b);
+    return reply(c, access, { results: await searchMail(access, b.terms ?? {}, [], Math.min(100, Number(b.limit) || 50)) });
+  });
+
+  type Uploaded = OutgoingAttachment & { upload?: { id: string; key: string; parts: number } };
+  async function collect(m: Outgoing, user: string): Promise<Outgoing> {
+    const attachments: OutgoingAttachment[] = [];
+    for (const a of (m.attachments ?? []) as Uploaded[]) {
+      if (!a.upload) {
+        attachments.push(a);
+        continue;
+      }
+      if (!db) throw new MailError("refused", "Large attachments need the desktop app here.");
+      const rows = await db.all<{ data: string }>("select data from uploads where id = $1 and user_id = $2 order by idx", [a.upload.id, user]);
+      if (rows.length !== a.upload.parts) throw new MailError("missing", `${a.name} did not finish uploading. Attach it again.`);
+      const key = await crypto.subtle.importKey("raw", Buffer.from(a.upload.key, "base64url"), "AES-GCM", false, ["decrypt"]);
+      const parts = await Promise.all(
+        rows.map(async (r) => {
+          const raw = Buffer.from(r.data, "base64");
+          return Buffer.from(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.subarray(0, 12) }, key, raw.subarray(12)));
+        }),
+      );
+      attachments.push({ name: a.name, type: a.type, size: a.size, data: Buffer.concat(parts).toString("base64") });
+    }
+    return { ...m, attachments };
+  }
+  const dropUploads = async (m: Outgoing, user: string) => {
+    for (const a of (m.attachments ?? []) as Uploaded[]) if (a.upload && db) await db.run("delete from uploads where id = $1 and user_id = $2", [a.upload.id, user]);
+  };
+
+  /** Attachments larger than one request are sent in pieces, each encrypted in the browser first. */
+  mail.post("/upload", async (c) => {
+    if (!db) return c.json({ error: "Large attachments need the desktop app here." }, 400);
+    const b = await body(c);
+    if (typeof b.id !== "string" || typeof b.data !== "string" || !(b.idx >= 0 && b.idx < 12)) return c.json({ error: "Something was missing. Try again." }, 400);
+    await db.run("insert into uploads (id, idx, user_id, data, created_at) values ($1, $2, $3, $4, $5) on conflict (id, idx) do nothing", [b.id.slice(0, 40), b.idx, c.get("user") ?? "local", b.data, Date.now()]);
+    return c.json({ ok: true });
+  });
+
+  mail.post("/send", async (c) => {
+    const b = await body(c);
+    const access = accessOf(b);
+    const user = c.get("user") ?? "local";
+    if (hosted && db && !(await allow(db, `send:${user}`, 200, 3600_000))) return c.json({ error: "That is a lot of mail in one hour. Wait a while before sending more." }, 429);
+    const result = await sendMail(access, await collect(b.message, user), !!b.fileSent);
+    await dropUploads(b.message, user);
+    return reply(c, access, result);
+  });
+
+  mail.post("/draft", async (c) => {
+    const b = await body(c);
+    const access = accessOf(b);
+    const saved = await saveDraft(access, await collect(b.message, c.get("user") ?? "local"));
+    if (b.replace?.uid) await performOps(access, [{ op: "delete", path: cleanPath(b.replace.path), uids: numbers([b.replace.uid], 1) }]);
+    return reply(c, access, saved);
+  });
+
+  mail.post("/unsubscribe", async (c) => {
+    const b = await body(c);
+    const res = await pinnedFetch(String(b.url), { method: "POST", body: "List-Unsubscribe=One-Click", headers: { "content-type": "application/x-www-form-urlencoded" }, maxBytes: 2048 });
+    return c.json({ ok: res.status < 400 });
+  });
+  app.route("/api/mail", mail);
+
+  /* Connecting an account through Google or Microsoft */
+
+  app.post("/api/oauth/start", async (c) => {
+    if (hosted && db && !(await sessionUser(c, db))) return c.json({ error: "Sign in first." }, 401);
+    const b = await body(c);
+    const provider = b.provider as "google" | "microsoft";
+    const client = oauthClients()[provider];
+    if (!client) return c.json({ error: "That sign-in is not set up on this server." }, 400);
+    const state = randomBytes(16).toString("base64url");
+    const verifier = randomBytes(32).toString("base64url");
+    const redirect = `${origin(c, options.publicUrl)}/api/oauth/callback/${provider}`;
+    setCookie(c, "magpie_oauth", JSON.stringify({ state, verifier, redirect }), { httpOnly: true, sameSite: "Lax", secure: redirect.startsWith("https:"), path: "/api/oauth", maxAge: 600 });
+    const url = new URL(OAUTH[provider].authorize);
+    url.search = new URLSearchParams({
+      client_id: client.id, redirect_uri: redirect, response_type: "code", scope: OAUTH[provider].scope, state,
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+      ...(b.email ? { login_hint: String(b.email) } : {}), ...OAUTH[provider].extra,
+    }).toString();
+    return c.json({ url: url.toString() });
+  });
+
+  app.get("/api/oauth/callback/:provider", async (c) => {
+    const provider = c.req.param("provider") as "google" | "microsoft";
+    const page = (data: unknown) => {
+      // The result goes only to the window that opened this one, on this same site.
+      const nonce = randomBytes(12).toString("base64url");
+      c.header("Content-Security-Policy", `default-src 'none'; script-src 'nonce-${nonce}'`);
+      deleteCookie(c, "magpie_oauth", { path: "/api/oauth" });
+      const json = JSON.stringify(data).replace(/</g, "\\u003c");
+      return c.html(`<!doctype html><title>Magpie</title><p>You can close this window.</p><script nonce="${nonce}">new BroadcastChannel("magpie-oauth").postMessage(${json});window.close()</script>`);
+    };
+    let kept: { state: string; verifier: string; redirect: string };
+    try {
+      kept = JSON.parse(getCookie(c, "magpie_oauth") ?? "");
+    } catch {
+      return page({ error: "That sign-in took too long. Try again." });
+    }
+    if (c.req.query("error") || c.req.query("state") !== kept.state || !(provider in OAUTH)) return page({ error: "The sign-in was cancelled." });
+    const json = await exchange(provider, { grant_type: "authorization_code", code: c.req.query("code") ?? "", redirect_uri: kept.redirect, code_verifier: kept.verifier });
+    if (typeof json.refresh_token !== "string") return page({ error: "No lasting access was granted. Remove Magpie from your account's connected apps and try again." });
+    const claims = JSON.parse(Buffer.from(String(json.id_token).split(".")[1] ?? "", "base64url").toString("utf8") || "{}");
+    return page({ ok: true, state: kept.state, provider, refresh: json.refresh_token, email: claims.email ?? claims.preferred_username ?? "", name: claims.name ?? "" });
+  });
+
+  /* Agents, as the app manages them */
+
+  if (db) {
+    const own = async (c: Context) => sessionUser(c, db);
+    app.get("/api/agents", async (c) => {
+      const user = await own(c);
+      if (!user) return c.json({ error: "Sign in first." }, 401);
+      const rows = await db.all<Json>("select id, name, scopes, profiles, via, created_at, last_used from agents where user_id = $1 order by created_at desc", [user]);
+      const events = await db.all<Json>(
+        "select e.id, e.agent_id, e.at, e.tool, e.summary, e.ok, a.name from agent_events e left join agents a on a.id = e.agent_id where e.user_id = $1 order by e.at desc limit 50",
+        [user],
+      );
+      return c.json({
+        agents: rows.map((r) => ({ id: r.id, name: r.name, scopes: JSON.parse(r.scopes), profiles: JSON.parse(r.profiles), via: r.via, createdAt: Number(r.created_at), lastUsed: r.last_used ? Number(r.last_used) : null })),
+        events: events.map((e) => ({ id: e.id, agentId: e.agent_id, agentName: e.name ?? "Removed agent", at: Number(e.at), tool: e.tool, summary: e.summary, ok: !!e.ok })),
+      });
+    });
+    app.post("/api/agents", async (c) => {
+      const user = await own(c);
+      if (!user) return c.json({ error: "Sign in first." }, 401);
+      const b = await body(c);
+      if (typeof b.hash !== "string" || typeof b.wrap !== "string" || !b.name) return c.json({ error: "Give the agent a name." }, 400);
+      const id = randomBytes(9).toString("base64url");
+      await db.run("insert into agents (id, user_id, name, scopes, profiles, via, created_at) values ($1, $2, $3, $4, $5, 'key', $6)", [
+        id, user, String(b.name).slice(0, 60), JSON.stringify(cleanScopes(b.scopes)), JSON.stringify(Array.isArray(b.profiles) ? b.profiles.map(String).slice(0, 50) : []), Date.now(),
+      ]);
+      await db.run("insert into agent_tokens (hash, agent_id, kind, wrap, expires_at) values ($1, $2, 'key', $3, null)", [b.hash, id, b.wrap]);
+      return c.json({ id });
+    });
+    app.patch("/api/agents/:id", async (c) => {
+      const user = await own(c);
+      if (!user) return c.json({ error: "Sign in first." }, 401);
+      const b = await body(c);
+      await db.run("update agents set scopes = $1, profiles = $2 where id = $3 and user_id = $4", [JSON.stringify(cleanScopes(b.scopes)), JSON.stringify(Array.isArray(b.profiles) ? b.profiles.map(String) : []), c.req.param("id"), user]);
+      return c.json({ ok: true });
+    });
+    app.delete("/api/agents/:id", async (c) => {
+      const user = await own(c);
+      if (!user) return c.json({ error: "Sign in first." }, 401);
+      const gone = await db.run("delete from agents where id = $1 and user_id = $2", [c.req.param("id"), user]);
+      if (gone) await db.run("delete from agent_tokens where agent_id = $1", [c.req.param("id")]);
+      return c.json({ ok: true });
+    });
+  }
+
+  app.all("/api/*", (c) => c.json({ error: "There is nothing at this address." }, 404));
+  return app;
+}
