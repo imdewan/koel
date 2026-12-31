@@ -1,0 +1,25 @@
+# Koel
+
+> Koel is a free, open source email app for all of a person's accounts at once: Gmail, Outlook, iCloud, Zoho, Yahoo, Fastmail and any other address with IMAP. It runs on the web and on Mac, Windows and Linux. AI agents can connect to it over MCP or a plain HTTP API, with a key the person controls.
+
+Koel does not give out new email addresses. Mail stays with the person's own provider. Accounts and settings are kept in a vault that is encrypted on the person's device, and the server cannot open it.
+
+## For people
+
+- [Front page](https://koel.email/): what it does, and answers to common questions
+- [Download](https://koel.email/download): the desktop app
+- [Security](https://koel.email/security): how mail and logins are protected, and where that ends
+- [Privacy](https://koel.email/privacy): what is stored and who else is involved
+- [Terms](https://koel.email/terms)
+
+## For agents
+
+- [Connect an agent](https://koel.email/agents): steps for each agent, the tools, and what each one needs
+- MCP address: https://koel.email/mcp (sign in with OAuth, or send a key the person made in Settings, Agents)
+- [OpenAPI description](https://koel.email/openapi.json): the same tools over plain HTTP
+
+An agent sees only the profiles it was given. Sending mail is off unless the person turns it on.
+
+## Code
+
+- [Source on GitHub](https://github.com/imdewan/koel): Apache 2.0

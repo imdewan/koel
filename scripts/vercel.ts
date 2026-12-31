@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 import { openPostgres } from "../server/db/index.ts";
 import { SECURITY_HEADERS } from "../server/env.ts";
-import { pages } from "./site.ts";
+import { around, pages } from "./site.ts";
 
 const out = ".vercel/output";
 const fn = `${out}/functions/server.func`;
@@ -13,7 +13,7 @@ mkdirSync(fn, { recursive: true });
 const { KOEL_SITE, VERCEL_GIT_REPO_OWNER } = process.env;
 const site = KOEL_SITE ? KOEL_SITE === "1" : VERCEL_GIT_REPO_OWNER === "imdewan";
 const names = pages();
-const extra = new RegExp(`^dist/((${names.join("|")})\\.html|home\\.js|robots\\.txt|sitemap\\.xml|og\\.png|shot[^/]*|assets/site.*)$`);
+const extra = new RegExp(`^dist/(${around()})$`);
 cpSync("dist", `${out}/static`, { recursive: true, filter: (f) => site || !extra.test(f) });
 
 await build({
