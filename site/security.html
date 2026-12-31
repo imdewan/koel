@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en" class="site">
+  <head>
+    <title>How Koel protects your mail</title>
+    <meta name="description" content="Your master password never leaves your device, your vault is encrypted before it reaches the server, and the code is public. What that means, and where it ends." />
+    <link rel="canonical" href="https://koel.email/security" />
+    <meta property="og:title" content="How Koel protects your mail" />
+    <meta property="og:description" content="Your master password never leaves your device, your vault is encrypted before it reaches the server, and the code is public. What that means, and where it ends." />
+    <meta property="og:image" content="https://koel.email/og.png" />
+    <meta property="og:url" content="https://koel.email/security" />
+    <meta name="twitter:card" content="summary_large_image" />
+<!-- include:head -->
+  </head>
+  <body>
+<!-- include:header -->
+    <main id="main">
+      <div class="page">
+        <h1>How your mail is protected</h1>
+        <p class="lead">Koel holds the logins to all your email, so it is built to know as little as possible. This page says how, and also where that ends.</p>
+        <div class="text">
+          <section aria-labelledby="short">
+            <h2 id="short">The short version</h2>
+            <div>
+              <ul>
+              <li>Your master password never leaves your device.</li>
+              <li>Your accounts and settings are encrypted before they reach us. We cannot open them.</li>
+              <li>Our server fetches your mail with a login your device sends along each time. It stores neither the login nor the mail.</li>
+              <li>The code is public, so you do not have to believe any of this. <a href="https://github.com/imdewan/koel">Read it</a>.</li>
+              </ul>
+            </div>
+          </section>
+          <section aria-labelledby="password">
+            <h2 id="password">Your master password</h2>
+            <div>
+              <p>When you type it, your device turns it into two separate keys with Argon2id (64 MB of memory, three passes), a method made to be slow for anyone who tries to guess.</p>
+              <p>One key proves to the server that it is you. The server stores only a hash of it. The other key opens your vault, and it stays on your device.</p>
+              <p>"Continue with Google" replaces typing your email address. It does not replace the master password, and Google never sees it.</p>
+            </div>
+          </section>
+          <section aria-labelledby="vault">
+            <h2 id="vault">Your vault</h2>
+            <div>
+              <p>The vault holds your email accounts and their passwords, profiles, snippets, rules, reminders and settings. It is encrypted with AES-256 on your device, using a random key that only your password, your recovery key or an agent you approved can unlock.</p>
+              <p>The server keeps the encrypted copy so that you can sign in from another device. If somebody stole our database, they would get vaults they cannot open.</p>
+              <p>You see the recovery key once, when you start. If you lose it and forget your password, nobody can help you back in. Your mail stays safe with your provider, and you can start Koel again.</p>
+            </div>
+          </section>
+          <section aria-labelledby="travel">
+            <h2 id="travel">How your mail travels</h2>
+            <div>
+              <p>Browsers cannot talk to mail servers directly, so our server does it for them. Your device sends the login for one account together with the request. The server connects to your provider, passes on the answer, and forgets both. Passwords and messages are never stored or written to a log.</p>
+              <p>Connections between your device, Koel and your provider are always encrypted. Koel refuses mail servers that do not offer it.</p>
+              <p>This is the one point where you have to trust the server while it works. If you would rather not, use the <a href="/download">desktop app</a>, which talks to your mail providers directly, or <a href="https://github.com/imdewan/koel#run-it">run Koel on a server of your own</a>.</p>
+            </div>
+          </section>
+          <section aria-labelledby="device">
+            <h2 id="device">On your device</h2>
+            <div>
+              <p>Recent mail is kept in your browser so that it opens at once and works offline. It is encrypted with the key from your vault. "Lock now" in Settings closes it until you type your password again, and you can have Koel lock itself after a while.</p>
+              <p>Until it is locked, anyone who can use your unlocked device can open Koel, as with any app you stay signed in to. Signing out erases everything Koel kept on that device.</p>
+            </div>
+          </section>
+          <section aria-labelledby="mail">
+            <h2 id="mail">The mail you open</h2>
+            <div>
+              <p>Emails are shown in a sealed frame where no script can run. Tracking pixels that Koel recognises are removed. Other pictures load from the sender's server, which can tell them that you opened the message. You can turn that off in Settings, and Koel then asks first.</p>
+              <p>A white check mark means that your provider confirmed the sender's address and an independent authority checked that they own the logo. A gold one means that the address is confirmed and the company is on <a href="https://github.com/imdewan/koel/blob/main/shared/known.ts">our public list</a>.</p>
+            </div>
+          </section>
+          <section aria-labelledby="agents">
+            <h2 id="agents">Agents</h2>
+            <div>
+              <p>Each agent has its own key, and only that key opens its copy of the vault. We store a hash of it. An agent sees the profiles you picked and nothing else, and it can only send mail if you allowed it. <a href="/agents">More about agents</a></p>
+            </div>
+          </section>
+          <section aria-labelledby="limits">
+            <h2 id="limits">What Koel cannot do</h2>
+            <div>
+              <ul>
+              <li>It cannot protect a device that already has harmful software on it.</li>
+              <li>It cannot help if somebody knows your master password. Do not use it anywhere else.</li>
+              <li>Your mail is as private as your email provider makes it. Koel does not change how they store it.</li>
+              <li>Koel has not been checked by an outside security firm.</li>
+              </ul>
+            </div>
+          </section>
+          <section aria-labelledby="report">
+            <h2 id="report">Found a problem?</h2>
+            <div>
+              <p>Please report it in private first, through <a href="https://github.com/imdewan/koel/security/advisories/new">GitHub's security form</a>, so that it can be fixed before others read about it.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+<!-- include:footer -->
+  </body>
+</html>

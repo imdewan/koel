@@ -32,14 +32,14 @@ export function Connect({ query, onDone }: { query: string; onDone: () => void }
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     if (q.get("state")) url.searchParams.set("state", q.get("state")!);
     setSent(params.code ? "yes" : "no");
-    // On the desktop the agent is waiting in a browser or another app, never in this window. A "no" is only
-    // told to a web address: a stranger must not get to open one of the person's apps by being turned down.
-    if (window.koel) {
-      if (params.code || /^https?:$/.test(url.protocol)) window.koel.openExternal(url.toString());
-    }
+    // A "no" is only told to a web address: a stranger must not get to open one of the person's apps by being turned down.
+    if (!params.code && !/^https?:$/.test(url.protocol)) return;
+    // On the desktop the agent is waiting in a browser or another app, never in this window.
+    if (window.koel) window.koel.openExternal(url.toString());
     else location.href = url.toString();
   };
   const approve = async () => {
+    if (!pass) return setError("Type your master password.");
     setBusy(true);
     setError(null);
     try {
@@ -64,8 +64,8 @@ export function Connect({ query, onDone }: { query: string; onDone: () => void }
         <p className="lead">{client.verified ? `This request comes from ${client.verified}.` : "This name was given by the agent itself."} You will return to {client.returnsTo}. Only continue if you started this.</p>
         <ScopePicker scopes={scopes} onChange={setScopes} />
         <ProfilePicker picked={profiles} onChange={setProfiles} />
-        <PasswordField label="Master password" value={pass} onChange={setPass} autoComplete="current-password" autoFocus error={error} hint="Needed so the agent can open your encrypted accounts. The agent never sees it." />
-        <div className="sheet-foot start"><Button kind="solid" size="l" type="submit" busy={busy} disabled={!pass}>Allow</Button><Button size="l" onClick={() => back({ error: "access_denied" })}>Do not allow</Button></div>
+        <PasswordField label="Master password" value={pass} onChange={(v) => { setPass(v); setError(null); }} autoComplete="current-password" autoFocus error={error} hint="Needed so the agent can open your encrypted accounts. The agent never sees it." />
+        <div className="sheet-foot start"><Button kind="solid" size="l" type="submit" busy={busy}>Allow</Button><Button size="l" onClick={() => back({ error: "access_denied" })}>Do not allow</Button></div>
       </form>
     </main>
   );

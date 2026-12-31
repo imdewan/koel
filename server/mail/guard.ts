@@ -26,10 +26,11 @@ export function isPublicAddress(ip: string): boolean {
 const MAIL_PORTS = new Set([143, 993, 465, 587, 2525]);
 
 let allowPrivate = false;
-/** The desktop app talks to whatever its owner points it at, Proton Bridge included. A public server does not. */
+/** The desktop app, or a server on your own computer, may talk to whatever you point it at, Proton Bridge included. A public server may not. */
 export function setAllowPrivate(value: boolean): void {
   allowPrivate = value;
 }
+export const allowsPrivate = (): boolean => allowPrivate;
 
 export type Target = { host: string; port: number; servername: string; local: boolean };
 

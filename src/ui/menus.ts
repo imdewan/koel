@@ -1,4 +1,4 @@
-import type { AttachmentInfo } from "../../shared/types.ts";
+import type { AttachmentInfo, Profile } from "../../shared/types.ts";
 import { aiShown, summarize, withAi } from "../lib/ai.ts";
 import { markAllRead, markDone, remind, returnToInbox, sortSender, spam, toggleRead, toggleStar, trash, unsubscribe } from "../lib/actions.ts";
 import { composeTo } from "../lib/boot.ts";
@@ -146,6 +146,7 @@ function accountMenu(id: string): MenuContent | null {
   const { accountId, syncing } = ui.get();
   const state = syncing[id];
   const profiles = sortedProfiles();
+  const mine = profiles.find((p) => p.id === a.profileId);
   const settle = (profileId: string) => update((v) => { const x = v.accounts.find((y) => y.id === id); if (x) Object.assign(x, { profileId, t: Date.now() }); });
   return {
     title: a.email,
@@ -163,6 +164,11 @@ function accountMenu(id: string): MenuContent | null {
           toast(`${a.email} is in ${p.name} now`, { undo: () => settle(a.profileId) });
         } })),
       } as MenuItem] : []),
+      ...(a.picture && mine && !(mine.look === "photo" && mine.photo === id) ? [{ label: `Use its photo for ${mine.name}`, icon: "user", run: () => {
+        const wear = (look: Profile["look"], photo: Profile["photo"]) => update((v) => { const p = v.profiles.find((x) => x.id === mine.id); if (p) Object.assign(p, { look, photo, t: Date.now() }); });
+        wear("photo", id);
+        toast(`${mine.name} wears the photo of ${a.email} now`, { undo: () => wear(mine.look, mine.photo) });
+      } } as MenuItem] : []),
       { label: "Copy address", icon: "copy", run: () => copyText(a.email) },
       { label: "Account settings", icon: "settings", run: () => ui.set({ settings: "accounts", overlay: null }) },
     ],

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en" class="site">
+  <head>
+    <title>Koel for Mac, Windows and Linux</title>
+    <meta name="description" content="The same Koel in a window of its own. New mail arrives the moment it lands, and your login can stay on your own computer." />
+    <link rel="canonical" href="https://koel.email/download" />
+    <meta property="og:title" content="Koel for Mac, Windows and Linux" />
+    <meta property="og:description" content="The same Koel in a window of its own. New mail arrives the moment it lands, and your login can stay on your own computer." />
+    <meta property="og:image" content="https://koel.email/og.png" />
+    <meta property="og:url" content="https://koel.email/download" />
+    <meta name="twitter:card" content="summary_large_image" />
+<!-- include:head -->
+  </head>
+  <body>
+<!-- include:header -->
+    <main id="main">
+      <div class="page">
+        <h1>Koel for your computer</h1>
+        <p class="lead">The same app in a window of its own. New mail arrives the moment it lands, and your login can stay on this computer only.</p>
+        <ul class="gets">
+          <li><span><b>Mac</b>Apple silicon, M1 and newer. macOS 13 or later</span><a class="btn line" href="https://github.com/imdewan/koel/releases/latest/download/Koel-mac-arm64.dmg" aria-label="Download for Macs with Apple silicon">Download</a></li>
+          <li><span><b>Mac</b>Intel. macOS 13 or later</span><a class="btn line" href="https://github.com/imdewan/koel/releases/latest/download/Koel-mac-x64.dmg" aria-label="Download for Macs with an Intel chip">Download</a></li>
+          <li><span><b>Windows</b>10 and 11, 64-bit</span><a class="btn line" href="https://github.com/imdewan/koel/releases/latest/download/Koel-windows-x64.exe" aria-label="Download for Windows">Download</a></li>
+          <li><span><b>Linux</b>AppImage, for most systems</span><a class="btn line" href="https://github.com/imdewan/koel/releases/latest/download/Koel-linux-x86_64.AppImage" aria-label="Download the AppImage for Linux">Download</a></li>
+          <li><span><b>Linux</b>deb, for Debian and Ubuntu</span><a class="btn line" href="https://github.com/imdewan/koel/releases/latest/download/Koel-linux-amd64.deb" aria-label="Download the deb package for Debian and Ubuntu">Download</a></li>
+        </ul>
+        <div class="text">
+          <section aria-labelledby="adds">
+            <h2 id="adds">What it adds</h2>
+            <div>
+              <ul>
+                <li>It keeps a line open to your mail providers, so new mail shows up at once.</li>
+                <li>Close the window and it stays in the menu bar or tray. Scheduled mail and reminders still happen.</li>
+                <li>On a Mac with Touch ID, your finger can unlock it.</li>
+                <li>It works with Proton Mail, through Proton's Bridge program on the same computer.</li>
+                <li>Agents on your computer, such as Claude Code, can use your mail without a server in between.</li>
+              </ul>
+            </div>
+          </section>
+          <section aria-labelledby="where">
+            <h2 id="where">Where your login is kept</h2>
+            <div>
+              <p>On this computer, unless you choose otherwise. The app then talks to your mail providers directly, and koel.email has no part in it.</p>
+              <p>To have the same login on your phone and in the browser, choose "Sync it instead" when you set up and type koel.email. Your vault is <a href="/security">encrypted before it leaves</a>.</p>
+            </div>
+          </section>
+          <section aria-labelledby="first">
+            <h2 id="first">Opening it the first time</h2>
+            <div>
+              <p>Apple and Microsoft charge developers for a certificate, and Koel does not have one yet. So your computer will warn you once.</p>
+              <p><b>Mac.</b> Open Koel, close the warning, then go to System Settings, Privacy &amp; Security, and choose Open Anyway.</p>
+              <p><b>Windows.</b> Choose More info, then Run anyway.</p>
+              <p>Only do this for a file you got from this page or from <a href="https://github.com/imdewan/koel/releases">our releases on GitHub</a>. Koel does not update itself yet, so new versions appear there too.</p>
+            </div>
+          </section>
+          <section aria-labelledby="build">
+            <h2 id="build">Or build it yourself</h2>
+            <div>
+              <p>With Node 24 or newer:</p>
+              <div class="code"><pre>git clone https://github.com/imdewan/koel
+cd koel
+npm install
+npm install --prefix desktop
+npm run desktop</pre></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+<!-- include:footer -->
+  </body>
+</html>

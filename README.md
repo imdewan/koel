@@ -1,34 +1,94 @@
-<p align="center"><img src="brand/icon.png" width="96" alt=""></p>
-<h1 align="center">Koel</h1>
-<p align="center">Every inbox. One login.<br>A fast, free, keyboard-first email client for all your accounts, on the web and the desktop, with a connector for AI agents.</p>
+<p align="center">
+  <a href="https://koel.email"><img src="brand/banner.png" width="100%" alt="Koel. Every inbox. One login."></a>
+</p>
 
-<p align="center"><img src="brand/screenshot.png" width="900" alt="The inbox: profiles on the left, tabs for important mail, other mail and news on top"></p>
+<p align="center">
+  A fast, free email app for all your accounts at once.<br>
+  Work and private stay apart, and AI agents get only the access you give them.
+</p>
 
-## What it does
+<p align="center">
+  <a href="https://koel.email"><b>Website</b></a> &nbsp;·&nbsp;
+  <a href="https://koel.email/app?demo"><b>Try the demo</b></a> &nbsp;·&nbsp;
+  <a href="#desktop-app"><b>Desktop app</b></a> &nbsp;·&nbsp;
+  <a href="#run-it"><b>Run your own</b></a> &nbsp;·&nbsp;
+  <a href="#agents"><b>Agents</b></a> &nbsp;·&nbsp;
+  <a href="SECURITY.md"><b>Security</b></a>
+</p>
 
-- **All your accounts behind one master login.** Gmail, Outlook, iCloud, Zoho, Yahoo, Fastmail and anything else that speaks IMAP.
-- **Profiles.** Keep work and private mail apart, or see everything together. Switch with <kbd>Ctrl</kbd> <kbd>1</kbd> to <kbd>9</kbd>.
-- **Fast.** Mail is kept encrypted on your device, so opening, moving and searching do not wait for a server. With 20,000 messages a key press shows in about 5 ms, a conversation in 16 ms and search results in 11 ms (measured on a MacBook).
-- **Keyboard first.** <kbd>⌘</kbd> <kbd>K</kbd> does everything, <kbd>?</kbd> lists the rest. Undo works on every action, including Send.
-- **Reminders, scheduled sending, snippets, unsubscribe, tabs** for important mail, other mail and newsletters.
-- **AI help, when you ask for it.** Sum up a conversation, draft a reply in your own tone, ask a question about your mail.
-- **Agents.** Claude, ChatGPT, Cursor, or anything that speaks MCP, OpenAPI or plain HTTP. Each agent gets its own key, and you choose its profiles and whether it may send.
-- **Verified senders.** A check mark when the sender's domain and logo hold up, and a gold one for well-known companies on [a list kept in this repository](shared/known.ts).
-- Works offline. Dark by default, light if you prefer.
+<p align="center">
+  <img src="brand/screenshot.png" width="100%" alt="The inbox. Profiles are on the left, and tabs for important mail, other mail and news are on top.">
+</p>
+
+## What you get
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="brand/profiles.png" alt="Two profiles, Work and Private, and Everything together">
+      <p><b>Profiles</b><br>Work and private mail stay apart, or come together in one list. Each has its own accounts, tabs, quiet hours and picture. Switch with <kbd>Ctrl</kbd> <kbd>1</kbd>.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="brand/reminders.png" alt="Typing next monday at 9 sets a reminder">
+      <p><b>Reminders in your own words</b><br>Type "next monday at 9" and the message comes back then. Sending later works the same way.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="brand/summary.png" alt="A long conversation in two sentences, with two things to do">
+      <p><b>AI help, when you ask</b><br>Sum up a conversation, draft a reply in your own tone, or ask a question about your mail. Nothing is sent to an AI until you agree.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="brand/senders.png" alt="A gold check for GitHub, a white one for a bank, and a warning about a sender who only pretends">
+      <p><b>Senders you can trust</b><br>A check mark when the sender's domain and logo hold up, and a gold one for companies on <a href="shared/known.ts">our list</a>. A warning when somebody pretends.</p>
+    </td>
+  </tr>
+</table>
+
+- **Every account.** Gmail, Outlook, iCloud, Zoho, Yahoo, Fastmail and anything else that speaks IMAP.
+- **Keyboard first.** <kbd>⌘</kbd> <kbd>K</kbd> does everything, <kbd>?</kbd> lists the rest, and undo works on every action, even Send.
+- **Fast.** Mail is kept encrypted on your device, so nothing waits for a server.
+- **The rest.** Tabs for important mail, other mail and news, snippets, one-press unsubscribe, right-click menus, offline use, dark and light.
+
+| With 20,000 messages | Time |
+| --- | --- |
+| Move to the next message | 5 ms |
+| Show search results | 12 ms |
+| Open a conversation | 15 ms |
+
+<sub>Measured in Chrome on a MacBook.</sub>
 
 ## How your mail is protected
 
-- Your master password never leaves your device. It makes a key (Argon2id) that encrypts a vault holding your accounts, settings and agents. The server stores the encrypted vault and cannot open it.
-- A **recovery key** is shown once when you start. Without it and without the password, nobody can open the vault, including whoever runs the server.
-- "Continue with Google" replaces typing your email. It does not replace the master password.
-- To reach your mail, the server connects to your provider with the login your device sends along with each request. It uses it for that request and does not store or log it.
-- **AI help sends the messages it needs to Google's Gemini**, only when you ask, and only after you agree once. With a key on Google's free tier, [Google uses what is sent to improve its products](https://aistudio.google.com/docs/pricing). With a paid key it does not. Use a paid key for real mail.
-- An agent you connect can read what you allow it to read. That goes to the company behind the agent.
-- Pictures and logos of senders are looked up by the server, so your address is not shown to them. Pictures of people can be turned off in Settings.
+- **Your master password never leaves your device.** It makes a key (Argon2id) that encrypts a vault with your accounts, settings and agents. The server keeps the encrypted vault and cannot open it.
+- **A recovery key** is shown once at the start. Without it and without the password, nobody can open the vault, including whoever runs the server.
+- **"Continue with Google"** replaces typing your email, not the master password.
+- **Reaching your mail.** Your device sends the login of your provider along with each request. The server uses it for that request and does not store or log it.
+- **AI help** sends the messages it needs to Google's Gemini, only when you ask. With a key on Google's free tier, [Google uses what is sent to improve its products](https://aistudio.google.com/docs/pricing). With a paid key it does not. Use a paid key for real mail.
+- **Agents** can read what you allow them to read. That goes to the company behind the agent.
+- **Pictures of senders** are looked up by the server, so your address is not shown to them. You can turn them off in Settings.
+
+Found a hole? [SECURITY.md](SECURITY.md) says how to report it.
+
+## Desktop app
+
+The same app in a window of its own, for Mac, Windows and Linux. It hears about new mail at once, keeps working from the menu bar or tray, unlocks with Touch ID, and works with Proton Mail through [Bridge](https://proton.me/mail/bridge). Your login stays on that computer unless you choose to sync it.
+
+Downloads are on [koel.email/download](https://koel.email/download) and under [Releases](https://github.com/imdewan/koel/releases). The app has no Apple or Microsoft certificate yet, so your computer warns you the first time. The download page shows how to open it.
+
+To build it from the code:
+
+```bash
+npm install
+npm install --prefix desktop
+npm run desktop
+```
+
+`npm run dist --prefix desktop` makes the installer for the system you are on. Pushing a tag such as `v0.1.0` builds all of them on GitHub and puts them in a draft release.
 
 ## Run it
 
-You need Node 24 or newer.
+You need [Node](https://nodejs.org) 24 or newer.
 
 ```bash
 npm install
@@ -36,31 +96,36 @@ npm run build
 npm start
 ```
 
-It opens at http://localhost:4180 and keeps its data in `./data`. For work on the code, run `npm run dev:api` and `npm run dev` side by side.
+It opens at http://localhost:4180 and keeps its data in `./data`. To work on the code, run `npm run dev:api` and `npm run dev` side by side.
+
+The app is at `/app`. Set `KOEL_SITE=1` to also serve the website you see at koel.email. Every setting is explained in [.env.example](.env.example).
 
 ### On Vercel with Neon
 
 1. Make a Postgres database at [neon.tech](https://neon.tech) and copy its **pooled** address.
 2. Import this repository at [vercel.com/new](https://vercel.com/new).
-3. Add `DATABASE_URL` and `KOEL_SECRET` (`openssl rand -base64 32`). The other settings are in [.env.example](.env.example).
+3. Add `DATABASE_URL` and `KOEL_SECRET` (make one with `openssl rand -base64 32`).
 4. Deploy. The build creates and updates the tables by itself.
 
-The function runs in Frankfurt (`fra1`). Set `KOEL_REGION` to [the region](https://vercel.com/docs/regions) closest to your database.
+It runs in Frankfurt (`fra1`). Set `KOEL_REGION` to [the region](https://vercel.com/docs/regions) closest to your database.
 
-### Desktop
+## Connect your accounts
 
-```bash
-npm run build && node scripts/desktop.ts
-cd desktop && npm install && npm run dist
-```
+| Provider | What it needs |
+| --- | --- |
+| Gmail | "Sign in with Google" after the setup below, or an [app password](https://myaccount.google.com/apppasswords) |
+| Outlook and Microsoft 365 | The Microsoft setup below |
+| iCloud | An [app-specific password](https://support.apple.com/102654) |
+| Zoho | IMAP turned on in Zoho's settings |
+| Proton | [Bridge](https://proton.me/mail/bridge) on the same computer, with the desktop app or your own Koel with `KOEL_ALLOW_PRIVATE=1` |
+| Anything else | Your address and password. Koel finds the servers, or you type them in |
 
-The desktop app talks to your mail provider directly and needs no server. It can sync with one if you want the same vault on the web.
+`KOEL_ALLOW_PRIVATE=1` lets Koel connect to addresses on your own network. Leave it off on a server that other people use.
 
-## Connect Google and Microsoft
+<details>
+<summary><b>Google setup</b></summary>
 
-Without this, Gmail works with an [app password](https://myaccount.google.com/apppasswords). Outlook and Microsoft 365 always need it.
-
-**Google**, at [console.cloud.google.com](https://console.cloud.google.com/apis/credentials):
+At [console.cloud.google.com](https://console.cloud.google.com/apis/credentials):
 
 1. Make a project and turn on the **Gmail API**.
 2. Fill in the consent screen. Add the scope `https://mail.google.com/` and yourself as a test user.
@@ -69,30 +134,33 @@ Without this, Gmail works with an [app password](https://myaccount.google.com/ap
    - `https://YOUR-ADDRESS/api/oauth/callback/google` for connecting Gmail
 4. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
-While the project is in "Testing", Google ends each Gmail connection after 7 days. Full Gmail access is a [restricted scope](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification): opening the app to the public needs Google's review.
+While the project is in "Testing", Google ends each Gmail connection after 7 days. Full Gmail access is a [restricted scope](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification), so opening the app to the public needs Google's review.
 
-**Microsoft**, at [entra.microsoft.com](https://entra.microsoft.com) under App registrations:
+</details>
+
+<details>
+<summary><b>Microsoft setup</b></summary>
+
+At [entra.microsoft.com](https://entra.microsoft.com), under App registrations:
 
 1. Register an app for accounts in any organization and personal accounts, with the **Web** redirect address `https://YOUR-ADDRESS/api/oauth/callback/microsoft`.
 2. Add the delegated permissions `IMAP.AccessAsUser.All`, `SMTP.Send` and `offline_access`.
 3. Make a client secret and set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`.
 
-**iCloud** needs an [app-specific password](https://support.apple.com/102654). **Zoho** needs IMAP turned on in its settings.
+</details>
 
-For desktop builds, use a Google client of type **Desktop app**, and a Microsoft client with the "Mobile and desktop" redirect address `http://localhost/api/oauth/callback/microsoft`. Set the `*_DESKTOP_*` values before building.
+## Agents
 
-## Connect an agent
-
-Open **Settings → Agents**. There are ready-made steps for the common ones. In short:
+**Settings → Agents** has steps for Claude, ChatGPT, Muse, Claude Code, Codex, Cursor, VS Code, Gemini CLI and Muse Code. You choose what each agent may do and which profiles it sees. Sending is off until you turn it on.
 
 | Your agent speaks | Use |
 | --- | --- |
 | MCP with sign-in | `https://YOUR-ADDRESS/mcp` |
-| MCP with a key | the same address with the header `Authorization: Bearer <key>` |
+| MCP with a key | The same address with the header `Authorization: Bearer <key>` |
 | OpenAPI | `https://YOUR-ADDRESS/openapi.json` |
 | Plain HTTP | `POST https://YOUR-ADDRESS/api/tools/<tool>` |
 
-Tools: `list_accounts`, `list_mail`, `search_mail`, `read_conversation`, `get_attachment`, `find_person`, `create_draft`, `send_email`, `organize_mail`, `remind_me`.
+The tools are `list_accounts`, `list_mail`, `search_mail`, `read_conversation`, `get_attachment`, `find_person`, `create_draft`, `send_email`, `organize_mail` and `remind_me`.
 
 ## How it is built
 
@@ -101,12 +169,13 @@ TypeScript throughout. React and Vite in the browser, one [Hono](https://hono.de
 | Folder | What is in it |
 | --- | --- |
 | `src` | The app people see |
-| `server` | Mail, sign-in, vault storage, agents, AI help |
+| `server` | Mail, sign-in, vault storage, agents and AI help |
 | `shared` | Encryption, the vault and its merging, types |
-| `desktop` | The Electron shell, which runs the same server inside the app |
+| `desktop` | The desktop app: the same server and app in a window |
+| `site` | The website: front page, download, agents, security, privacy and terms |
 | `drizzle` | Database migrations. After a change to `server/db`, run `npm run db:generate` |
 
-`npm run check` checks types. `npm test` runs the tests. They use a small mail server that stays on your machine:
+`npm run typecheck` checks the types and `npm test` runs the tests. They need a small mail server, which stays on your machine:
 
 ```bash
 docker run -d --name mail-test -e USER_PASSWORD=koel-test -p 127.0.0.1:41993:31993 dovecot/dovecot

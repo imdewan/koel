@@ -38,11 +38,24 @@ export type Account = MailAccess & {
   t: number;
 };
 
+/** Quiet enough to sit in a black and white app, and dark enough to carry a white letter. */
+export const LOOK_COLORS = { clay: "#b0563a", amber: "#96691a", moss: "#5b7a3a", teal: "#2c7a72", blue: "#3d6bab", violet: "#7760b0", rose: "#ad4d71" } as const;
+export type LookColor = keyof typeof LOOK_COLORS;
+export const LOOK_ICONS = ["work", "home", "office", "school", "code", "design", "shop", "money", "travel", "food", "music", "camera", "games", "heart", "nature", "star"] as const;
+export type LookIcon = (typeof LOOK_ICONS)[number];
+
 export type Profile = {
   id: Id;
   name: string;
   /** Seed for the profile's dithered tile. */
   seed: number;
+  /** What its picture is. Without this, the dithered tile. */
+  look?: "pixels" | "letter" | "icon" | "photo";
+  icon?: LookIcon;
+  /** For everything but a photo. Without this, black and white. */
+  color?: LookColor;
+  /** The account whose photo it wears. */
+  photo?: Id;
   order: number;
   /** Quiet hours: no notifications between these minutes of the day. */
   quiet?: { from: number; to: number; weekends: boolean };
@@ -231,6 +244,7 @@ export type Config = {
   mode: "web" | "desktop";
   /** Whether this server can hold encrypted vaults, so sign-in works on every device. */
   sync: boolean;
+  /** Desktop only: the server that keeps this login in sync, if there is one. */
   syncServer?: string;
   /** Which providers can add an email account by signing in. */
   oauth: { google: boolean; microsoft: boolean };
@@ -240,6 +254,8 @@ export type Config = {
   /** Whether this server has a Gemini key to share. */
   ai: boolean;
   mcp: string;
+  /** Whether this server may reach programs on its own computer, such as Proton's Bridge. */
+  nearby: boolean;
   /** Desktop only: how a local agent starts the bundled stdio bridge. */
   bridge?: { command: string; args: string[]; env: Record<string, string> };
 };

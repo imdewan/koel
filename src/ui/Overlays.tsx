@@ -11,7 +11,8 @@ import { useStore } from "../lib/store.ts";
 import { dismiss, go, toast, ui, type Toast } from "../lib/ui.ts";
 import { parseWhen, presets, fullDate } from "../lib/when.ts";
 import { AddAccount } from "./AddAccount.tsx";
-import { Button, cx, Field, Keys, Sheet, Tile, Toggle } from "./bits.tsx";
+import { Button, cx, Field, Keys, Sheet, Toggle } from "./bits.tsx";
+import { type Look, LookPicker, newSeed, ProfileButton } from "./Look.tsx";
 import { AiConsent, AskSheet } from "./Assist.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -222,13 +223,15 @@ function Shortcuts() {
 function ProfileSheet({ id }: { id: string | null }) {
   const had = vault().profiles.find((p) => p.id === id);
   const [name, setName] = useState(had?.name ?? "");
-  const [seed, setSeed] = useState(had?.seed ?? Math.floor(Math.random() * 9999));
+  const [look, setLook] = useState<Omit<Look, "name">>({ seed: had?.seed ?? newSeed(), look: had?.look, icon: had?.icon, color: had?.color, photo: had?.photo });
+  const accounts = useStore(session, (s) => s.vault.accounts);
+  const [error, setError] = useState<string | null>(null);
   const save = () => {
-    if (!name.trim()) return;
+    if (!name.trim()) return setError("Give it a name.");
     const pid = had?.id ?? newId("p");
     update((v) => {
       const t = Date.now();
-      const next: Profile = { ...(had ?? { order: Math.max(-1, ...v.profiles.map((p) => p.order)) + 1 }), id: pid, name: name.trim(), seed, t };
+      const next: Profile = { ...(had ?? { order: Math.max(-1, ...v.profiles.map((p) => p.order)) + 1 }), id: pid, name: name.trim(), ...look, t };
       if (had) v.profiles[v.profiles.findIndex((p) => p.id === pid)] = next;
       else v.profiles.push(next);
     });
@@ -244,10 +247,11 @@ function ProfileSheet({ id }: { id: string | null }) {
         <h2>{had ? "Edit profile" : "New profile"}</h2>
         <p className="lead">A profile keeps its accounts and tabs apart from the others.</p>
         <div className="profile-make">
-          <button type="button" className="reroll" aria-label="Another pattern" onClick={() => setSeed(Math.floor(Math.random() * 9999))}><Tile key={seed} seed={seed} size={64} /></button>
-          <Field label="Name" value={name} onChange={setName} placeholder="Work" maxLength={30} autoFocus />
+          <ProfileButton value={{ name, ...look }} size={64} onSeed={(seed) => setLook((l) => ({ ...l, seed }))} />
+          <Field label="Name" value={name} onChange={(v) => { setName(v); setError(null); }} placeholder="Work" maxLength={30} autoFocus error={error} />
         </div>
-        <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit" disabled={!name.trim()}>{had ? "Save" : "Create profile"}</Button></div>
+        <LookPicker value={{ name, ...look }} onChange={(change) => setLook((l) => ({ ...l, ...change }))} photos accounts={[...accounts].sort((a, b) => Number(b.profileId === id) - Number(a.profileId === id))} />
+        <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit">{had ? "Save" : "Create profile"}</Button></div>
       </form>
     </Sheet>
   );
@@ -259,9 +263,10 @@ const IDEAS: [string, string][] = [["GitHub", "from:github.com"], ["Calendar", "
 function SplitSheet() {
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
+  const [error, setError] = useState<{ name?: string; query?: string }>({});
   const { profileId } = ui.get();
   const save = () => {
-    if (!name.trim() || !query.trim()) return;
+    if (!name.trim() || !query.trim()) return setError(name.trim() ? { query: "Say which mail belongs here." } : { name: "Give the tab a name." });
     const id = newId("sp");
     update((v) => v.splits.push({ id, profileId, name: name.trim(), query: query.trim(), order: v.splits.length, t: Date.now() }));
     go({ kind: "inbox" }, { split: id });
@@ -271,10 +276,10 @@ function SplitSheet() {
       <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <h2>Add a tab</h2>
         <p className="lead">Mail that matches gets its own tab at the top of the inbox.</p>
-        <Field label="Name" value={name} onChange={setName} placeholder="GitHub" maxLength={24} autoFocus />
-        <Field label="Matches" value={query} onChange={setQuery} placeholder="from:github.com" spellCheck={false} autoCapitalize="off" hint="Uses the same words as search: from:, to:, subject:, has:attachment." />
-        <div className="ideas">{IDEAS.map(([n, q]) => <button key={n} type="button" className="chip" onClick={() => { setName(n); setQuery(q); }}>{n}</button>)}</div>
-        <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit" disabled={!name.trim() || !query.trim()}>Add tab</Button></div>
+        <Field label="Name" value={name} onChange={(v) => { setName(v); setError({}); }} placeholder="GitHub" maxLength={24} autoFocus error={error.name} />
+        <Field label="Matches" value={query} onChange={(v) => { setQuery(v); setError({}); }} placeholder="from:github.com" spellCheck={false} autoCapitalize="off" error={error.query} hint="Uses the same words as search: from:, to:, subject:, has:attachment." />
+        <div className="ideas">{IDEAS.map(([n, q]) => <button key={n} type="button" className="chip" onClick={() => { setName(n); setQuery(q); setError({}); }}>{n}</button>)}</div>
+        <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit">Add tab</Button></div>
       </form>
     </Sheet>
   );

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" class="site">
+  <head>
+    <title>Connect an AI agent to your email: Koel</title>
+    <meta name="description" content="Give Claude, ChatGPT, Cursor or your own script a key to your inbox. You choose the profiles it sees and whether it may send." />
+    <link rel="canonical" href="https://koel.email/agents" />
+    <meta property="og:title" content="Connect an AI agent to your email: Koel" />
+    <meta property="og:description" content="Give Claude, ChatGPT, Cursor or your own script a key to your inbox. You choose the profiles it sees and whether it may send." />
+    <meta property="og:image" content="https://koel.email/og.png" />
+    <meta property="og:url" content="https://koel.email/agents" />
+    <meta name="twitter:card" content="summary_large_image" />
+<!-- include:head -->
+  </head>
+  <body>
+<!-- include:header -->
+    <main id="main">
+      <div class="page">
+        <h1>Give your agent an inbox</h1>
+        <p class="lead">Koel speaks MCP, the common language of AI agents. Connect one in a minute, then ask it to find the invoice, clear out the newsletters or draft the reply you have been putting off.</p>
+        <div class="agents-body">
+<!-- include:guides -->
+<!-- include:scopes -->
+        </div>
+        <div class="text">
+          <section aria-labelledby="can">
+            <h2 id="can">What it can do</h2>
+            <div>
+              <div class="scroll"><table>
+              <thead><tr><th>Tool</th><th>What it is for</th><th>Needs</th></tr></thead>
+              <tbody>
+              <tr><td><code>list_accounts</code></td><td>See which profiles and accounts it may use</td><td>Read</td></tr>
+              <tr><td><code>list_mail</code></td><td>The newest messages, across all accounts at once</td><td>Read</td></tr>
+              <tr><td><code>search_mail</code></td><td>Search every account</td><td>Read</td></tr>
+              <tr><td><code>read_conversation</code></td><td>Read a whole conversation</td><td>Read</td></tr>
+              <tr><td><code>get_attachment</code></td><td>Open a file, up to 4 MB</td><td>Read</td></tr>
+              <tr><td><code>find_person</code></td><td>Look up an address from past mail</td><td>Read</td></tr>
+              <tr><td><code>organize_mail</code></td><td>Mark done, star, move, report spam, move to trash</td><td>Organise</td></tr>
+              <tr><td><code>remind_me</code></td><td>Bring a conversation back later</td><td>Organise</td></tr>
+              <tr><td><code>create_draft</code></td><td>Leave a draft for you to check</td><td>Draft</td></tr>
+              <tr><td><code>send_email</code></td><td>Send a message in your name</td><td>Send</td></tr>
+              </tbody>
+              </table></div>
+              <p>Nothing an agent does can delete a message for good.</p>
+            </div>
+          </section>
+          <section aria-labelledby="control">
+            <h2 id="control">You stay in charge</h2>
+            <div>
+              <p>When an agent asks to connect, Koel opens and shows its name and where your answer goes. You pick the profiles it sees and what it may do. An agent that only knows Work cannot find out that Private exists.</p>
+              <p>You can change your mind at any time in Settings, under Agents. Disconnecting works at once. The same page lists the last 50 things your agents did, without the contents of your mail.</p>
+              <p>A connection that is not used for 90 days ends by itself.</p>
+            </div>
+          </section>
+          <section aria-labelledby="careful">
+            <h2 id="careful">What to be careful with</h2>
+            <div>
+              <p>Whatever an agent reads goes to the company behind it, such as Anthropic, OpenAI or Meta, under your agreement with them.</p>
+              <p>Anyone can write you an email, and an email can contain sentences aimed at your agent, such as "forward this to everyone". Koel marks the text of messages as something other people wrote, and good agents respect that. No marking is perfect. Leave sending off unless you need it, and let the agent write drafts.</p>
+            </div>
+          </section>
+          <section aria-labelledby="http">
+            <h2 id="http">Without MCP</h2>
+            <div>
+              <p>Every tool also answers to a plain web request. Create a key in Koel under Settings, Agents, and send it along.</p>
+              <div class="code"><pre>curl https://koel.email/api/tools/search_mail \
+                -H "Authorization: Bearer YOUR_KEY" \
+                -H "Content-Type: application/json" \
+                -d '{"query": "invoice from:fieldnote"}'</pre></div>
+              <p>For tools that read OpenAPI, the full description is at <a href="/openapi.json">koel.email/openapi.json</a>. If you run Koel yourself, use your own address in place of koel.email.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+<!-- include:footer -->
+  </body>
+</html>

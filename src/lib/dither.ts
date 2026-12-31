@@ -47,8 +47,8 @@ export function field(seed: number): (x: number, y: number, t?: number) => numbe
 const tiles = new Map<string, string>();
 
 /** A small dithered square that stands for a profile, an account or a person. */
-export function tile(seed: number, cells = 20, dark = false): string {
-  const key = `${seed}:${cells}:${dark}`;
+export function tile(seed: number, cells = 20, dark = false, color = ""): string {
+  const key = `${seed}:${cells}:${dark}:${color}`;
   let url = tiles.get(key);
   if (url) return url;
   const c = document.createElement("canvas");
@@ -57,13 +57,118 @@ export function tile(seed: number, cells = 20, dark = false): string {
   const img = ctx.createImageData(cells, cells);
   const px = new Uint32Array(img.data.buffer);
   const f = field(seed);
-  const on = dark ? 0xfffafafa : 0xff0a0a0a;
+  const on = color ? bytes(color) : dark ? 0xfffafafa : 0xff0a0a0a;
   const off = dark ? 0xff262626 : 0xffe6e6e6;
   for (let y = 0; y < cells; y++) for (let x = 0; x < cells; x++) px[y * cells + x] = f((x + 0.5) / cells, (y + 0.5) / cells) > BAYER[(y & 7) * 8 + (x & 7)] ? on : off;
   ctx.putImageData(img, 0, 0);
   url = c.toDataURL();
   tiles.set(key, url);
   return url;
+}
+
+/* A letter, an icon or a photo in the same dots */
+
+/** The bytes of a pixel are in the opposite order of a CSS color. */
+const bytes = (color: string): number => (0xff000000 | (parseInt(color.slice(5, 7), 16) << 16) | (parseInt(color.slice(3, 5), 16) << 8) | parseInt(color.slice(1, 3), 16)) >>> 0;
+
+/** Two canvas pixels for every pixel on the page, so that a small one can use finer dots. */
+const dotOf = (size: number): number => (size < 18 ? 1 : size < 40 ? 2 : 3);
+
+function sheet(cells: number): CanvasRenderingContext2D {
+  const c = document.createElement("canvas");
+  c.width = c.height = cells;
+  return c.getContext("2d", { willReadFrequently: true })!;
+}
+function printed(key: string, n: number, color: (x: number, y: number) => number): string {
+  const ctx = sheet(n);
+  const img = ctx.createImageData(n, n);
+  const px = new Uint32Array(img.data.buffer);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) px[y * n + x] = color(x, y);
+  ctx.putImageData(img, 0, 0);
+  const url = ctx.canvas.toDataURL();
+  tiles.set(key, url);
+  return url;
+}
+
+export type Glyph = { letter: string } | { path: string };
+
+/** A letter or a 16 pixel icon, cut out of a tile of dots. The dots keep clear of it, so it can be read when it is small. */
+export function glyphTile(glyph: Glyph, seed: number, size: number, dark: boolean, color = ""): string {
+  const what = "path" in glyph ? glyph.path : glyph.letter;
+  const ready = "path" in glyph || document.fonts.check("650 20px Geist");
+  const key = `glyph:${what}:${seed}:${size}:${dark}:${color}:${ready}`;
+  const had = tiles.get(key);
+  if (had) return had;
+  const n = size * 2;
+  const dot = dotOf(size);
+  const cells = Math.ceil(n / dot);
+  const m = sheet(cells);
+  if ("path" in glyph) {
+    const s = (cells * (size < 30 ? 0.74 : 0.6)) / 16;
+    m.translate((cells - 16 * s) / 2, (cells - 16 * s) / 2);
+    m.scale(s, s);
+    m.lineWidth = size < 30 ? 1.7 : 1.5;
+    m.lineCap = m.lineJoin = "round";
+    m.stroke(new Path2D(glyph.path));
+  } else if (what) {
+    m.font = `650 ${Math.round(cells * 0.66)}px Geist, sans-serif`;
+    m.textAlign = "center";
+    const box = m.measureText(what);
+    m.fillText(what, cells / 2, (cells + box.actualBoundingBoxAscent - box.actualBoundingBoxDescent) / 2);
+  }
+  const alpha = m.getImageData(0, 0, cells, cells).data;
+  const at = (x: number, y: number) => x >= 0 && y >= 0 && x < cells && y < cells && alpha[(y * cells + x) * 4 + 3] > 118;
+  const halo = Math.max(1, Math.round(3 / dot));
+  const near = (x: number, y: number) => {
+    for (let j = -halo; j <= halo; j++) for (let i = -halo; i <= halo; i++) if (at(x + i, y + j)) return true;
+    return false;
+  };
+  const ink = color ? bytes(color) : dark ? 0xfffafafa : 0xff0a0a0a;
+  const off = dark ? 0xff262626 : 0xffe6e6e6;
+  const over = color || !dark ? 0xffffffff : 0xff0a0a0a;
+  const f = field(seed);
+  const least = size < 18 ? 0.66 : 0.4;
+  return printed(key, n, (x, y) => {
+    const gx = Math.floor(x / dot), gy = Math.floor(y / dot);
+    if (at(gx, gy)) return over;
+    const bx = Math.floor(x / 3), by = Math.floor(y / 3);
+    return near(gx, gy) || least + 0.75 * f((bx * 3 + 1.5) / n, (by * 3 + 1.5) / n) > BAYER[(by & 7) * 8 + (bx & 7)] ? ink : off;
+  });
+}
+
+const photoKey = (src: string, size: number, dark: boolean, color: string) => `photo:${src.length}:${hashSeed(src)}:${size}:${dark}:${color}`;
+/** The same photo again, without waiting for it. */
+export const photoReady = (src: string, size: number, dark: boolean, color = ""): string | undefined => tiles.get(photoKey(src, size, dark, color));
+
+/** A photo in dots: light parts are dots on a dark tile, or dark parts on a light one. */
+export async function photoTile(src: string, size: number, dark: boolean, color = "", whole = false): Promise<string> {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const n = size * 2;
+  const dot = size < 40 ? 1 : 2;
+  const cells = Math.ceil(n / dot);
+  const m = sheet(cells);
+  m.fillStyle = "#fff";
+  m.fillRect(0, 0, cells, cells);
+  m.imageSmoothingQuality = "high";
+  // A face fills the tile. A logo is shown whole, with room around it.
+  const w = img.naturalWidth || 1, h = img.naturalHeight || 1;
+  const s = whole ? (cells * 0.76) / Math.max(w, h) : cells / Math.min(w, h);
+  m.drawImage(img, (cells - w * s) / 2, (cells - h * s) / 2, w * s, h * s);
+  const data = m.getImageData(0, 0, cells, cells).data;
+  const light = new Float32Array(cells * cells);
+  for (let i = 0; i < light.length; i++) light[i] = (data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114) / 255;
+  // Spread it from black to white. A dull photo would otherwise be an even grey.
+  const sorted = Float32Array.from(light).sort();
+  const lo = sorted[Math.floor(sorted.length * 0.03)], hi = sorted[Math.floor(sorted.length * 0.97)];
+  const ink = color ? bytes(color) : dark ? 0xfffafafa : 0xff0a0a0a;
+  const off = dark ? 0xff262626 : 0xffe6e6e6;
+  return printed(photoKey(src, size, dark, color), n, (x, y) => {
+    const gx = Math.floor(x / dot), gy = Math.floor(y / dot);
+    const v = hi - lo > 0.05 ? (light[gy * cells + gx] - lo) / (hi - lo) : light[gy * cells + gx];
+    return (dark ? v : 1 - v) > BAYER[(gy & 7) * 8 + (gx & 7)] ? ink : off;
+  });
 }
 
 /* Moving between profiles, or in and out of the vault, dissolves through the same pattern. */

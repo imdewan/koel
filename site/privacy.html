@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en" class="site">
+  <head>
+    <title>Privacy at Koel</title>
+    <meta name="description" content="What Koel stores, what only passes through, who else is involved, and how to delete it all. No ads, no tracking, no analytics." />
+    <link rel="canonical" href="https://koel.email/privacy" />
+    <meta property="og:title" content="Privacy at Koel" />
+    <meta property="og:description" content="What Koel stores, what only passes through, who else is involved, and how to delete it all. No ads, no tracking, no analytics." />
+    <meta property="og:image" content="https://koel.email/og.png" />
+    <meta property="og:url" content="https://koel.email/privacy" />
+    <meta name="twitter:card" content="summary_large_image" />
+<!-- include:head -->
+  </head>
+  <body>
+<!-- include:header -->
+    <main id="main">
+      <div class="page">
+        <h1>Privacy</h1>
+        <p class="lead">What Koel stores, what only passes through, and who else is involved.</p>
+        <div class="text">
+          <section aria-labelledby="short">
+            <h2 id="short">The short version</h2>
+            <div>
+              <p>Koel has no ads, no tracking and no analytics. We do not sell or share your data. We store what is needed to let you sign in on more than one device, and most of that is encrypted so that we cannot read it.</p>
+              <p>"We" is Dewan Shakil, who makes Koel and runs koel.email. If you use a Koel that somebody else runs, their rules apply, not these.</p>
+            </div>
+          </section>
+          <section aria-labelledby="keeps">
+            <h2 id="keeps">What the server keeps</h2>
+            <div>
+              <div class="scroll"><table>
+              <thead><tr><th>What</th><th>Why</th><th>How long</th></tr></thead>
+              <tbody>
+              <tr><td>Your login email</td><td>To find your vault when you sign in</td><td>Until you delete your login</td></tr>
+              <tr><td>A hash of a key made from your password</td><td>To check that it is you</td><td>Until you delete your login</td></tr>
+              <tr><td>Your Google account number, if you sign in with Google</td><td>To recognise you</td><td>Until you turn it off</td></tr>
+              <tr><td>Your encrypted vault</td><td>To bring your accounts and settings to your other devices. We cannot read it</td><td>Until you delete your login</td></tr>
+              <tr><td>Where you are signed in, with the browser's name</td><td>To keep you signed in</td><td>90 days after the last visit, or until you sign out</td></tr>
+              <tr><td>Agents you connected: name, permissions, when last used</td><td>So you can manage them</td><td>Until you disconnect them</td></tr>
+              <tr><td>What agents did, such as "searched mail", never its contents</td><td>So you can check on them</td><td>30 days</td></tr>
+              <tr><td>Large attachments you send, in encrypted pieces</td><td>To put them together for sending</td><td>Until sent, at most a few hours</td></tr>
+              <tr><td>A code for each message you send, not its contents</td><td>So that nothing is sent twice</td><td>60 days</td></tr>
+              <tr><td>Counters with an IP address or an email address</td><td>To stop password guessing and abuse</td><td>Minutes to a day</td></tr>
+              </tbody>
+              </table></div>
+            </div>
+          </section>
+          <section aria-labelledby="through">
+            <h2 id="through">What passes through</h2>
+            <div>
+              <p>To show, send and sort your mail, our server connects to your email provider with a login that your device sends each time. Messages, attachments and logins pass through its memory and are not stored or logged.</p>
+              <p>The server's error log records which address of ours failed and why. It does not contain mail, passwords or names.</p>
+            </div>
+          </section>
+          <section aria-labelledby="device">
+            <h2 id="device">What stays on your device</h2>
+            <div>
+              <p>Your browser, or the desktop app, keeps an encrypted copy of recent mail, your drafts, and a few settings. It uses one cookie, to keep you signed in, and one more for a few minutes while you connect Google or Microsoft. Signing out erases the copy.</p>
+            </div>
+          </section>
+          <section aria-labelledby="ai">
+            <h2 id="ai">AI help</h2>
+            <div>
+              <p>AI help is off until you turn it on. When you ask it for something, the messages it needs are sent to Google's Gemini, and the answer comes back to you. Koel's server passes them on and keeps nothing.</p>
+              <p><b>Koel's shared key is on Google's free tier today.</b> On that tier, Google may use what is sent to improve its products, and people at Google may read it. Do not use AI help on confidential mail while this sentence is here. With a paid Gemini key of your own, which you can enter in Settings, Google does not use it that way. <a href="https://ai.google.dev/gemini-api/terms">Google's terms for Gemini</a></p>
+            </div>
+          </section>
+          <section aria-labelledby="google">
+            <h2 id="google">Your Google data</h2>
+            <div>
+              <p>If you connect Gmail, Koel uses its access to show, search, sort, draft and send your mail when you, or an agent you approved, ask for it. The access itself is kept in your encrypted vault, not readable by us.</p>
+              <p>Koel's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. It is not used for advertising, and no person at Koel reads it.</p>
+              <p>You can take the access back at any time in <a href="https://myaccount.google.com/connections">your Google account</a>.</p>
+            </div>
+          </section>
+          <section aria-labelledby="others">
+            <h2 id="others">Who else is involved</h2>
+            <div>
+              <div class="scroll"><table>
+              <thead><tr><th>Who</th><th>What for</th></tr></thead>
+              <tbody>
+              <tr><td>Vercel</td><td>Runs the server. It sees your IP address, as every web host does, and keeps short technical logs</td></tr>
+              <tr><td>Neon</td><td>Holds the database, in Frankfurt, Germany</td></tr>
+              <tr><td>Google</td><td>Signing in with Google and AI help, if you use them</td></tr>
+              <tr><td>Gravatar, DuckDuckGo, Google</td><td>Pictures and logos of senders. Our server asks, so they do not learn who you are. Gravatar gets a scrambled form of the sender's address. You can turn this off</td></tr>
+              <tr><td>Your email providers</td><td>They hold your mail, as before</td></tr>
+              <tr><td>Agents you connect</td><td>They receive the mail you let them read</td></tr>
+              </tbody>
+              </table></div>
+              <p>Pictures inside an email load from the sender's server and can show them that you opened it. You can turn that off too.</p>
+            </div>
+          </section>
+          <section aria-labelledby="choices">
+            <h2 id="choices">Your choices</h2>
+            <div>
+              <p>"Delete login" in Settings, under Security, removes your login, vault and agents from the server at once. Database backups expire shortly after. Your email accounts themselves are not touched.</p>
+              <p>Depending on where you live, you may have the right to see, correct, move or erase what we hold about you, to object, and to complain to your data protection authority. You can do most of it yourself in Settings. For the rest, write to us.</p>
+            </div>
+          </section>
+          <section aria-labelledby="contact">
+            <h2 id="contact">Changes and contact</h2>
+            <div>
+              <p>When this page changes, the date below changes with it. <a href="https://github.com/imdewan/koel/commits/main/site/privacy.html">Every earlier version</a> stays public.</p>
+              <p>Questions: <a href="https://github.com/imdewan/koel/issues">open an issue on GitHub</a>. It is public, so leave out anything personal.</p>
+              <p>In effect since 1 January 2027.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+<!-- include:footer -->
+  </body>
+</html>

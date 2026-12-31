@@ -5,7 +5,7 @@ import { toast, ui } from "./ui.ts";
 
 /** Signing in to Koel with a Google account. Google says who someone is. Only the master password opens the vault. */
 
-/** Leaves this page for Google's, and comes back to `/?signin=…`. */
+/** Leaves this page for Google's, and comes back to `/app?signin=…`. */
 export async function goToGoogle(join = false): Promise<void> {
   location.assign((await api.google(join)).url);
 }
@@ -24,7 +24,7 @@ export async function backFromGoogle(): Promise<void> {
   if (!from) return;
   const error = q.get("error");
   if (from === "joined") {
-    history.replaceState(null, "", "/");
+    history.replaceState(null, "", location.pathname);
     if (session.get().status !== "open") return;
     ui.set({ settings: "security" });
     return void toast(error ? why(error) : "You can now sign in with Google");

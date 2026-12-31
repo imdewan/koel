@@ -70,7 +70,8 @@ export function authRoutes(db: Db, login: Login, secret: string): Hono {
     try {
       done = await signUp();
     } catch (err) {
-      if (!isAPIError(err) || !/ALREADY_EXISTS/.test(String(err.body?.code))) throw err;
+      // Of two registrations at the same moment, the second fails on the row itself and not with this code.
+      if (!isAPIError(err) || (!/ALREADY_EXISTS/.test(String(err.body?.code)) && !(await userAt(email)))) throw err;
       if (!(await unfinished(email))) return bad(c, "There is already a Koel login for that address. Sign in instead.", 409);
       done = await signUp();
     }
@@ -198,13 +199,13 @@ export function authRoutes(db: Db, login: Login, secret: string): Hono {
   app.post("/auth/google", async (c) => {
     if (!login.google) return bad(c, "Google sign-in is not set up on this server.");
     if (!(await allow(db, `google:${clientIp(c)}`, 30, 900_000))) return slow(c);
-    const back = { provider: "google", errorCallbackURL: "/?signin=google" };
+    const back = { provider: "google", errorCallbackURL: "/app?signin=google" };
     const { api } = login.auth(c);
     const join = !!(await body(c)).join;
     if (join && !(await login.user(c))) return signInFirst(c);
     const { headers, response } = join
-      ? await api.linkSocialAccount({ body: { ...back, callbackURL: "/?signin=joined", errorCallbackURL: "/?signin=joined" }, headers: headersOf(c), returnHeaders: true })
-      : await api.signInSocial({ body: { ...back, callbackURL: "/?signin=google" }, headers: headersOf(c), returnHeaders: true });
+      ? await api.linkSocialAccount({ body: { ...back, callbackURL: "/app?signin=joined", errorCallbackURL: "/app?signin=joined" }, headers: headersOf(c), returnHeaders: true })
+      : await api.signInSocial({ body: { ...back, callbackURL: "/app?signin=google" }, headers: headersOf(c), returnHeaders: true });
     keepCookies(c, headers);
     return c.json({ url: response.url });
   });

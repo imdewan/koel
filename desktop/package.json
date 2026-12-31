@@ -7,7 +7,7 @@
   "author": {
     "name": "Dewan Shakil"
   },
-  "homepage": "https://github.com/imdewan/koel",
+  "homepage": "https://koel.email",
   "license": "Apache-2.0",
   "main": "build/main.cjs",
   "devDependencies": {
@@ -58,16 +58,10 @@
             "arm64",
             "x64"
           ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
         }
       ],
-      "hardenedRuntime": false
+      "hardenedRuntime": false,
+      "artifactName": "Koel-mac-${arch}.${ext}"
     },
     "dmg": {
       "title": "${productName}"
@@ -76,7 +70,8 @@
       "icon": "../brand/icon.png",
       "target": [
         "nsis"
-      ]
+      ],
+      "artifactName": "Koel-windows-${arch}.${ext}"
     },
     "linux": {
       "icon": "../brand/icon.png",
@@ -84,7 +79,9 @@
       "target": [
         "AppImage",
         "deb"
-      ]
+      ],
+      "artifactName": "Koel-linux-${arch}.${ext}",
+      "maintainer": "imdewan <imdewan@users.noreply.github.com>"
     }
   }
 }

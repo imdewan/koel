@@ -45,6 +45,8 @@ async function begin(raw: Uint8Array<ArrayBuffer>, record: Saved): Promise<void>
   const v = normaliseVault(await openJson<Vault>(key, record.vault));
   // The key is stored in a form the browser will use but never hand back, so a reload stays signed in.
   await idb.putMany("meta", [["login", record], ["key", key], ["seen", Date.now()]]);
+  // From now on the front page leads straight to the mail on this device.
+  localStorage.setItem("koel:here", "1");
   session.set({ status: "open", email: record.email, vault: v, demo: false, expired: false, synced: record.synced });
   for (const fn of hooks.open) fn();
   if (record.dirty) void flush();
@@ -167,7 +169,7 @@ async function wipe(): Promise<void> {
   saved = null;
   for (const fn of hooks.close) fn();
   await idb.clear("meta", "index", "bodies");
-  for (const k of ["koel:setup", "koel:ui"]) localStorage.removeItem(k);
+  for (const k of ["koel:setup", "koel:ui", "koel:here"]) localStorage.removeItem(k);
   session.set({ status: "new", email: "", vault: emptyVault(), demo: false });
 }
 

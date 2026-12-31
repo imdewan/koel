@@ -143,6 +143,9 @@ export async function unwrapWith(secret: string, wrapped: string): Promise<Bytes
   return open(key, { iv, ct });
 }
 
+/** The server never sees the password, so this is only checked where it is typed. */
+export const MIN_PASSWORD = 8;
+
 /** 0 to 4. Rough, but honest about length mattering most. */
 export function passwordStrength(pw: string): number {
   if (!pw) return 0;

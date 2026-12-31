@@ -44,7 +44,8 @@ const build = (db: Db, base: string, o: Ready) => betterAuth({
   basePath: "/api/auth",
   secret: o.secret,
   telemetry: { enabled: false },
-  logger: { level: "error" },
+  // What comes after the message can hold somebody's address, and that has no place in a log.
+  logger: { level: "error", log: (_level, message) => console.error("sign-in:", String(message).split("\n")[0].slice(0, 200)) },
   database: drizzleAdapter(db.q, {
     provider: db.kind, transaction: db.kind === "pg",
     schema: { user: db.t.users, session: db.t.sessions, account: db.t.logins, verification: db.t.verifications },
@@ -58,7 +59,7 @@ const build = (db: Db, base: string, o: Ready) => betterAuth({
   account: { accountLinking: { enabled: true, disableImplicitLinking: true, allowDifferentEmails: true } },
   databaseHooks: { account: { create: { before: forget }, update: { before: forget } } },
   session: { expiresIn: 90 * DAY, updateAge: DAY },
-  onAPIError: { errorURL: "/?signin=google" },
+  onAPIError: { errorURL: "/app?signin=google" },
   advanced: {
     cookiePrefix: "koel",
     useSecureCookies: base.startsWith("https:"),

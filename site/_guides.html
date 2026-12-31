@@ -1,0 +1,43 @@
+<div class="guide" data-tabs>
+  <div class="guide-tabs" role="tablist" aria-label="Agent">
+    <button type="button" role="tab" id="t-claude" aria-controls="p-claude" aria-selected="true">Claude</button>
+    <button type="button" role="tab" id="t-chatgpt" aria-controls="p-chatgpt" aria-selected="false" tabindex="-1">ChatGPT</button>
+    <button type="button" role="tab" id="t-muse" aria-controls="p-muse" aria-selected="false" tabindex="-1">Muse</button>
+    <button type="button" role="tab" id="t-code" aria-controls="p-code" aria-selected="false" tabindex="-1">Claude Code</button>
+    <button type="button" role="tab" id="t-codex" aria-controls="p-codex" aria-selected="false" tabindex="-1">Codex</button>
+    <button type="button" role="tab" id="t-cursor" aria-controls="p-cursor" aria-selected="false" tabindex="-1">Cursor</button>
+    <button type="button" role="tab" id="t-vscode" aria-controls="p-vscode" aria-selected="false" tabindex="-1">VS Code</button>
+    <button type="button" role="tab" id="t-gemini" aria-controls="p-gemini" aria-selected="false" tabindex="-1">Gemini CLI</button>
+    <button type="button" role="tab" id="t-musecode" aria-controls="p-musecode" aria-selected="false" tabindex="-1">Muse Code</button>
+    <button type="button" role="tab" id="t-other" aria-controls="p-other" aria-selected="false" tabindex="-1">Anything else</button>
+  </div>
+  <div class="guide-body">
+    <div role="tabpanel" id="p-claude" aria-labelledby="t-claude"><ol><li>In Claude, open Settings, then Connectors.</li><li>Choose <b>Add custom connector</b> and paste this address.</li><li>Press Connect. Koel opens and asks what Claude may do.</li></ol><div class="code"><pre>https://koel.email/mcp</pre></div></div>
+    <div role="tabpanel" id="p-chatgpt" aria-labelledby="t-chatgpt" hidden><ol><li>In ChatGPT, open Settings, then Connectors. Custom connectors need developer mode, under Advanced.</li><li>Create a connector and paste this address.</li><li>Koel opens and asks what ChatGPT may do.</li></ol><div class="code"><pre>https://koel.email/mcp</pre></div></div>
+    <div role="tabpanel" id="p-muse" aria-labelledby="t-muse" hidden><ol><li>In Koel, open Settings, then Agents, and create a key.</li><li>Say this to Muse, Meta's agent.</li><li>When it asks for the key, paste it into the secure box it opens, never into the chat.</li></ol><div class="code say"><pre>Create a custom connector to Koel, my email. It is a hosted MCP server over streamable HTTP at https://koel.email/mcp and it requires an Authorization header with a bearer token.</pre></div></div>
+    <div role="tabpanel" id="p-code" aria-labelledby="t-code" hidden><ol><li>Run this, then type <code>/mcp</code> in Claude Code to sign in.</li></ol><div class="code"><pre>claude mcp add --transport http koel https://koel.email/mcp</pre></div></div>
+    <div role="tabpanel" id="p-codex" aria-labelledby="t-codex" hidden><ol><li>Run these two commands. The second opens Koel to approve it.</li></ol><div class="code"><pre>codex mcp add koel --url https://koel.email/mcp
+codex mcp login koel</pre></div></div>
+    <div role="tabpanel" id="p-cursor" aria-labelledby="t-cursor" hidden><ol><li>Add this to <code>~/.cursor/mcp.json</code>, then press Connect in Cursor's MCP settings.</li></ol><div class="code"><pre>{
+  "mcpServers": {
+    "koel": { "url": "https://koel.email/mcp" }
+  }
+}</pre></div></div>
+    <div role="tabpanel" id="p-vscode" aria-labelledby="t-vscode" hidden><ol><li>Add this to <code>.vscode/mcp.json</code>, then start the server from that file.</li></ol><div class="code"><pre>{
+  "servers": {
+    "koel": { "type": "http", "url": "https://koel.email/mcp" }
+  }
+}</pre></div></div>
+    <div role="tabpanel" id="p-gemini" aria-labelledby="t-gemini" hidden><ol><li>Run this, then <code>/mcp auth koel</code> inside Gemini CLI.</li></ol><div class="code"><pre>gemini mcp add --transport http koel https://koel.email/mcp</pre></div></div>
+    <div role="tabpanel" id="p-musecode" aria-labelledby="t-musecode" hidden><ol><li>Add this to <code>~/.config/muse/settings.json</code>, then run <code>muse mcp login koel</code>.</li></ol><div class="code"><pre>{
+  "schema_version": 1,
+  "mcp_servers": {
+    "koel": { "transport": "streamable_http", "url": "https://koel.email/mcp" }
+  }
+}</pre></div></div>
+    <div role="tabpanel" id="p-other" aria-labelledby="t-other" hidden><ol><li>In Koel, open Settings, then Agents, and create a key.</li><li>Use it as a bearer token, over MCP or plain HTTP. The full description is at <a href="/openapi.json">/openapi.json</a>.</li></ol><div class="code"><pre>curl https://koel.email/api/tools/list_mail \
+  -H "Authorization: Bearer YOUR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"unread": true}'</pre></div></div>
+  </div>
+</div>

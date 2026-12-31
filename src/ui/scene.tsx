@@ -176,48 +176,56 @@ export function Bird({ progress = 1, cell = 3, from = "around", horizon = true }
   );
 }
 
-/** What an empty inbox looks like: a sun over still water in the day, a moon at night. */
-export function Horizon({ cell = 3 }: { cell?: number }) {
+/**
+ * A piece of sea at `line`, under something bright of size `r`: a horizon with a little light on it, and water
+ * that carries a strip of reflection. Only the strip is bright. The rest is dim and ends well before the edges.
+ */
+function sea(px: Uint32Array, w: number, h: number, ink: number, t: number, cx: number, line: number, r: number): void {
+  const at = Math.round(line);
+  const reach = r * 3.5;
+  const depth = Math.min(h - at, r * 1.7);
+  const strength = isDark() ? 0.42 : 0.5;
+  for (let y = Math.max(0, Math.floor(at - r * 0.9)); y < Math.min(h, at + depth); y++) {
+    const d = (y - at) / depth;
+    for (let x = Math.max(0, Math.floor(cx - reach)); x < Math.min(w, cx + reach); x++) {
+      if (px[y * w + x]) continue;
+      const off = Math.abs(x - cx);
+      const side = Math.min(1, Math.max(0, 1 - off / reach));
+      const near = side * side * (3 - 2 * side);
+      let v: number;
+      let light = 0;
+      if (y < at) v = 0.3 * near * Math.exp((y - at) / (r * 0.26));
+      else {
+        const wave = Math.sin(y * 1.9 + t * 1.1 + Math.sin(x * 0.05 + t * 0.35) * 1.4);
+        light = Math.max(0, 1 - off / (r * (0.5 + d * 0.75) + wave * r * 0.3));
+        v = (0.42 + 0.12 * wave) * near * (1 - d) ** 1.1 + light * (0.42 + 0.34 * wave) * (1 - d * 0.75);
+      }
+      // Without this the last of it would be single dots, scattered far out.
+      if (v < 0.07 || v <= BAYER[(y & 7) * 8 + (x & 7)]) continue;
+      const alpha = Math.min(1, strength + light * 0.9);
+      px[y * w + x] = (ink & 0x00ffffff) | (Math.round(alpha * 255) << 24);
+    }
+  }
+}
+
+/** What an empty inbox looks like: a sun over the sea by day, a moon at night. */
+export function Horizon({ cell = 2 }: { cell?: number }) {
   const paint = useRef<Paint>((px, w, h, t, ink) => {
-    const dark = isDark();
     const hour = new Date().getHours() + new Date().getMinutes() / 60;
     const day = hour >= 6 && hour < 19;
-    // The disc climbs until the middle of its watch, then sinks again.
-    const arc = Math.sin(Math.PI * (day ? (hour - 6) / 13 : ((hour + 5) % 24) / 11));
-    const line = Math.round(h * 0.62);
-    const rise = Math.min(1, t / 1.4);
-    const r = Math.min(w, h) * 0.17;
+    const r = Math.min(w * 0.14, h * 0.235);
+    const line = Math.round(h * 0.68);
     const cx = w / 2;
-    const cy = line + r * 0.4 - (r * 0.5 + arc * h * 0.26) * (1 - (1 - rise) ** 3);
-    const page = dark ? 0 : 1;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        let v: number;
-        if (y < line) {
-          const d = Math.hypot(x - cx, y - cy);
-          const sky = dark ? 0.02 + 0.3 * (y / line) ** 3 : 1 - 0.42 * (y / line) ** 2.4;
-          const halo = Math.max(0, 1 - (d - r) / (r * 2.2)) * 0.2;
-          if (d < r) {
-            v = dark ? 1 - 0.25 * ((y - cy + r) / (2 * r)) : 0.02 + 0.6 * ((y - cy + r) / (2 * r)) ** 2;
-            // The moon keeps a shadowed edge.
-            if (!day && Math.hypot(x - cx - r * 0.5, y - cy + r * 0.2) < r * 0.86) v = dark ? 0.12 : 0.86;
-          } else v = dark ? sky + halo : sky - halo * 0.6;
-        } else {
-          const d = (y - line) / (h - line);
-          const wave = Math.sin(y * 1.9 + t * 1.3 + Math.sin(x * 0.05 + t * 0.4) * 1.4);
-          const spread = r * (0.55 + d * 1.5) + wave * r * 0.35;
-          const glint = Math.max(0, 1 - Math.abs(x - cx) / spread);
-          v = dark ? 0.24 - 0.2 * d + glint * (0.5 + 0.35 * wave) * (1 - d * 0.6) : 0.66 + 0.3 * d - glint * (0.42 + 0.3 * wave) * (1 - d * 0.6);
-        }
-        // Everything melts into the page towards the edges.
-        const ex = Math.abs(x / w - 0.5) * 2;
-        const ey = Math.max(0, (y / h - 0.72) / 0.28, (0.25 - y / h) / 0.25);
-        const fade = Math.min(1, Math.max(0, (Math.hypot(ex, ey * 0.9) - 0.45) / 0.55));
-        v = v + (page - v) * fade * fade * (3 - 2 * fade);
-        const b = BAYER[(y & 7) * 8 + (x & 7)];
-        if (dark ? v > b : v < b) px[y * w + x] = ink;
-      }
+    // It comes up once, and then stays where it is.
+    const cy = line - r * 1.45 * (1 - (1 - Math.min(1, t / 1.4)) ** 3);
+    for (let y = Math.max(0, Math.floor(cy - r)); y < line; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+      if (x < 0 || x >= w || Math.hypot(x - cx, y - cy) >= r) continue;
+      const down = (y - cy + r) / (2 * r);
+      // The moon's far side is simply not there, and its edge is a little soft.
+      const lit = day ? 1 : Math.min(1, Math.max(0, (Math.hypot(x - cx - r * 0.5, y - cy + r * 0.2) - r * 0.8) / (r * 0.24)));
+      if (lit * (1.04 - (day ? 0.72 : 0.34) * down) > BAYER[(y & 7) * 8 + (x & 7)]) px[y * w + x] = ink;
     }
+    sea(px, w, h, ink, t, cx, line, r);
   });
   const ref = usePixels(cell, paint);
   return (

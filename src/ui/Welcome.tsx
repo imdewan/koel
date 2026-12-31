@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { MIN_PASSWORD } from "../../shared/crypto.ts";
 import { emptyVault, newId } from "../../shared/types.ts";
 import { api } from "../lib/api.ts";
 import { openDemo } from "../lib/boot.ts";
@@ -11,9 +12,10 @@ import { finishSetup, setup, type Step, to } from "../lib/setup.ts";
 import { useStore } from "../lib/store.ts";
 import { ui } from "../lib/ui.ts";
 import { AddAccount } from "./AddAccount.tsx";
-import { Button, Choice, cx, Field, Keys, PasswordField, Tile, useMedia } from "./bits.tsx";
+import { Button, Choice, cx, Field, Keys, PasswordField, useMedia } from "./bits.tsx";
+import { type Look, LookPicker, newSeed, ProfileFace } from "./Look.tsx";
 import { Icon, Mark } from "./icons.tsx";
-import { NewRecoveryKey, Recover, RecoveryKey, ServerChoice, SignIn, Strength, WithGoogle } from "./Login.tsx";
+import { NewRecoveryKey, Recover, RecoveryKey, ServerChoice, settleServer, SignIn, Strength, WithGoogle } from "./Login.tsx";
 import { Bird } from "./scene.tsx";
 
 /** How much of the bird has arrived at each step. It is whole when the setup is. */
@@ -27,6 +29,7 @@ export function Welcome({ step }: { step: Step }) {
       <div className="welcome-stage drag"><Bird progress={FILL[step]} from={at > 0 ? "right" : "around"} /></div>
       <div className="welcome-side">
         <header className="welcome-top drag">
+          {(step === "login" || step === "sign-in" || step === "recover") && <button type="button" className="tool" aria-label="Back" onClick={() => (step === "recover" ? to("sign-in") : to("welcome"))}><Icon name="back" /></button>}
           <Mark size={24} /><b>Koel</b>
           {at >= 0 && <ol className="trail" aria-label={`Step ${at + 1} of ${TRAIL.length}`}>{TRAIL.map((s, i) => <li key={s} className={cx(i < at && "past", i === at && "now")} />)}</ol>}
         </header>
@@ -70,12 +73,13 @@ function Login() {
   const go = async () => {
     const mail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return setError({ email: "Type a full address, such as name@example.com." });
-    if (pass.length < 10) return setError({ pass: "Use at least 10 characters. Four random words work well." });
+    if (pass.length < MIN_PASSWORD) return setError({ pass: `Use at least ${MIN_PASSWORD} characters. Four random words work well.` });
     setBusy(true);
     setError(null);
+    if (!(await settleServer())) return setBusy(false);
     try {
       setup.set({ active: true });
-      const recoveryKey = await create({ email: mail, password: pass, vault: emptyVault(), synced, google: !!google });
+      const recoveryKey = await create({ email: mail, password: pass, vault: emptyVault(), synced: !!api.config?.sync, google: !!google });
       clearGoogle();
       setup.set({ recoveryKey });
       to("recovery");
@@ -85,20 +89,22 @@ function Login() {
     }
   };
   return (
-    <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+    <form noValidate className="stack login" onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <h1>{google ? "Choose a master password" : "Create your master login"}</h1>
       <p className="lead">{google ? `You are signed in as ${google.email}. Now pick the password that locks your mail. Google never sees it, and neither do we, so nobody can reset it for you.` : "This one password opens all your accounts. It never leaves this device, so nobody can reset it for you."}</p>
-      {!google && <WithGoogle />}
       {google
         ? <>{error?.email && <p className="note error" role="alert">{error.email}</p>}<input type="text" autoComplete="username" value={google.email} readOnly hidden /></>
-        : <Field label="Email" type="email" value={email} onChange={setEmail} placeholder="name@example.com" autoComplete="username" autoCapitalize="off" autoFocus={!api.config?.googleLogin} error={error?.email} hint="Only used as your login name." />}
+        : <Field label="Email" type="email" value={email} onChange={(v) => { setEmail(v); setError(null); }} placeholder="name@example.com" autoComplete="username" autoCapitalize="off" autoFocus error={error?.email} hint="Only used as your login name." />}
       <div className="stack tight">
-        <PasswordField label="Master password" value={pass} onChange={setPass} autoComplete="new-password" error={error?.pass} autoFocus={!!google} />
+        <PasswordField label="Master password" value={pass} onChange={(v) => { setPass(v); setError(null); }} autoComplete="new-password" error={error?.pass} autoFocus={!!google} />
         <Strength value={pass} />
       </div>
       {!synced && <p className="note">This Koel has no database, so your login stays in this browser and does not sync.</p>}
       {!google && <ServerChoice />}
-      <div className="sheet-foot start"><Button kind="solid" size="l" type="submit" busy={busy} disabled={!email || !pass}>Create login</Button><Button kind="quiet" size="l" onClick={() => (google ? void forgetGoogle() : to("welcome"))}>{google ? "Use another account" : "Back"}</Button></div>
+      <Button kind="solid" size="l" type="submit" busy={busy}>Create login</Button>
+      {google
+        ? <p className="other"><button type="button" className="link" onClick={() => void forgetGoogle()}>Use another account</button></p>
+        : <><WithGoogle /><p className="other">Have a login already? <button type="button" className="link" onClick={() => to("sign-in")}>Sign in</button></p></>}
     </form>
   );
 }
@@ -125,16 +131,19 @@ function Recovery() {
   );
 }
 
-type Making = { id: string; name: string; seed: number; on: boolean };
+type Making = Look & { id: string; on: boolean };
 
 function Profiles() {
   const had = session.get().vault.profiles;
   const [list, setList] = useState<Making[]>(() => had.length ? had.map((p) => ({ ...p, on: true })) : [{ id: newId("p"), name: "Work", seed: 7, on: true }, { id: newId("p"), name: "Personal", seed: 21, on: true }]);
   const set = (id: string, change: Partial<Making>) => setList((l) => l.map((p) => (p.id === id ? { ...p, ...change } : p)));
   const picked = list.filter((p) => p.on && p.name.trim());
+  const [asked, setAsked] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   const save = () => {
+    if (!picked.length) return setAsked(true);
     update((v) => {
-      v.profiles = picked.map((p, order) => ({ ...v.profiles.find((x) => x.id === p.id), id: p.id, name: p.name.trim(), seed: p.seed, order, t: Date.now() }));
+      v.profiles = picked.map((p, order) => ({ ...v.profiles.find((x) => x.id === p.id), id: p.id, name: p.name.trim(), seed: p.seed, look: p.look, icon: p.icon, color: p.color, photo: p.photo, order, t: Date.now() }));
     });
     ui.set({ profileId: picked[0].id });
     to("accounts");
@@ -146,14 +155,16 @@ function Profiles() {
       <div className="makings">
         {list.map((p, i) => (
           <div key={p.id} className={cx("making", p.on && "on")} style={{ animationDelay: `${i * 60}ms` }}>
-            <button type="button" className="reroll" aria-label={`Another pattern for ${p.name}`} onClick={() => set(p.id, { seed: Math.floor(Math.random() * 9999) })}><Tile key={p.seed} seed={p.seed} size={44} /></button>
+            <button type="button" className="reroll" aria-label={`Change the picture of ${p.name || "this profile"}`} aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}><ProfileFace of={p} size={44} /></button>
             <input value={p.name} aria-label="Profile name" placeholder="Name" maxLength={30} onChange={(e) => set(p.id, { name: e.target.value })} autoFocus={!p.name} />
             <label className="switch-only"><input type="checkbox" role="switch" aria-label={`Use ${p.name}`} checked={p.on} onChange={(e) => set(p.id, { on: e.target.checked })} /><i className="switch" aria-hidden="true" /></label>
+            {open === p.id && <div className="making-look"><LookPicker value={p} onChange={(change) => set(p.id, change)} />{(p.look ?? "pixels") === "pixels" && <Button size="s" onClick={() => set(p.id, { seed: newSeed() })}>Another pattern</Button>}</div>}
           </div>
         ))}
-        <Button icon="plus" kind="quiet" onClick={() => setList((l) => [...l, { id: newId("p"), name: "", seed: Math.floor(Math.random() * 9999), on: true }])}>Another profile</Button>
+        <Button icon="plus" kind="quiet" onClick={() => setList((l) => [...l, { id: newId("p"), name: "", seed: newSeed(), on: true }])}>Another profile</Button>
       </div>
-      <div className="sheet-foot start"><Button kind="solid" size="l" disabled={!picked.length} onClick={save}>Continue</Button></div>
+      {asked && !picked.length && <p className="note error" role="alert">Keep at least one profile, and give it a name.</p>}
+      <div className="sheet-foot start"><Button kind="solid" size="l" onClick={save}>Continue</Button></div>
     </div>
   );
 }
@@ -172,7 +183,7 @@ function Accounts() {
       {accounts.length > 0 && (
         <ul className="added">
           {accounts.map((a) => (
-            <li key={a.id}><Tile seed={profiles.find((p) => p.id === a.profileId)?.seed ?? 1} size={18} /><b>{a.email}</b><span>{profiles.find((p) => p.id === a.profileId)?.name}</span>{firstSync[a.id] ? <span className="n">Loading</span> : <Icon name="done" />}</li>
+            <li key={a.id}><ProfileFace of={profiles.find((p) => p.id === a.profileId)} size={18} /><b>{a.email}</b><span>{profiles.find((p) => p.id === a.profileId)?.name}</span>{firstSync[a.id] ? <span className="n">Loading</span> : <Icon name="done" />}</li>
           ))}
         </ul>
       )}

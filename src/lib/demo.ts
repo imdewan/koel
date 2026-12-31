@@ -96,6 +96,25 @@ function seed(work: Account, side: Account, home: Account): void {
   conversation(work, "INBOX", "Notes from the customer call", maya, [
     { ago: 22 * HOUR, html: "<p>Three things came up more than once:</p><ol><li><b>Speed.</b> They notice it on day one and mention it unprompted.</li><li><b>Shared inboxes.</b> Two of the five asked.</li><li><b>Exports.</b> Everyone wants CSV.</li></ol><p>Recording and transcript are in the usual folder. I'd start with the second one.</p><p>Maya</p>" },
   ], { seen: true });
+  conversation(work, "INBOX", "Proofs for the launch poster", P("Kenji Mori", "kenji@moriprint.example"), [
+    { ago: 27 * HOUR, text: "Hi Alex,\n\nTwo proofs attached. The first has the deeper black you asked for, the second is closer to the screen version. I would print the first.\n\nIf you tell me by Friday, the posters are with you on Tuesday.\n\nKenji", files: [["poster-proof-a.pdf", "application/pdf", 912_000], ["poster-proof-b.pdf", "application/pdf", 905_000]] },
+  ], { seen: true, starred: true });
+  conversation(work, "INBOX", "Offline mode: one open question", theo, [
+    { ago: 33 * HOUR, text: "What should happen when you archive something offline and somebody replies before you are back?\n\nI think it should return to the inbox, as it does online. Shout if you disagree, otherwise I'll build it that way.\n\nTheo" },
+  ], { seen: true });
+  conversation(work, "INBOX", "Lunch for Amara's first day", lena, [
+    { ago: 46 * HOUR, text: "Amara starts on Monday. I booked a table for six at half past twelve, the place with the long windows.\n\nAre you in?\n\nLena" },
+    { me: true, ago: 45 * HOUR, text: "I'm in. See you there.\n\nAlex" },
+    { ago: 44 * HOUR, text: "Lovely. I'll let them know.\n\nLena" },
+  ], { seen: true });
+  conversation(work, "INBOX", "Numbers for the board deck", priya, [
+    { ago: 52 * HOUR, text: "Could you send me three numbers by the end of the week: active teams, how many came back after a month, and the one you are proudest of?\n\nPriya" },
+  ], { seen: true });
+  conversation(work, "INBOX", "Workshop dates", jonas, [
+    { ago: 4 * DAY, text: "Would the 14th or the 21st suit you better? We have the big room on both days.\n\nJonas" },
+    { me: true, ago: 4 * DAY - 2 * HOUR, text: "The 21st, please.\n\nAlex" },
+    { ago: 3 * DAY, text: "Booked. Bring the good pens.\n\nJonas" },
+  ], { seen: true });
   conversation(side, "INBOX", "Invoice 0142", P("Fieldnote Accounts", "accounts@fieldnote.app"), [
     { ago: 9 * HOUR, text: "Hello Alex,\n\nInvoice 0142 has been approved and will be paid on the 5th.\n\nFieldnote Accounts", files: [["remittance-0142.pdf", "application/pdf", 61_440]] },
   ], { cat: "important" });

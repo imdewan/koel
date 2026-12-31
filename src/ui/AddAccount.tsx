@@ -46,7 +46,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   const domain = email.trim().toLowerCase().split("@")[1] ?? "";
   const oauthReady = !!p?.oauth && !!api.config?.oauth[p.oauth];
   const useOauth = oauthReady && !byPassword;
-  const stuck = p?.desktopOnly && api.config?.mode !== "desktop" ? "desktop" : p?.method === "oauth" && !oauthReady ? "oauth" : null;
+  const stuck = p?.nearby && !api.config?.nearby ? "nearby" : p?.method === "oauth" && !oauthReady ? "oauth" : null;
   // iCloud lets in only the @icloud.com name, even for mail on a domain of one's own.
   const needsLogin = p?.id === "icloud" && domain.includes(".") && !p.domains.includes(domain);
 
@@ -159,7 +159,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       <div className="stack">
         <h2>This is the demo</h2>
         <p className="lead">Set up Koel to add your own accounts. It takes about two minutes.</p>
-        <div className="sheet-foot"><Button kind="solid" onClick={() => { history.replaceState(null, "", "/"); ui.set({ overlay: null }); leaveDemo(); }}>Set up Koel</Button></div>
+        <div className="sheet-foot"><Button kind="solid" onClick={() => { history.replaceState(null, "", location.pathname); ui.set({ overlay: null }); leaveDemo(); }}>Set up Koel</Button></div>
       </div>
     );
   }
@@ -183,7 +183,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
         {address}
         <div className={cx("sheet-foot", bare && "start")}>
           {onDone && <Button kind="quiet" onClick={onDone}>Cancel</Button>}
-          {(email || !bare) && <Button kind="solid" size={size} type="submit" busy={busy} disabled={!email}>Continue</Button>}
+          {(email || !bare) && <Button kind="solid" size={size} type="submit" busy={busy}>Continue</Button>}
           {extra?.(!!email)}
         </div>
       </form>
@@ -198,7 +198,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
         <b>{NAMES[pick] ?? p?.name ?? setup?.label ?? "Any other email"}</b>
         {!fixing && <button type="button" className="link" onClick={reset}>Choose another</button>}
       </div>
-      {stuck === "desktop" && <div className="help"><p>{p!.name} keeps mail encrypted on its own servers, so it needs a small program called Bridge running on your computer. Add this account in the Koel desktop app.</p></div>}
+      {stuck === "nearby" && <div className="help"><p>{p!.name} only opens to a program called Bridge, which has to run on the same computer as Koel. This Koel runs on a server, so it cannot reach it. Add this account in <a className="link" href="https://koel.email/download" target="_blank" rel="noopener noreferrer">the Koel app for your computer</a>.</p></div>}
       {stuck === "oauth" && <div className="help"><p>{p!.name} only lets apps in through Microsoft's own sign-in page, and this Koel has not been registered with Microsoft yet. Whoever runs it can add that. The README lists the steps.</p></div>}
       {!stuck && useOauth && (
         <>

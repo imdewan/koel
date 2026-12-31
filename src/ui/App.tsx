@@ -26,6 +26,26 @@ const Connect = lazy(() => import("./Connect.tsx").then((m) => ({ default: m.Con
 /** An agent sent the person here to be approved. */
 const connectQuery = (): string | null => (location.hash.startsWith("#/connect?") ? location.hash.slice("#/connect?".length) : null);
 
+/** A tip sits in the middle of what it explains. Where the window or a list would cut it off, it moves over or to the other side. */
+function keepInside(e: Event): void {
+  const tip = (e.target as Element | null)?.closest?.(".tool, .profile, .verified")?.querySelector<HTMLElement>(":scope > .tip, :scope > .proof");
+  if (!tip) return;
+  let left = 8, right = innerWidth - 8, top = 0;
+  for (let p = tip.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (getComputedStyle(p).overflow === "visible") continue;
+    const box = p.getBoundingClientRect();
+    left = Math.max(left, box.left + 4);
+    right = Math.min(right, box.right - 4);
+    top = Math.max(top, box.top);
+  }
+  tip.style.translate = "none";
+  delete tip.dataset.below;
+  const r = tip.getBoundingClientRect();
+  const over = r.right > right ? Math.max(right - r.right, left - r.left) : Math.max(0, left - r.left);
+  tip.style.translate = over ? `${Math.round(over)}px` : "";
+  if (r.top < top) tip.dataset.below = "";
+}
+
 export function App() {
   const { status, demo } = useStore(session, (s) => s);
   const empty = useStore(session, (s) => !s.vault.profiles.length);
@@ -41,6 +61,8 @@ export function App() {
     window.addEventListener("hashchange", hash);
     const right = (e: MouseEvent) => menuFrom(e);
     window.addEventListener("contextmenu", right);
+    window.addEventListener("pointerover", keepInside, { passive: true });
+    window.addEventListener("focusin", keepInside);
     const stop = window.koel?.onCommand((name, value) => {
       if (name === "mailto") openMailLink(value ?? "");
       else if (name === "connect") location.hash = `#/connect?${value}`;
@@ -52,6 +74,8 @@ export function App() {
       window.removeEventListener("pointerdown", moved);
       window.removeEventListener("hashchange", hash);
       window.removeEventListener("contextmenu", right);
+      window.removeEventListener("pointerover", keepInside);
+      window.removeEventListener("focusin", keepInside);
       stop?.();
     };
   }, []);
@@ -59,7 +83,7 @@ export function App() {
   if (status === "loading") return null;
   if (status === "locked" && !active) return <Suspense><Locked /></Suspense>;
   if (status === "new" || active || (status === "open" && empty && !demo)) return <Suspense><Welcome step={active || status === "new" ? step : "profiles"} /></Suspense>;
-  if (connect) return <Suspense><Connect query={connect} onDone={() => { history.replaceState(null, "", "/"); setConnect(null); }} /></Suspense>;
+  if (connect) return <Suspense><Connect query={connect} onDone={() => { history.replaceState(null, "", location.pathname); setConnect(null); }} /></Suspense>;
   return <Mail />;
 }
 
@@ -74,7 +98,7 @@ function Mail() {
     <div className={cx("app", !sidebar && "wide")}>
       <Sidebar />
       <main className="main">
-        {demo && <div className="strip">This is a demo. Nothing here is real mail.<button type="button" className="link" onClick={() => { history.replaceState(null, "", "/"); dissolve(() => leaveDemo()); }}>Set up Koel</button></div>}
+        {demo && <div className="strip">This is a demo. Nothing here is real mail.<button type="button" className="link" onClick={() => { history.replaceState(null, "", location.pathname); dissolve(() => leaveDemo()); }}>Set up Koel</button></div>}
         {expired && <div className="strip">Your sign-in has ended. New mail will load after you enter your password.<button type="button" className="link" onClick={() => void lock()}>Sign in</button></div>}
         <div className="stage">
           <List covered={!!open || !!settings} />

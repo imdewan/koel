@@ -11,7 +11,8 @@ import { aiShown, withAi } from "../lib/ai.ts";
 import { act, editor } from "../lib/commands.ts";
 import { ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
-import { Button, bytes, cx, Face, Tile, Tool } from "./bits.tsx";
+import { Button, bytes, cx, Face, Tool } from "./bits.tsx";
+import { ProfileFace } from "./Look.tsx";
 import { Icon } from "./icons.tsx";
 import { WriteBar } from "./Assist.tsx";
 
@@ -190,7 +191,7 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
               <select value={d.accountId} aria-label="Send from" onChange={(e) => patchDraft(d.id, { accountId: e.target.value })}>
                 {profiles.map((p) => <optgroup key={p.id} label={p.name}>{accounts.filter((a) => a.profileId === p.id).map((a) => <option key={a.id} value={a.id}>{a.name ? `${a.name}, ${a.email}` : a.email}</option>)}</optgroup>)}
               </select>
-              <span className="from-shown"><Tile seed={profiles.find((p) => p.id === account?.profileId)?.seed ?? 1} size={14} />{account?.email}<Icon name="down" size={10} /></span>
+              <span className="from-shown"><ProfileFace of={profiles.find((p) => p.id === account?.profileId)} size={14} />{account?.email}<Icon name="down" size={10} /></span>
             </div>
           )}
           <Recipients name="To" value={d.to} onChange={(to) => patchDraft(d.id, { to })} after={!ccOpen && <button type="button" className="link" tabIndex={-1} onClick={() => field("cc")}>Cc and Bcc</button>} />
@@ -301,7 +302,11 @@ function Recipients({ name, value, onChange, after }: { name: "To" | "Cc" | "Bcc
           onChange={(e) => { const t = e.target.value; if (/[,;]\s*$/.test(t)) return add(parsePeople(t)); setText(t); setAt(0); }}
           onPaste={(e) => { const t = e.clipboardData.getData("text"); if (/[,;\n<]/.test(t) || EMAIL.test(t.trim())) { e.preventDefault(); add(parsePeople(t)); } }}
           onKeyDown={(e) => {
-            if (e.metaKey || e.ctrlKey) return;
+            if (e.metaKey || e.ctrlKey) {
+              // Sending straight from this field: whoever is typed here counts too.
+              if (e.key === "Enter" && text.trim()) add(parsePeople(text));
+              return;
+            }
             if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setAt((at + (e.key === "ArrowDown" ? 1 : -1) + found.length) % found.length); }
             else if ((e.key === "Enter" || e.key === "Tab" || e.key === "," || e.key === ";") && text.trim()) { if (e.key !== "Tab") e.preventDefault(); add(open ? [{ name: found[at].name, email: found[at].email }] : parsePeople(text)); }
             else if (e.key === "Backspace" && !text && value.length) onChange(value.slice(0, -1));

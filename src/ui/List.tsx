@@ -10,7 +10,8 @@ import { loadMore, searchServers, warm } from "../lib/sync.ts";
 import { go, scope, ui, type View } from "../lib/ui.ts";
 import { listing, tabsFor, viewTitle } from "../lib/view.ts";
 import { fullDate, shortDate } from "../lib/when.ts";
-import { Button, cx, Dots, Tile, Tool, useMedia } from "./bits.tsx";
+import { Button, cx, Dots, Tool, useMedia } from "./bits.tsx";
+import { type Look, ProfileFace } from "./Look.tsx";
 import { Icon } from "./icons.tsx";
 import { Horizon } from "./scene.tsx";
 
@@ -30,7 +31,7 @@ export function who(t: Thread, sent: boolean): string {
 /** Everyone can see it is a reply. The subject says more without the prefix. */
 export const bare = (subject: string): string => subject.replace(/^((re|fwd?|aw|sv|antw)(\[\d+\])?:\s*)+/i, "");
 
-type RowProps = { t: Thread; y: number; focused: boolean; selected: boolean; selecting: boolean; sent: boolean; mark: number | null; due?: number; leaving?: boolean; tall: boolean };
+type RowProps = { t: Thread; y: number; focused: boolean; selected: boolean; selecting: boolean; sent: boolean; mark: Look | null; due?: number; leaving?: boolean; tall: boolean };
 const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, due, leaving, tall }: RowProps) {
   const lead = t.inbound && !sent ? t.inbound : t.last;
   const drafted = t.msgs.some((m) => m.draft);
@@ -53,7 +54,7 @@ const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, 
           <i>{selected && <Icon name="done" size={12} />}</i>
         </button>
         <span className="from">
-          {mark !== null && <Tile seed={mark} size={14} />}
+          {mark && <ProfileFace of={mark} size={14} />}
           <span className="names">{who(t, sent)}</span>
           {t.msgs.length > 1 && <span className="n">{t.msgs.length}</span>}
         </span>
@@ -192,14 +193,18 @@ export function List({ covered }: { covered: boolean }) {
     const gone = [...before.rows.values()].filter((r) => !all.has(r.t.id));
     if (!gone.length || gone.length > 12) return;
     setGhosts(gone);
+  }, [threads, from, to, H, key]);
+  // On a timer of its own: the list may well change again before they are out of sight.
+  useEffect(() => {
+    if (!ghosts.length) return;
     const timer = setTimeout(() => setGhosts([]), 200);
     return () => clearTimeout(timer);
-  }, [threads, from, to, H, key]);
+  }, [ghosts]);
 
   const accounts = scope(s, vault);
-  const seeds = useMemo(() => {
+  const marks = useMemo(() => {
     const many = !s.profileId && vault.profiles.length > 1;
-    return new Map(vault.accounts.map((a) => [a.id, many ? (vault.profiles.find((p) => p.id === a.profileId)?.seed ?? 1) : null]));
+    return new Map(vault.accounts.map((a) => [a.id, many ? (vault.profiles.find((p) => p.id === a.profileId) ?? null) : null]));
   }, [vault.accounts, vault.profiles, s.profileId]);
   const dues = s.view.kind === "reminders" ? new Map(vault.reminders.map((r) => [`${r.accountId}|${r.mid}`, r.until])) : null;
   const sent = s.view.kind === "role" && (s.view.role === "sent" || s.view.role === "drafts");
@@ -211,10 +216,10 @@ export function List({ covered }: { covered: boolean }) {
       <div className="scroller" ref={box} onScroll={measure} role="listbox" aria-label={viewTitle(s.view)} aria-multiselectable="true" aria-activedescendant={s.focus ? `t-${s.focus}` : undefined} tabIndex={0}>
         {s.view.kind === "scheduled" ? <ScheduledList /> : (
           <div className="rows" key={key} style={{ height: threads.length * H }}>
-            {ghosts.map((g) => <Row key={g.t.id} t={g.t} y={g.y} focused={false} selected={false} selecting={false} sent={sent} mark={seeds.get(g.t.acc) ?? null} leaving tall={phone} />)}
+            {ghosts.map((g) => <Row key={g.t.id} t={g.t} y={g.y} focused={false} selected={false} selecting={false} sent={sent} mark={marks.get(g.t.acc) ?? null} leaving tall={phone} />)}
             {threads.slice(from, to).map((t, i) => (
               <Row
-                key={t.id} t={t} y={(from + i) * H} focused={s.focus === t.id} selected={s.selected.has(t.id)} selecting={s.selected.size > 0} sent={sent} mark={seeds.get(t.acc) ?? null} tall={phone}
+                key={t.id} t={t} y={(from + i) * H} focused={s.focus === t.id} selected={s.selected.has(t.id)} selecting={s.selected.size > 0} sent={sent} mark={marks.get(t.acc) ?? null} tall={phone}
                 due={dues ? Math.min(...t.msgs.map((m) => dues.get(m.id) ?? Infinity)) : undefined}
               />
             ))}

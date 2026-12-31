@@ -16,8 +16,8 @@ export type Provider = {
   shape?: { pattern: RegExp; hint: string };
   /** The server files its own copy of sent mail, so we must not add a second one. */
   savesSent?: boolean;
-  /** Needs a program on this computer, so it only works in the desktop app. */
-  desktopOnly?: boolean;
+  /** Needs a program on the computer Koel runs on, so a Koel on the web cannot reach it. */
+  nearby?: boolean;
   /** Other servers to try when the first one does not know the account. */
   alt?: { imap: Endpoint; smtp: Endpoint }[];
 };
@@ -114,7 +114,7 @@ export const PROVIDERS: Provider[] = [
       "Copy the password Bridge shows and paste it here. It is not your Proton password.",
     ],
     savesSent: true,
-    desktopOnly: true,
+    nearby: true,
   },
   {
     id: "zoho",

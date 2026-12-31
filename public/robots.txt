@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /api/
+Disallow: /oauth/
+
+Sitemap: https://koel.email/sitemap.xml

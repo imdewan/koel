@@ -6,7 +6,8 @@ import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { go, narrow, scope, ui, type View } from "../lib/ui.ts";
 import { listing, unreadByProfile } from "../lib/view.ts";
-import { Button, cx, Dots, Face, Keys, Tile, Tool } from "./bits.tsx";
+import { Button, cx, Dots, Face, Keys, Tool } from "./bits.tsx";
+import { ProfileFace } from "./Look.tsx";
 import { Icon, type IconName, Mark } from "./icons.tsx";
 
 export function Sidebar() {
@@ -124,8 +125,8 @@ function Profiles() {
   );
   return (
     <div className="profiles" role="tablist" aria-label="Profiles">
-      {[...profiles].sort((a, b) => a.order - b.order).map((p, i) => button(p.id, p.name, <Tile seed={p.seed} size={22} />, `ctrl+${i + 1}`, unread[p.id] ?? 0))}
-      {all && button(null, "Everything", <span className="all-face">{profiles.slice(0, 4).map((p) => <Tile key={p.id} seed={p.seed} size={10} />)}</span>, "ctrl+0", 0)}
+      {[...profiles].sort((a, b) => a.order - b.order).map((p, i) => button(p.id, p.name, <ProfileFace of={p} size={22} />, `ctrl+${i + 1}`, unread[p.id] ?? 0))}
+      {all && button(null, "Everything", <span className="all-face">{profiles.slice(0, 4).map((p) => <ProfileFace key={p.id} of={p} size={10} />)}</span>, "ctrl+0", 0)}
       <Tool id="new-profile" icon="plus" />
     </div>
   );

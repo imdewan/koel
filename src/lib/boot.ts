@@ -40,7 +40,9 @@ function updateBadge(): void {
   if (n === badge) return;
   badge = n;
   document.title = n ? `(${n}) Koel` : "Koel";
-  window.koel?.setBadge(n);
+  // On the icon: the desktop app's, or that of a Koel installed from the browser.
+  if (window.koel) window.koel.setBadge(n);
+  else void navigator.setAppBadge?.(n).catch(() => {});
 }
 
 /** Links that open Koel at something: mailto handlers and app shortcuts. */
@@ -101,7 +103,8 @@ onClose(() => {
   clearHistory();
   compose.set({ drafts: {}, active: null });
   api.useMail(null);
-  window.koel?.setBadge(0);
+  if (window.koel) window.koel.setBadge(0);
+  else void navigator.clearAppBadge?.().catch(() => {});
   window.koel?.watch([]);
   ui.set({ open: null, focus: null, overlay: null, settings: null, toasts: [], selected: new Set() });
 });

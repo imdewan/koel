@@ -15,6 +15,7 @@ import { body, clientIp, hash, type Json, origin } from "./http.ts";
 import { createLogin } from "./login.ts";
 import { discover } from "./mail/discover.ts";
 import { MailError } from "./mail/errors.ts";
+import { allowsPrivate } from "./mail/guard.ts";
 import { fetchBodies, fetchPart, listFolders, olderHeaders, performOps, searchMail, syncFolders } from "./mail/imap.ts";
 import { onceIn } from "./mail/once.ts";
 import { exchange, OAUTH, oauthClients, renewedRefresh } from "./mail/oauth-token.ts";
@@ -29,6 +30,7 @@ const GUESSES = { max: 25, window: 15 * 60_000 };
 
 export type AppOptions = {
   mode: Config["mode"];
+  /** Without one, everything stays in the browser: no sync, no agents, no shared AI help. */
   db: Db | null;
   /** Signs things that must survive a restart. Hosted: from the environment. */
   secret: string;
@@ -81,8 +83,9 @@ export function createApp(options: AppOptions): Hono {
       const status = { auth: 401, blocked: 403, missing: 404, refused: 400, timeout: 504, connect: 502, server: 502, unsure: 502 }[err.code] as 400;
       return c.json({ error: err.message, code: err.code }, status);
     }
-    // Never log the request: it can hold account passwords.
-    console.error("request failed", c.req.method, new URL(c.req.url).pathname, err.name, err.message.slice(0, 200));
+    // Never log the request: it can hold account passwords. A failed query's message lists its values, so only its code is kept.
+    const why = err.message.startsWith("Failed query") ? `database ${(err.cause as { code?: string } | undefined)?.code ?? ""}` : err.message.slice(0, 200);
+    console.error("request failed", c.req.method, new URL(c.req.url).pathname, err.name, why);
     return c.json({ error: "Something went wrong on the server. Try again." }, 500);
   });
 
@@ -102,6 +105,7 @@ export function createApp(options: AppOptions): Hono {
     oauth: { google: !!oauthClients().google, microsoft: !!oauthClients().microsoft },
     googleLogin: !!login?.google,
     ai: options.ai ?? (hosted && !!db && !!sharedKey()),
+    nearby: allowsPrivate(),
     maxAttachmentBytes: hosted ? (db ? 20 : 3) * 1024 * 1024 : 25 * 1024 * 1024,
     ...(options.bridge ? { bridge: options.bridge } : {}),
   };
@@ -258,7 +262,7 @@ export function createApp(options: AppOptions): Hono {
         attachments.push(a);
         continue;
       }
-      if (!db) throw new MailError("refused", "Large attachments need the desktop app here.");
+      if (!db) throw new MailError("refused", "This Koel has no database, so it cannot send files this large. The desktop app can.");
       const rows = await db.q.select({ data: db.t.uploads.data }).from(db.t.uploads).where(and(eq(db.t.uploads.id, a.upload.id), eq(db.t.uploads.userId, user))).orderBy(asc(db.t.uploads.idx));
       if (rows.length !== a.upload.parts) throw new MailError("missing", `${a.name} did not finish uploading. Attach it again.`);
       const key = await crypto.subtle.importKey("raw", Buffer.from(a.upload.key, "base64url"), "AES-GCM", false, ["decrypt"]);
@@ -278,7 +282,7 @@ export function createApp(options: AppOptions): Hono {
 
   /** Attachments larger than one request are sent in pieces, each encrypted in the browser first. */
   mail.post("/upload", async (c) => {
-    if (!db) return c.json({ error: "Large attachments need the desktop app here." }, 400);
+    if (!db) return c.json({ error: "This Koel has no database, so it cannot send files this large. The desktop app can." }, 400);
     const b = await body(c);
     if (typeof b.id !== "string" || typeof b.data !== "string" || !(b.idx >= 0 && b.idx < 12)) return c.json({ error: "Something was missing. Try again." }, 400);
     await db.q.insert(db.t.uploads).values({ id: b.id.slice(0, 40), idx: Number(b.idx), userId: c.get("user") ?? "local", data: b.data, createdAt: Date.now() }).onConflictDoNothing();

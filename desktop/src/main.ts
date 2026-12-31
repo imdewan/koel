@@ -23,7 +23,7 @@ const unseen = process.env.KOEL_UNSEEN === "1";
 app.setName(NAME);
 app.setPath("userData", process.env.KOEL_DIR ?? join(app.getPath("appData"), NAME));
 if (unseen && mac) app.setActivationPolicy("prohibited");
-if (process.platform === "win32") app.setAppUserModelId("app.koel.desktop");
+if (process.platform === "win32") app.setAppUserModelId("email.koel.desktop");
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 
 const file = (name: string) => join(app.getPath("userData"), name);
@@ -156,13 +156,13 @@ async function serve(req: Request): Promise<Response> {
   if (url.host !== "mail") return new Response("Not found.", { status: 404 });
   if (url.pathname.startsWith("/api/")) return host.handle(req);
   const path = normalize(decodeURIComponent(url.pathname));
-  let target = join(root, path === "/" ? "index.html" : path);
+  let target = join(root, path === "/" ? "app.html" : path);
   if (!target.startsWith(root)) return new Response("Not found.", { status: 404 });
   try {
     await access(target);
   } catch {
     if (extname(path)) return new Response("Not found.", { status: 404 });
-    target = join(root, "index.html");
+    target = join(root, "app.html");
   }
   const res = await net.fetch(pathToFileURL(target).toString());
   return new Response(res.body, { headers: { ...HEADERS, "content-type": TYPES[extname(target)] ?? "application/octet-stream", "cache-control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache" } });

@@ -127,6 +127,7 @@ export function WriteBar({ draft, read, show, onClose }: { draft: () => Draft; r
 
   const go = async (what: string) => {
     if (busy) return;
+    if (!what.trim() && !has && !answering) return input.current?.focus();
     const was = read();
     const [head, foot] = splitBody(was);
     const text = htmlToPlain(head);
@@ -161,7 +162,7 @@ export function WriteBar({ draft, read, show, onClose }: { draft: () => Draft; r
       <div className="write-line">
         <Icon name="assist" />
         <input ref={input} value={how} onChange={(e) => { setHow(e.target.value); setError(""); }} disabled={busy} aria-label={has ? "How to change it" : "What to say"} placeholder={has ? "Change it: shorter, in German, add a thank you" : answering ? "What to say: yes to Friday, ask about parking" : "What to write: invite Maya to lunch next week"} />
-        {busy ? <Button size="s" onClick={() => stop.current?.abort()}>Stop</Button> : <Button size="s" kind="solid" type="submit" disabled={!how.trim() && !has && !answering}>{has ? "Change" : "Write"}</Button>}
+        {busy ? <Button size="s" onClick={() => stop.current?.abort()}>Stop</Button> : <Button size="s" kind="solid" type="submit">{has ? "Change" : "Write"}</Button>}
         <Tool icon="close" label="Close" tip="above" onClick={onClose} />
       </div>
       <div className="write-more">

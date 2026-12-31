@@ -181,7 +181,7 @@ test("OAuth: register, approve, exchange, refresh, revoke", async () => {
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const ask = (uri: string) => fetch(`${as.authorization_endpoint}?${new URLSearchParams({ response_type: "code", client_id: client.client_id, redirect_uri: uri, code_challenge: challenge, code_challenge_method: "S256", state: "s1", resource: prm.resource })}`, { redirect: "manual" });
-  assert.match((await ask("http://127.0.0.1:9999/callback")).headers.get("location")!, /^\/#\/connect\?/);
+  assert.match((await ask("http://127.0.0.1:9999/callback")).headers.get("location")!, /^\/app#\/connect\?/);
   assert.equal((await ask("https://evil.example/callback")).status, 400);
 
   const code = k.b64(k.random(32));

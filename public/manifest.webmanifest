@@ -2,7 +2,9 @@
   "name": "Koel",
   "short_name": "Koel",
   "description": "Every inbox. One login.",
-  "start_url": "/",
+  "id": "/app",
+  "start_url": "/app",
+  "scope": "/app",
   "display": "standalone",
   "background_color": "#0a0a0a",
   "theme_color": "#0a0a0a",
@@ -11,6 +13,6 @@
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
-  "protocol_handlers": [{ "protocol": "mailto", "url": "/?mailto=%s" }],
-  "shortcuts": [{ "name": "New message", "url": "/?compose=1" }]
+  "protocol_handlers": [{ "protocol": "mailto", "url": "/app?mailto=%s" }],
+  "shortcuts": [{ "name": "New message", "url": "/app?compose=1" }]
 }

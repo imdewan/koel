@@ -48,14 +48,14 @@ export const Dots = () => (
   </span>
 );
 
-export function Tile({ seed, size = 20, label }: { seed: number; size?: number; label?: string }) {
+export function Tile({ seed, size = 20, label, color }: { seed: number; size?: number; label?: string; color?: string }) {
   const [, redraw] = useState(0);
   useEffect(() => {
     const fn = () => redraw((n) => n + 1);
     window.addEventListener("koel:theme", fn);
     return () => window.removeEventListener("koel:theme", fn);
   }, []);
-  return <img className="tile" src={tile(seed, Math.max(10, Math.round(size / 1.5)), isDark())} width={size} height={size} alt={label ?? ""} draggable={false} />;
+  return <img className="tile" src={tile(seed, Math.max(10, Math.round(size / 1.5)), isDark(), color)} width={size} height={size} alt={label ?? ""} draggable={false} />;
 }
 
 /** A person or a company: their picture when there is one, and their own pattern until then. */
@@ -86,12 +86,12 @@ export function Verified({ email, auth, size = 15 }: { email: string; auth?: "pa
   );
 }
 
-type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange"> & { label: string; hint?: ReactNode; error?: string | null; onChange: (v: string) => void; after?: ReactNode };
-export function Field({ label, hint, error, onChange, after, className, ...rest }: FieldProps) {
+type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange"> & { label: string; aside?: ReactNode; hint?: ReactNode; error?: string | null; onChange: (v: string) => void; after?: ReactNode };
+export function Field({ label, aside, hint, error, onChange, after, className, ...rest }: FieldProps) {
   const id = useId();
   return (
     <div className={cx("field", error && "wrong", className)}>
-      <label htmlFor={id}>{label}</label>
+      {aside ? <div className="field-top"><label htmlFor={id}>{label}</label>{aside}</div> : <label htmlFor={id}>{label}</label>}
       <div className="field-box">
         <input id={id} {...rest} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-note` : undefined} onChange={(e) => onChange(e.target.value)} />
         {after}

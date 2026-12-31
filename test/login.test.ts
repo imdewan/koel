@@ -88,7 +88,7 @@ test("start with Google, choose a master password, and come back either way", as
   const b = new Browser();
   const back = await b.google({ sub: "g-1", email: address("first") });
   assert.equal(back.status, 302);
-  assert.equal(back.headers.get("location"), "/?signin=google");
+  assert.equal(back.headers.get("location"), "/app?signin=google");
   assert.match(back.headers.getSetCookie().find((c) => c.includes("session_token"))!, /HttpOnly.*SameSite=Strict/i);
   assert.deepEqual(await (await b.go("GET", "/api/auth/me")).json(), { email: address("first"), google: true });
   // Being signed in is not enough to have a vault.
@@ -112,12 +112,24 @@ test("start with Google, choose a master password, and come back either way", as
   for (const secret of ["google-access", "google-refresh", "Secret Name", "face.png", mine.authKey]) assert.equal(dump.includes(secret), false, secret);
 });
 
+test("two registrations for one address at the same moment: one gets it, the other is told", async () => {
+  const both = await Promise.all([choose("the quick one"), choose("the quicker one")]);
+  const told: string[] = [];
+  const { error } = console;
+  console.error = (...parts) => void told.push(parts.map(String).join(" "));
+  const answers = await Promise.all(both.map((x) => new Browser().go("POST", "/api/auth/register", { email: address("race"), ...x.send }))).finally(() => { console.error = error; });
+  assert.deepEqual(answers.map((r) => r.status).sort(), [200, 409]);
+  const winner = both[answers.findIndex((r) => r.status === 200)];
+  assert.equal((await new Browser().go("POST", "/api/auth/login", { email: address("race"), authKey: winner.authKey })).status, 200);
+  assert.equal(told.join("\n").includes(address("race")), false, "the log names nobody");
+});
+
 test("Google never opens a login that somebody else made with the same address", async () => {
   const mine = await choose("first come first served");
   assert.equal((await new Browser().go("POST", "/api/auth/register", { email: address("taken"), ...mine.send })).status, 200);
   const b = new Browser();
   const back = await b.google({ sub: "g-2", email: address("taken") });
-  assert.match(back.headers.get("location")!, /^\/\?signin=google&error=/);
+  assert.match(back.headers.get("location")!, /^\/app\?signin=google&error=/);
   assert.equal((await b.go("GET", "/api/auth/me")).status, 401);
 });
 
@@ -127,7 +139,7 @@ test("add Google to a login from inside it, use it, and take it away", async () 
   assert.equal((await new Browser().go("POST", "/api/auth/google", { join: true })).status, 401);
   await b.go("POST", "/api/auth/register", { email: address("joiner"), ...mine.send });
   const back = await b.google({ sub: "g-3", email: "another-address@example.com" }, true);
-  assert.equal(back.headers.get("location"), "/?signin=joined");
+  assert.equal(back.headers.get("location"), "/app?signin=joined");
   const other = new Browser();
   await other.google({ sub: "g-3", email: "another-address@example.com" });
   assert.equal((await (await other.go("GET", "/api/auth/me")).json()).email, address("joiner"));

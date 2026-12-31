@@ -27,6 +27,15 @@ app.use("*", async (c, next) => {
   if (c.req.path.startsWith("/assets/")) c.header("Cache-Control", "public, max-age=31536000, immutable");
   else if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-cache");
 });
-app.use("*", serveStatic({ root: "./dist" }));
-app.get("*", serveStatic({ path: "./dist/index.html" }));
+app.get("/app", serveStatic({ path: "./dist/app.html" }));
+if (process.env.KOEL_SITE === "1") {
+  app.use("*", serveStatic({ root: "./dist", rewriteRequestPath: (p) => (p === "/" ? "/index.html" : /^\/[a-z]+$/.test(p) ? `${p}.html` : p) }));
+  app.get("*", serveStatic({ path: "./dist/404.html", onFound: (_p, c) => c.status(404) }));
+} else {
+  // The front page and its terms speak for koel.email. A Koel of your own opens at your mail.
+  app.get("/", (c) => c.redirect(`/app${new URL(c.req.url).search}`));
+  app.use("/assets/*", serveStatic({ root: "./dist" }));
+  app.get("/:file{.+\\.(?!html)[a-z0-9]+}", serveStatic({ root: "./dist" }));
+  app.get("*", (c) => c.redirect("/app"));
+}
 serve({ fetch: app.fetch, port, hostname: process.env.HOST ?? "127.0.0.1" }, (info) => console.log(`Koel is running at http://localhost:${info.port}`));

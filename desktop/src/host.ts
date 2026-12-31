@@ -161,8 +161,8 @@ export class Host {
     if (!SIGN_IN.test(url.pathname) && (server || !DOOR.test(url.pathname))) return new Response("There is nothing at this address.", { status: 404 });
     const res = await this.#app.fetch(req);
     const next = res.headers.get("location");
-    if (url.pathname === "/oauth/authorize" && next?.startsWith("/#/connect?")) {
-      this.#o.onConnect(next.slice("/#/connect?".length), url.searchParams.get("redirect_uri") ?? "");
+    if (url.pathname === "/oauth/authorize" && next?.startsWith("/app#/connect?")) {
+      this.#o.onConnect(next.slice("/app#/connect?".length), url.searchParams.get("redirect_uri") ?? "");
       return new Response(notice("Look at Koel", "It is asking you what this agent may do. You can close this page after you answer."), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
     }
     return res;
@@ -179,7 +179,7 @@ export class Host {
       let url: URL;
       let ai = false;
       try {
-        url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+        url = new URL(/^https?:\/\//i.test(raw) ? raw : `${HERE.test(raw.split("/")[0]) ? "http" : "https"}://${raw}`);
       } catch {
         return { ok: false, error: "That is not a web address." };
       }

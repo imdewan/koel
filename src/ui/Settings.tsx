@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { sha256 } from "../../shared/crypto.ts";
+import { MIN_PASSWORD, sha256 } from "../../shared/crypto.ts";
 import { newId, type Agent, type AgentEvent, type AgentScope, type Settings as Prefs, type Snippet } from "../../shared/types.ts";
 import { removeAccount } from "../lib/accounts.ts";
 import { api } from "../lib/api.ts";
@@ -11,6 +11,7 @@ import { useStore } from "../lib/store.ts";
 import { toast, ui, type Ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
 import { Button, Choice, CopyButton, cx, Face, Field, Keys, PasswordField, Tile, Toggle, Tool } from "./bits.tsx";
+import { ProfileFace } from "./Look.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { NewRecoveryKey, RecoveryKey, Strength } from "./Login.tsx";
 
@@ -85,9 +86,10 @@ function General() {
       </Group>
       <Group title="On this device">
         <Row label="Mail kept for offline reading and search" note={`${messageCount().toLocaleString()} messages here now, encrypted.`}><Choice label="Mail kept" value={String(s.historyDays)} options={[{ id: "30", name: "1 month" }, { id: "90", name: "3 months" }, { id: "365", name: "1 year" }, { id: "3650", name: "All" }]} onChange={(n) => setPref({ historyDays: Number(n) })} /></Row>
+        {!window.koel && matchMedia("(pointer: fine)").matches && <Row label="Koel for your computer" note="An app for Mac, Windows and Linux. New mail shows up at once, and Proton Mail works too."><a className="btn line s" href="https://koel.email/download" target="_blank" rel="noopener noreferrer"><span className="btn-text">Get the app</span></a></Row>}
         {login !== null && <Toggle on={login} onChange={(on) => { setLogin(on); void window.koel!.loginItem.set(on); }} label="Open Koel when you log in" note="Scheduled mail and reminders need Koel to be open somewhere." />}
         {links === false && <Row label="Open email links in Koel" note="When you click an email address on a website or in another app."><Button size="s" onClick={() => void window.koel!.mailLinks.set().then(setLinks)}>Set as default</Button></Row>}
-        {!window.koel && "registerProtocolHandler" in navigator && <Row label="Open email links in Koel" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/?mailto=%s`)}>Set as default</Button></Row>}
+        {!window.koel && "registerProtocolHandler" in navigator && <Row label="Open email links in Koel" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/app?mailto=%s`)}>Set as default</Button></Row>}
       </Group>
     </>
   );
@@ -108,7 +110,7 @@ function AiHelp() {
       <Group title="Your own Gemini key" note={api.config?.ai ? "Not needed: this server has a key to share. With your own, the shared limits do not apply to you." : "Needed here, because this copy of Koel has no key to share."}>
         <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); setPref({ aiKey: key.trim(), ...(key.trim() ? { ai: "on" as const } : {}) }); toast(key.trim() ? "Your key is saved" : "Your key is removed"); }}>
           <PasswordField label="Gemini key" value={key} onChange={setKey} autoComplete="off" hint="Kept in your encrypted vault. With a key on Google's free tier, Google may use what is sent to improve its products. With a paid key it does not." />
-          <div className="sheet-foot start"><Button kind="solid" type="submit" disabled={key.trim() === (s.aiKey ?? "")}>Save</Button><a className="btn line m" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"><span className="btn-text">Get a key</span></a></div>
+          <div className="sheet-foot start"><Button kind="solid" type="submit">Save</Button><a className="btn line m" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"><span className="btn-text">Get a key</span></a></div>
         </form>
       </Group>
     </>
@@ -179,12 +181,12 @@ function Profiles() {
             return (
               <article key={p.id} data-menu="profile" data-id={p.id} className="card">
                 <div className="card-head">
-                  <Tile seed={p.seed} size={36} />
+                  <ProfileFace of={p} size={36} />
                   <span><b>{p.name}</b><small>{count === 1 ? "1 account" : `${count} accounts`}</small></span>
                   <Button size="s" onClick={() => ui.set({ overlay: { kind: "profile", id: p.id } })}>Edit</Button>
                   {v.profiles.length > 1 && count === 0 && (sure === p.id ? <Button size="s" kind="solid" onClick={() => remove(p.id)}>Delete</Button> : <Tool icon="trash" label="Delete profile" onClick={() => setSure(p.id)} />)}
                 </div>
-                <div className="quiet">
+                <div className="quiet-hours">
                   <Toggle on={!!p.quiet} onChange={(on) => edit(p.id, { quiet: on ? { from: 18 * 60, to: 9 * 60, weekends: true } : undefined })} label="Quiet hours" note="No notifications from this profile." />
                   {p.quiet && (
                     <div className="quiet-times">
@@ -254,22 +256,24 @@ export function ProfilePicker({ picked, onChange }: { picked: string[]; onChange
         <button type="button" className={cx("chip", all && "on")} aria-pressed={all} onClick={() => onChange([])}>Everything</button>
         {profiles.map((p) => {
           const on = picked.includes(p.id);
-          return <button key={p.id} type="button" className={cx("chip", on && "on")} aria-pressed={on} onClick={() => pick(p.id, on)}><Tile seed={p.seed} size={12} />{p.name}</button>;
+          return <button key={p.id} type="button" className={cx("chip", on && "on")} aria-pressed={on} onClick={() => pick(p.id, on)}><ProfileFace of={p} size={12} />{p.name}</button>;
         })}
       </div>
     </div>
   );
 }
 
-type Guide = { id: string; name: string; steps: string[]; code?: (url: string) => string; key?: boolean };
+type Guide = { id: string; name: string; steps: string[]; code?: (url: string) => string; key?: boolean; /** Words for the agent, not code. */ say?: boolean };
 const GUIDES: Guide[] = [
   { id: "claude", name: "Claude", steps: ["In Claude, open Settings, then Connectors.", "Choose Add custom connector and paste the address above.", "Press Connect. Koel opens and asks what Claude may do."] },
   { id: "chatgpt", name: "ChatGPT", steps: ["In ChatGPT, open Settings, then Connectors. Custom connectors need developer mode, under Advanced.", "Create a connector and paste the address above.", "Koel opens and asks what ChatGPT may do."] },
+  { id: "muse", name: "Muse", say: true, steps: ["Create a key below and copy it.", "Say this to Muse, Meta's agent.", "When it asks for the key, paste it into the secure box it opens, never into the chat."], code: (u) => `Create a custom connector to Koel, my email. It is a hosted MCP server over streamable HTTP at ${u} and it requires an Authorization header with a bearer token.` },
   { id: "claude-code", name: "Claude Code", steps: ["Run this, then type /mcp in Claude Code to sign in."], code: (u) => `claude mcp add --transport http koel ${u}` },
   { id: "codex", name: "Codex", steps: ["Run these two commands. The second opens Koel to approve it."], code: (u) => `codex mcp add koel --url ${u}\ncodex mcp login koel` },
   { id: "cursor", name: "Cursor", steps: ["Add this to ~/.cursor/mcp.json, then press Connect in Cursor's MCP settings."], code: (u) => JSON.stringify({ mcpServers: { koel: { url: u } } }, null, 2) },
   { id: "vscode", name: "VS Code", steps: ["Add this to .vscode/mcp.json, then start the server from that file."], code: (u) => JSON.stringify({ servers: { koel: { type: "http", url: u } } }, null, 2) },
   { id: "gemini", name: "Gemini CLI", steps: ["Run this, then /mcp auth koel inside Gemini CLI."], code: (u) => `gemini mcp add --transport http koel ${u}` },
+  { id: "muse-code", name: "Muse Code", steps: ["Add this to ~/.config/muse/settings.json, then run: muse mcp login koel"], code: (u) => JSON.stringify({ schema_version: 1, mcp_servers: { koel: { transport: "streamable_http", url: u } } }, null, 2) },
   { id: "other", name: "Anything else", key: true, steps: ["Create a key below. Any MCP client can use it as a bearer token.", "Agents without MCP can call the same tools over plain HTTP. The description is at /openapi.json."], code: (u) => `curl ${u.replace(/\/mcp$/, "")}/api/tools/list_mail \\\n  -H "Authorization: Bearer YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"unread": true}'` },
 ];
 
@@ -301,9 +305,9 @@ function Agents() {
         <div className="guide">
           <div className="guide-tabs" role="tablist" aria-label="Agent">{GUIDES.map((x) => <button key={x.id} type="button" role="tab" aria-selected={x.id === guide} onClick={() => setGuide(x.id)}>{x.name}</button>)}</div>
           <div className="guide-body" key={guide}>
-            {local && (guide === "claude" || guide === "chatgpt") && <p className="lead">{bridge ? "These steps are for the Claude app on this computer. The Claude website cannot reach it, so use a Koel server for that." : `This app's address only works for agents on this computer. ${g.name} runs on the web and cannot reach it, so use a Koel server for that.`}</p>}
+            {local && ["claude", "chatgpt", "muse"].includes(guide) && <p className="lead">{bridge ? "These steps are for the Claude app on this computer. The Claude website cannot reach it, so use a Koel server for that." : `This app's address only works for agents on this computer. ${g.name} runs on the web and cannot reach it, so use a Koel server for that.`}</p>}
             <ol>{steps.map((s) => <li key={s}>{s}</li>)}</ol>
-            {code && <div className="code"><pre>{code}</pre><CopyButton text={code} size="s" kind="quiet" /></div>}
+            {code && <div className={cx("code", g.say && "say")}><pre>{code}</pre><CopyButton text={code} size="s" kind="quiet" /></div>}
           </div>
         </div>
       </Group>
@@ -387,9 +391,12 @@ function NewKey({ onDone }: { onDone: () => void }) {
 
 function Snippets() {
   const list = useStore(session, (s) => s.vault.snippets);
-  const [edit, setEdit] = useState<Snippet | null>(null);
+  const [edit, setChange] = useState<Snippet | null>(null);
+  const [error, setError] = useState("");
+  const setEdit = (next: Snippet | null) => { setChange(next); setError(""); };
   const save = () => {
-    if (!edit?.name.trim() || !edit.body.trim()) return;
+    if (!edit) return;
+    if (!edit.name.trim() || !edit.body.trim()) return setError(edit.name.trim() ? "Write the text it should add." : "Give it a name.");
     update((v) => {
       const i = v.snippets.findIndex((s) => s.id === edit.id);
       const next = { ...edit, name: edit.name.trim(), t: Date.now() };
@@ -410,7 +417,8 @@ function Snippets() {
           <Field label="Name" value={edit.name} onChange={(name) => setEdit({ ...edit, name })} placeholder="Book a call" autoFocus />
           <Field label="Subject, if it starts a message" value={edit.subject ?? ""} onChange={(subject) => setEdit({ ...edit, subject: subject || undefined })} />
           <div className="field"><label htmlFor="snippet-body">Text</label><textarea id="snippet-body" rows={7} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} placeholder={"Hi {first},\n\nWould Tuesday work?"} /></div>
-          <div className="sheet-foot start"><Button kind="solid" type="submit" disabled={!edit.name.trim() || !edit.body.trim()}>Save</Button><Button kind="quiet" onClick={() => setEdit(null)}>Cancel</Button></div>
+          {error && <p className="note error" role="alert">{error}</p>}
+          <div className="sheet-foot start"><Button kind="solid" type="submit">Save</Button><Button kind="quiet" onClick={() => setEdit(null)}>Cancel</Button></div>
         </form>
       ) : <Button icon="plus" onClick={() => setEdit({ id: newId("s"), name: "", body: "", t: 0 })}>New snippet</Button>}
     </Group>
@@ -430,6 +438,7 @@ function Security() {
   const [closeError, setCloseError] = useState<string | null>(null);
   const [touch, setTouch] = useState<{ can: boolean; on: boolean }>({ can: false, on: false });
   const [touchPass, setTouchPass] = useState<string | null>(null);
+  const [touchError, setTouchError] = useState<string | null>(null);
   useEffect(() => {
     const t = window.koel?.touchId;
     if (t) void Promise.all([t.available(), t.enabled()]).then(([can, on]) => setTouch({ can, on }));
@@ -451,7 +460,8 @@ function Security() {
   };
   if (demo) return <Group title="Security"><p className="lead">The demo has no login. Everything in it disappears when you close it.</p></Group>;
   const change = async () => {
-    if (next.length < 10) return setError("Use at least 10 characters.");
+    if (!current) return setError("Type your current password too.");
+    if (next.length < MIN_PASSWORD) return setError(`Use at least ${MIN_PASSWORD} characters.`);
     setBusy(true);
     setError(null);
     try {
@@ -469,18 +479,19 @@ function Security() {
       <Group title="Master login" note={<>{email}. {synced ? "Your vault is encrypted on this device before it is synced, so the server cannot read it." : "Your vault is kept on this device only."}</>}>
         <Row label="Lock after no activity"><Choice label="Lock after" value={String(vault.settings.autoLockMinutes)} options={[{ id: "0", name: "Never" }, { id: "5", name: "5 min" }, { id: "30", name: "30 min" }, { id: "240", name: "4 hours" }]} onChange={(n) => setPref({ autoLockMinutes: Number(n) })} /></Row>
         {google !== null && <Toggle on={google} label="Sign in with Google" note="Instead of typing your email. You still type your master password on a new device." onChange={(on) => void flipGoogle(on)} />}
-        {touch.can && <Toggle on={touch.on} label="Unlock with Touch ID" note="Your master password is kept in this Mac's keychain." onChange={(on) => { if (on) setTouchPass(""); else void window.koel!.touchId.disable().then(() => setTouch({ can: true, on: false })); }} />}
+        {touch.can && <Toggle on={touch.on} label="Unlock with Touch ID" note="Your master password is kept in this Mac's keychain." onChange={(on) => { setTouchError(null); if (on) setTouchPass(""); else void window.koel!.touchId.disable().then(() => setTouch({ can: true, on: false })); }} />}
         {touchPass !== null && (
           <form noValidate className="help stack" onSubmit={async (e) => {
             e.preventDefault();
+            if (!touchPass) return setTouchError("Type your master password.");
             try {
               await wrapForAgent(touchPass, "check");
               const ok = await window.koel!.touchId.enable(touchPass);
               setTouch({ can: true, on: ok });
               setTouchPass(null);
-            } catch (err) { setError((err as Error).message); }
+            } catch (err) { setTouchError((err as Error).message); }
           }}>
-            <PasswordField label="Master password" value={touchPass} onChange={setTouchPass} error={error} autoFocus />
+            <PasswordField label="Master password" value={touchPass} onChange={(v) => { setTouchPass(v); setTouchError(null); }} error={touchError} autoFocus />
             <div className="sheet-foot start"><Button kind="solid" type="submit">Turn on Touch ID</Button><Button kind="quiet" onClick={() => setTouchPass(null)}>Cancel</Button></div>
           </form>
         )}
@@ -489,10 +500,10 @@ function Security() {
       <Group title="Change master password" note="You also get a new recovery key. The old one stops working.">
         {recovery ? <RecoveryKey value={recovery} email={email} onDone={() => { setRecovery(null); toast("Your master password is changed"); }} /> : (
           <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); void change(); }}>
-            <PasswordField label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" />
-            <PasswordField label="New password" value={next} onChange={setNext} autoComplete="new-password" error={error} />
+            <PasswordField label="Current password" value={current} onChange={(v) => { setCurrent(v); setError(null); }} autoComplete="current-password" />
+            <PasswordField label="New password" value={next} onChange={(v) => { setNext(v); setError(null); }} autoComplete="new-password" error={error} />
             <Strength value={next} />
-            <div className="sheet-foot start"><Button type="submit" busy={busy} disabled={!current || !next}>Change password</Button></div>
+            <div className="sheet-foot start"><Button type="submit" busy={busy}>Change password</Button></div>
           </form>
         )}
       </Group>
@@ -501,9 +512,9 @@ function Security() {
       </Group>
       <Group title="Delete this login" note="Removes your vault, agents and everything saved here. Your email accounts themselves are not touched.">
         {closing ? (
-          <form noValidate className="help stack" onSubmit={(e) => { e.preventDefault(); void deleteLogin(closePass).catch((err: Error) => setCloseError(err.message)); }}>
-            <PasswordField label="Master password" value={closePass} onChange={setClosePass} error={closeError} hint="This cannot be undone." autoFocus />
-            <div className="sheet-foot start"><Button kind="solid" type="submit" disabled={!closePass}>Delete everything</Button><Button kind="quiet" onClick={() => setClosing(false)}>Cancel</Button></div>
+          <form noValidate className="help stack" onSubmit={(e) => { e.preventDefault(); if (!closePass) return setCloseError("Type your master password."); void deleteLogin(closePass).catch((err: Error) => setCloseError(err.message)); }}>
+            <PasswordField label="Master password" value={closePass} onChange={(v) => { setClosePass(v); setCloseError(null); }} error={closeError} hint="This cannot be undone." autoFocus />
+            <div className="sheet-foot start"><Button kind="solid" type="submit">Delete everything</Button><Button kind="quiet" onClick={() => setClosing(false)}>Cancel</Button></div>
           </form>
         ) : <Button onClick={() => setClosing(true)}>Delete login</Button>}
       </Group>

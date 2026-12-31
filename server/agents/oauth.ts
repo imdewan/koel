@@ -106,7 +106,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
     if (!q.code_challenge || q.code_challenge_method !== "S256") return back("invalid_request");
     if (q.resource && q.resource.replace(/\/$/, "") !== `${base(c)}/mcp` && q.resource.replace(/\/$/, "") !== base(c)) return back("invalid_target");
     const go = new URLSearchParams({ client_id: client.id, redirect_uri: q.redirect_uri, code_challenge: q.code_challenge, scope: q.scope ?? "", state: q.state ?? "" });
-    return c.redirect(`/#/connect?${go}`);
+    return c.redirect(`/app#/connect?${go}`);
   });
 
   app.get("/api/agents/client", async (c) => {
