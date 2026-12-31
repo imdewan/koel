@@ -35,7 +35,11 @@ export function parseWhen(input: string, now = new Date()): Date | null {
   if (span) {
     const n = /^an?$/.test(span[1]) ? 1 : Number(span[1]);
     const unit = span[2];
-    if (/^mo/.test(unit)) return at(new Date(now.getFullYear(), now.getMonth() + n, now.getDate()), MORNING);
+    if (/^mo/.test(unit)) {
+      // A month after 31 January is the last day of February, not early March.
+      const last = new Date(now.getFullYear(), now.getMonth() + Math.round(n) + 1, 0);
+      return at(new Date(last.getFullYear(), last.getMonth(), Math.min(now.getDate(), last.getDate())), MORNING);
+    }
     if (/^m/.test(unit)) return new Date(now.getTime() + n * 60_000);
     if (/^h/.test(unit)) return new Date(now.getTime() + n * 3600_000);
     return at(plus(now, Math.round(n * (/^w/.test(unit) ? 7 : 1))), MORNING);
@@ -72,13 +76,15 @@ export function parseWhen(input: string, now = new Date()): Date | null {
     const mi = MONTHS.findIndex((x) => x.startsWith(mon));
     if (mi >= 0 && Number(dd) <= 31) {
       const d = new Date(yy ? Number(yy) : now.getFullYear(), mi, Number(dd), h, m);
-      return d > now ? d : yy ? null : new Date(now.getFullYear() + 1, mi, Number(dd), h, m);
+      const next = d > now || yy ? d : new Date(now.getFullYear() + 1, mi, Number(dd), h, m);
+      // There is no 31 February.
+      return next > now && next.getDate() === Number(dd) ? next : null;
     }
   }
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(rest);
   if (iso) {
     const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), h, m);
-    return d > now ? d : null;
+    return d > now && d.getDate() === Number(iso[3]) ? d : null;
   }
   return null;
 }
