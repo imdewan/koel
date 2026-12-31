@@ -6,7 +6,8 @@ import {
 } from "./mailbox.ts";
 import { runOutbox, runScheduled } from "./outbox.ts";
 import { pull, session, vault } from "./session.ts";
-import { ui } from "./ui.ts";
+import { remoteTerms } from "./search.ts";
+import { scope, ui } from "./ui.ts";
 import { listing } from "./view.ts";
 
 /**
@@ -152,6 +153,43 @@ export async function loadOlder(a: Account, path: string): Promise<boolean> {
   idx.states[path] = { ...idx.states[path], lo: headers.reduce((n, h) => Math.min(n, h.uid), state.lo) };
   if (done) idx.done[path] = true;
   return !done && headers.length > 0;
+}
+
+/** The person scrolled to the end: fetch the next page of whatever they are looking at. */
+let more: Promise<boolean> | null = null;
+export function loadMore(): Promise<boolean> {
+  const { view } = ui.get();
+  const roles: Record<string, Role[]> = { inbox: ["inbox"], starred: [], reminders: [], scheduled: [], search: [], folder: [], role: view.kind === "role" ? [view.role === "archive" ? "archive" : view.role] : [] };
+  const jobs: Promise<boolean>[] = [];
+  for (const a of scope()) {
+    if (view.kind === "folder") {
+      if (a.id === view.acc) jobs.push(index(a.id).states[view.path] ? loadOlder(a, view.path) : syncAccount(a, "quick", [view.path]).then(() => true));
+      continue;
+    }
+    for (const role of roles[view.kind]) {
+      const path = folderByRole(a.id, role)?.path ?? (role === "archive" ? folderByRole(a.id, "all")?.path : undefined);
+      if (path) jobs.push(loadOlder(a, path));
+    }
+  }
+  more ??= Promise.all(jobs.map((j) => j.catch(() => false))).then((r) => r.some(Boolean)).finally(() => (more = null));
+  return more;
+}
+
+/** Ask the mail servers too, for anything older than what is kept here. */
+export async function searchServers(text: string, signal: AbortSignal): Promise<{ failed: string[] }> {
+  const terms = remoteTerms(text);
+  const failed: string[] = [];
+  if (!Object.values(terms).some((v) => v !== undefined)) return { failed };
+  await Promise.all(scope().map(async (a) => {
+    try {
+      const results = await api.mail.search(a, terms, 60);
+      if (signal.aborted || !vault().accounts.some((x) => x.id === a.id)) return;
+      for (const r of results) upsert(a.id, r.path, r.headers);
+    } catch {
+      failed.push(a.email);
+    }
+  }));
+  return { failed };
 }
 
 /* Bodies */

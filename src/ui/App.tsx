@@ -1,0 +1,80 @@
+import { lazy, Suspense, useEffect, useState } from "react";
+import { composeTo } from "../lib/boot.ts";
+import { handleKey, runCommand } from "../lib/commands.ts";
+import { dissolve } from "../lib/dither.ts";
+import { leaveDemo, lock, session, touch } from "../lib/session.ts";
+import { setup } from "../lib/setup.ts";
+import { useStore } from "../lib/store.ts";
+import { ui } from "../lib/ui.ts";
+import { cx, useMedia } from "./bits.tsx";
+import { ComposeSheet } from "./Composer.tsx";
+import { List } from "./List.tsx";
+import { Overlays, Toasts } from "./Overlays.tsx";
+import { Sidebar } from "./Sidebar.tsx";
+import { ThreadView } from "./Thread.tsx";
+
+// The mail itself loads first. Pages people visit now and then come when asked for.
+const Settings = lazy(() => import("./Settings.tsx").then((m) => ({ default: m.Settings })));
+const Welcome = lazy(() => import("./Welcome.tsx").then((m) => ({ default: m.Welcome })));
+const Locked = lazy(() => import("./Login.tsx").then((m) => ({ default: m.Locked })));
+const Connect = lazy(() => import("./Connect.tsx").then((m) => ({ default: m.Connect })));
+
+/** An agent sent the person here to be approved. */
+const connectQuery = (): string | null => (location.hash.startsWith("#/connect?") ? location.hash.slice("#/connect?".length) : null);
+
+export function App() {
+  const { status, demo } = useStore(session, (s) => s);
+  const empty = useStore(session, (s) => !s.vault.profiles.length);
+  const { active, step } = useStore(setup, (s) => s);
+  const [connect, setConnect] = useState(connectQuery);
+
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => { touch(); handleKey(e); };
+    const moved = () => touch();
+    const hash = () => setConnect(connectQuery());
+    window.addEventListener("keydown", keys);
+    window.addEventListener("pointerdown", moved, { passive: true });
+    window.addEventListener("hashchange", hash);
+    const stop = window.magpie?.onCommand((name, value) => (name === "mailto" ? composeTo(value ?? "") : runCommand(name)));
+    return () => {
+      window.removeEventListener("keydown", keys);
+      window.removeEventListener("pointerdown", moved);
+      window.removeEventListener("hashchange", hash);
+      stop?.();
+    };
+  }, []);
+
+  if (status === "loading") return null;
+  if (status === "locked" && !active) return <Suspense><Locked /></Suspense>;
+  if (status === "new" || active || (status === "open" && empty && !demo)) return <Suspense><Welcome step={active || status === "new" ? step : "profiles"} /></Suspense>;
+  if (connect) return <Suspense><Connect query={connect} onDone={() => { history.replaceState(null, "", "/"); setConnect(null); }} /></Suspense>;
+  return <Mail />;
+}
+
+function Mail() {
+  const open = useStore(ui, (s) => s.open);
+  const settings = useStore(ui, (s) => s.settings);
+  const sidebar = useStore(ui, (s) => s.sidebar);
+  const { demo, expired } = useStore(session, (s) => s);
+  const phone = useMedia("(max-width: 760px)");
+  useEffect(() => {
+    if (phone) ui.set({ sidebar: false });
+  }, [phone]);
+  return (
+    <div className={cx("app", !sidebar && "wide")}>
+      <Sidebar />
+      <main className="main">
+        {demo && <div className="strip">This is a demo. Nothing here is real mail.<button type="button" className="link" onClick={() => { history.replaceState(null, "", "/"); dissolve(() => leaveDemo()); }}>Set up Magpie</button></div>}
+        {expired && <div className="strip">Your sign-in has ended. New mail will load after you enter your password.<button type="button" className="link" onClick={() => void lock()}>Sign in</button></div>}
+        <div className="stage">
+          <List covered={!!open || !!settings} />
+          {open && !settings && <ThreadView id={open} />}
+          {settings && <Suspense><Settings page={settings} /></Suspense>}
+          <ComposeSheet />
+        </div>
+      </main>
+      <Overlays />
+      <Toasts />
+    </div>
+  );
+}

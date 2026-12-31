@@ -1,0 +1,121 @@
+import { clearHistory, clearQueue, loadQueue } from "./actions.ts";
+import { api } from "./api.ts";
+import { demoMail, demoVault } from "./demo.ts";
+import { load, mailbox, refreshRules, reset } from "./mailbox.ts";
+import { compose, loadDrafts, newMessage } from "./outbox.ts";
+import { enterDemo, onClose, onOpen, session, start } from "./session.ts";
+import { startSync, stopSync, syncAccount } from "./sync.ts";
+import { applyTheme } from "./theme.ts";
+import { restoreUi, ui } from "./ui.ts";
+import { unreadByProfile } from "./view.ts";
+
+/** Ties the pieces together: what happens when the vault opens, changes and closes. */
+
+let accountsKey = "";
+let rulesKey = "";
+
+function followVault(): void {
+  const { status, vault } = session.get();
+  if (status !== "open" || !mailbox.get().ready) return;
+  const accounts = vault.accounts.map((a) => `${a.id}:${a.email}:${a.auth.user}`).join();
+  const rules = vault.rules.map((r) => r.id + r.cat).join();
+  if (accounts !== accountsKey || rules !== rulesKey) {
+    const before = new Set(accountsKey.split(",").map((x) => x.split(":")[0]));
+    accountsKey = accounts;
+    rulesKey = rules;
+    refreshRules();
+    // An account added on another device starts syncing here straight away.
+    for (const a of vault.accounts) if (!before.has(a.id)) void syncAccount(a, "full");
+    window.magpie?.watch(vault.accounts.map((a) => ({ id: a.id, access: { imap: a.imap, smtp: a.smtp, auth: a.auth } })));
+  }
+  const { profileId } = ui.get();
+  if (profileId && !vault.profiles.some((p) => p.id === profileId)) ui.set({ profileId: vault.profiles[0]?.id ?? null, accountId: null });
+}
+
+let badge = -1;
+function updateBadge(): void {
+  if (session.get().status !== "open") return;
+  const n = Object.values(unreadByProfile()).reduce((a, b) => a + b, 0);
+  if (n === badge) return;
+  badge = n;
+  document.title = n ? `(${n}) Magpie` : "Magpie";
+  window.magpie?.setBadge(n);
+}
+
+/** Links that open Magpie at something: mailto handlers and app shortcuts. */
+function openFromLink(): void {
+  const q = new URLSearchParams(location.search);
+  const mailto = q.get("mailto");
+  if (!mailto && !q.has("compose")) return;
+  history.replaceState(null, "", location.pathname + location.hash);
+  if (session.get().vault.accounts.length) composeTo(mailto ?? "");
+}
+
+export function composeTo(link: string): void {
+  const [address, query] = link.replace(/^mailto:/i, "").split("?");
+  const q = new URLSearchParams(query ?? "");
+  const list = (s: string | null) => (s ?? "").split(",").map((e) => decodeURIComponent(e).trim()).filter(Boolean).map((email) => ({ name: "", email }));
+  const text = q.get("body");
+  newMessage({
+    ...(address || q.get("to") ? { to: list([address, q.get("to")].filter(Boolean).join(",")) } : {}), ...(q.get("cc") ? { cc: list(q.get("cc")) } : {}), ...(q.get("subject") ? { subject: q.get("subject")! } : {}),
+    ...(text ? { html: text.split(/\r?\n/).map((l) => `<div>${l.replace(/&/g, "&amp;").replace(/</g, "&lt;") || "<br>"}</div>`).join("") } : {}),
+  });
+}
+
+let opened = 0;
+onOpen(() => {
+  const mine = ++opened;
+  accountsKey = session.get().vault.accounts.map((a) => `${a.id}:${a.email}:${a.auth.user}`).join();
+  rulesKey = session.get().vault.rules.map((r) => r.id + r.cat).join();
+  restoreUi();
+  applyTheme();
+  void (async () => {
+    await load();
+    if (mine !== opened) return;
+    await Promise.all([loadQueue(), loadDrafts()]);
+    if (mine !== opened) return;
+    startSync();
+    followVault();
+    window.magpie?.watch(session.get().vault.accounts.map((a) => ({ id: a.id, access: { imap: a.imap, smtp: a.smtp, auth: a.auth } })));
+    openFromLink();
+  })();
+});
+onClose(() => {
+  opened++;
+  badge = -1;
+  document.title = "Magpie";
+  stopSync();
+  reset();
+  clearQueue();
+  clearHistory();
+  compose.set({ drafts: {}, active: null });
+  api.useMail(null);
+  window.magpie?.setBadge(0);
+  window.magpie?.watch([]);
+  ui.set({ open: null, focus: null, overlay: null, settings: null, toasts: [], selected: new Set() });
+});
+
+export function openDemo(extra = 0): void {
+  api.useMail(demoMail(extra));
+  enterDemo(demoVault());
+}
+
+export async function boot(): Promise<void> {
+  session.subscribe(followVault);
+  mailbox.subscribe(() => {
+    followVault();
+    updateBadge();
+  });
+  ui.subscribe(() => applyTheme());
+  session.subscribe(() => applyTheme());
+  window.magpie?.onMail((id) => {
+    const a = session.get().vault.accounts.find((x) => x.id === id);
+    if (a) void syncAccount(a, "quick");
+  });
+  const config = api.loadConfig().catch(() => null);
+  const demo = new URLSearchParams(location.search).get("demo");
+  if (demo !== null) return openDemo(Number(demo) || 0);
+  // The saved copy opens without waiting for the server, so a good connection is never needed to read mail.
+  await start();
+  if (session.get().status === "new") await config;
+}

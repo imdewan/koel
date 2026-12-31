@@ -1,0 +1,453 @@
+import { useEffect, useState } from "react";
+import { sha256 } from "../../shared/crypto.ts";
+import { newId, type Agent, type AgentEvent, type AgentScope, type Settings as Prefs, type Snippet } from "../../shared/types.ts";
+import { removeAccount } from "../lib/accounts.ts";
+import { api } from "../lib/api.ts";
+import { hashSeed } from "../lib/dither.ts";
+import { messageCount } from "../lib/mailbox.ts";
+import { changePassword, deleteLogin, lock, newSecret, session, signOut, update, wrapForAgent } from "../lib/session.ts";
+import { useStore } from "../lib/store.ts";
+import { toast, ui, type Ui } from "../lib/ui.ts";
+import { shortDate } from "../lib/when.ts";
+import { Button, Choice, CopyButton, cx, Field, PasswordField, Tile, Toggle, Tool } from "./bits.tsx";
+import { Icon, type IconName } from "./icons.tsx";
+import { RecoveryKey, Strength } from "./Login.tsx";
+import { THEMES } from "./Overlays.tsx";
+
+type Page = NonNullable<Ui["settings"]>;
+const PAGES: { id: Page; name: string; icon: IconName }[] = [
+  { id: "general", name: "General", icon: "settings" }, { id: "accounts", name: "Accounts", icon: "mail" }, { id: "profiles", name: "Profiles and tabs", icon: "user" }, { id: "agents", name: "Agents", icon: "agent" },
+  { id: "snippets", name: "Snippets", icon: "snippet" }, { id: "security", name: "Security", icon: "shield" },
+];
+
+export function Settings({ page }: { page: Page }) {
+  return (
+    <section className="settings" aria-label="Settings">
+      <header className="bar drag">
+        <Tool icon="back" label="Back to mail" onClick={() => ui.set({ settings: null })} />
+        <h1 className="view-title">Settings</h1>
+      </header>
+      <div className="settings-body">
+        <nav className="settings-nav" aria-label="Settings pages">
+          {PAGES.map((p) => <button key={p.id} type="button" className={cx("nav", page === p.id && "on")} aria-current={page === p.id ? "page" : undefined} onClick={() => ui.set({ settings: p.id })}><Icon name={p.icon} /><span>{p.name}</span></button>)}
+        </nav>
+        <div className="settings-page" key={page}>
+          {page === "general" && <General />}
+          {page === "accounts" && <Accounts />}
+          {page === "profiles" && <Profiles />}
+          {page === "agents" && <Agents />}
+          {page === "snippets" && <Snippets />}
+          {page === "security" && <Security />}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const setPref = (change: Partial<Prefs>) => update((v) => Object.assign(v.settings, change, { t: Date.now() }));
+const Group = ({ title, note, children }: { title: string; note?: React.ReactNode; children: React.ReactNode }) => (
+  <section className="group"><h2>{title}</h2>{note && <p className="lead">{note}</p>}{children}</section>
+);
+const Row = ({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) => (
+  <div className="row-setting"><span><b>{label}</b>{note && <small>{note}</small>}</span>{children}</div>
+);
+
+function General() {
+  const s = useStore(session, (x) => x.vault.settings);
+  const [login, setLogin] = useState<boolean | null>(null);
+  useEffect(() => void window.magpie?.loginItem.get().then(setLogin), []);
+  const notify = async (on: boolean) => {
+    if (on && typeof Notification !== "undefined" && Notification.permission !== "granted") {
+      if ((await Notification.requestPermission()) !== "granted") return void toast("Your browser is blocking notifications for Magpie. Allow them in its site settings.", { tone: "error" });
+    }
+    setPref({ notifications: on });
+  };
+  const allowed = typeof Notification !== "undefined" && Notification.permission === "granted";
+  return (
+    <>
+      <Group title="Reading">
+        <Row label="After finishing a conversation"><Choice label="After finishing a conversation" value={s.autoAdvance} options={[{ id: "next", name: "Open the next" }, { id: "list", name: "Back to the list" }]} onChange={(autoAdvance) => setPref({ autoAdvance })} /></Row>
+        <Row label="List spacing"><Choice label="List spacing" value={s.density} options={[{ id: "comfortable", name: "Comfortable" }, { id: "compact", name: "Compact" }]} onChange={(density) => setPref({ density })} /></Row>
+        <Toggle on={s.images === "load"} onChange={(on) => setPref({ images: on ? "load" : "ask" })} label="Show images" note="Tracking pixels are always blocked, either way." />
+      </Group>
+      <Group title="Sending">
+        <Row label="Time to undo a send"><Choice label="Time to undo a send" value={String(s.undoSeconds)} options={["0", "5", "10", "20", "30"].map((n) => ({ id: n, name: n === "0" ? "Off" : `${n}s` }))} onChange={(n) => setPref({ undoSeconds: Number(n) })} /></Row>
+      </Group>
+      <Group title="Notifications">
+        <Toggle on={s.notifications && allowed} onChange={(on) => void notify(on)} label="Tell me about new mail" note="Only for the Important tab, and only when Magpie is not in front." />
+      </Group>
+      <Group title="On this device">
+        <Row label="Mail kept for offline reading and search" note={`${messageCount().toLocaleString()} messages here now, encrypted.`}><Choice label="Mail kept" value={String(s.historyDays)} options={[{ id: "30", name: "1 month" }, { id: "90", name: "3 months" }, { id: "365", name: "1 year" }, { id: "3650", name: "All" }]} onChange={(n) => setPref({ historyDays: Number(n) })} /></Row>
+        {login !== null && <Toggle on={login} onChange={(on) => { setLogin(on); void window.magpie!.loginItem.set(on); }} label="Open Magpie when you log in" note="Scheduled mail and reminders need Magpie to be open somewhere." />}
+        {!window.magpie && "registerProtocolHandler" in navigator && <Row label="Open email links in Magpie" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/?mailto=%s`)}>Set as default</Button></Row>}
+      </Group>
+    </>
+  );
+}
+
+function Accounts() {
+  const v = useStore(session, (x) => x.vault);
+  const syncing = useStore(ui, (x) => x.syncing);
+  const [open, setOpen] = useState<string | null>(null);
+  const [sure, setSure] = useState<string | null>(null);
+  const patch = (id: string, change: object) => update((x) => { const a = x.accounts.find((y) => y.id === id); if (a) Object.assign(a, change, { t: Date.now() }); });
+  return (
+    <Group title="Accounts" note="Passwords are encrypted with your master password before they are saved anywhere.">
+      <div className="cards">
+        {v.accounts.map((a) => {
+          const state = syncing[a.id];
+          const broken = state && state !== "busy" ? state : null;
+          return (
+            <article key={a.id} className={cx("card", open === a.id && "open")}>
+              <button type="button" className="card-head" aria-expanded={open === a.id} onClick={() => setOpen(open === a.id ? null : a.id)}>
+                <Tile seed={hashSeed(a.email)} size={28} />
+                <span><b>{a.email}</b><small className={broken ? "error" : undefined}>{broken ?? `${v.profiles.find((p) => p.id === a.profileId)?.name ?? ""}, ${state === "busy" ? "syncing" : "connected"}`}</small></span>
+                {broken && <span className="btn solid s" role="button" onClick={(e) => { e.stopPropagation(); ui.set({ overlay: { kind: "add-account", accountId: a.id } }); }}>Connect again</span>}
+                <Icon name="down" size={12} />
+              </button>
+              <div className={cx("unfold", open === a.id && "open")}>
+                <div>
+                  <div className="stack card-body">
+                    <Field label="Your name" value={a.name} onChange={(name) => patch(a.id, { name })} placeholder="Shown on mail you send" />
+                    <div className="field"><label htmlFor={`sig-${a.id}`}>Signature</label><textarea id={`sig-${a.id}`} rows={3} value={a.signature ?? ""} onChange={(e) => patch(a.id, { signature: e.target.value })} /></div>
+                    {v.profiles.length > 1 && <div className="field"><label>Profile</label><Choice label="Profile" value={a.profileId} options={v.profiles.map((p) => ({ id: p.id, name: p.name }))} onChange={(profileId) => patch(a.id, { profileId })} /></div>}
+                    <div className="sheet-foot start">
+                      <Button size="s" onClick={() => ui.set({ overlay: { kind: "add-account", accountId: a.id } })}>Change password</Button>
+                      {sure === a.id ? <Button size="s" kind="solid" onClick={() => { removeAccount(a.id); toast(`${a.email} is removed. Nothing was deleted from your email provider.`); }}>Remove from Magpie</Button> : <Button size="s" kind="quiet" onClick={() => setSure(a.id)}>Remove</Button>}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      <Button icon="plus" onClick={() => ui.set({ overlay: { kind: "add-account", profileId: ui.get().profileId ?? undefined } })}>Add an account</Button>
+    </Group>
+  );
+}
+
+const minutes = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+const fromTime = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+function Profiles() {
+  const v = useStore(session, (x) => x.vault);
+  const [sure, setSure] = useState<string | null>(null);
+  const edit = (id: string, change: object) => update((x) => { const p = x.profiles.find((y) => y.id === id); if (p) Object.assign(p, change, { t: Date.now() }); });
+  const remove = (id: string) => update((x) => {
+    x.gone[id] = Date.now();
+    x.profiles = x.profiles.filter((p) => p.id !== id);
+  });
+  return (
+    <>
+      <Group title="Profiles" note="Each profile has its own accounts, tabs, look and quiet hours. Switch with Control and a number.">
+        <div className="cards">
+          {v.profiles.map((p) => {
+            const count = v.accounts.filter((a) => a.profileId === p.id).length;
+            return (
+              <article key={p.id} className="card">
+                <div className="card-head">
+                  <Tile seed={p.seed} size={36} />
+                  <span><b>{p.name}</b><small>{count === 1 ? "1 account" : `${count} accounts`}</small></span>
+                  <Choice label="Look" value={p.theme} options={THEMES} onChange={(theme) => edit(p.id, { theme })} />
+                  <Button size="s" onClick={() => ui.set({ overlay: { kind: "profile", id: p.id } })}>Edit</Button>
+                  {v.profiles.length > 1 && count === 0 && (sure === p.id ? <Button size="s" kind="solid" onClick={() => remove(p.id)}>Delete</Button> : <Tool icon="trash" label="Delete profile" onClick={() => setSure(p.id)} />)}
+                </div>
+                <div className="quiet">
+                  <Toggle on={!!p.quiet} onChange={(on) => edit(p.id, { quiet: on ? { from: 18 * 60, to: 9 * 60, weekends: true } : undefined })} label="Quiet hours" note="No notifications from this profile." />
+                  {p.quiet && (
+                    <div className="quiet-times">
+                      <input type="time" aria-label="Quiet from" value={minutes(p.quiet.from)} onChange={(e) => e.target.value && edit(p.id, { quiet: { ...p.quiet!, from: fromTime(e.target.value) } })} />
+                      <span>until</span>
+                      <input type="time" aria-label="Quiet until" value={minutes(p.quiet.to)} onChange={(e) => e.target.value && edit(p.id, { quiet: { ...p.quiet!, to: fromTime(e.target.value) } })} />
+                      <label className="check"><input type="checkbox" checked={p.quiet.weekends} onChange={(e) => edit(p.id, { quiet: { ...p.quiet!, weekends: e.target.checked } })} />And weekends</label>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+        <Button icon="plus" onClick={() => ui.set({ overlay: { kind: "profile", id: null } })}>New profile</Button>
+      </Group>
+      <Group title="Tabs" note="Important, Other and News are always there. These are yours.">
+        {v.splits.map((s) => (
+          <Row key={s.id} label={s.name} note={`${s.query}, in ${v.profiles.find((p) => p.id === s.profileId)?.name ?? "every profile"}`}>
+            <Tool icon="trash" label="Remove tab" onClick={() => { update((x) => { x.gone[s.id] = Date.now(); x.splits = x.splits.filter((y) => y.id !== s.id); }); if (ui.get().split === s.id) ui.set({ split: "important" }); }} />
+          </Row>
+        ))}
+        <Button icon="plus" onClick={() => ui.set({ overlay: { kind: "split" } })}>Add a tab</Button>
+      </Group>
+      {v.rules.length > 0 && (
+        <Group title="Sorted senders" note="Mail from these addresses always goes where you said.">
+          {v.rules.map((r) => <Row key={r.id} label={r.id} note={`Always ${r.cat[0].toUpperCase()}${r.cat.slice(1)}`}><Tool icon="close" label="Forget this" onClick={() => update((x) => { x.gone[r.id] = Date.now(); x.rules = x.rules.filter((y) => y.id !== r.id); })} /></Row>)}
+        </Group>
+      )}
+    </>
+  );
+}
+
+/* Agents */
+
+export const SCOPE_TEXT: Record<AgentScope, [string, string]> = {
+  read: ["Read and search mail", "Always on. An agent cannot do anything useful without it."],
+  organize: ["Organise mail", "Mark done, star, move, set reminders. Nothing is deleted for good."],
+  draft: ["Write drafts", "You review and send them yourself."],
+  send: ["Send mail", "The agent can send in your name without asking you first."],
+};
+export function ScopePicker({ scopes, onChange }: { scopes: AgentScope[]; onChange: (s: AgentScope[]) => void }) {
+  return (
+    <div className="scopes">
+      {(Object.keys(SCOPE_TEXT) as AgentScope[]).map((s) => (
+        <label key={s} className="check big">
+          <input type="checkbox" checked={scopes.includes(s)} disabled={s === "read"} onChange={(e) => onChange(e.target.checked ? [...scopes, s] : scopes.filter((x) => x !== s))} />
+          <span><b>{SCOPE_TEXT[s][0]}</b><small>{SCOPE_TEXT[s][1]}</small></span>
+        </label>
+      ))}
+    </div>
+  );
+}
+export function ProfilePicker({ picked, onChange }: { picked: string[]; onChange: (ids: string[]) => void }) {
+  const profiles = useStore(session, (s) => s.vault.profiles);
+  if (profiles.length < 2) return null;
+  const all = !picked.length;
+  return (
+    <div className="field">
+      <label>Which mail it can see</label>
+      <div className="ideas">
+        <button type="button" className={cx("chip", all && "on")} aria-pressed={all} onClick={() => onChange([])}>Everything</button>
+        {profiles.map((p) => {
+          const on = picked.includes(p.id);
+          return <button key={p.id} type="button" className={cx("chip", on && "on")} aria-pressed={on} onClick={() => onChange(on ? picked.filter((x) => x !== p.id) : [...picked, p.id])}><Tile seed={p.seed} size={12} />{p.name}</button>;
+        })}
+      </div>
+    </div>
+  );
+}
+
+type Guide = { id: string; name: string; steps: string[]; code?: (url: string) => string; key?: boolean };
+const GUIDES: Guide[] = [
+  { id: "claude", name: "Claude", steps: ["In Claude, open Settings, then Connectors.", "Choose Add custom connector and paste the address above.", "Press Connect. Magpie opens and asks what Claude may do."] },
+  { id: "chatgpt", name: "ChatGPT", steps: ["In ChatGPT, open Settings, then Connectors. Custom connectors need developer mode, under Advanced.", "Create a connector and paste the address above.", "Magpie opens and asks what ChatGPT may do."] },
+  { id: "claude-code", name: "Claude Code", steps: ["Run this, then type /mcp in Claude Code to sign in."], code: (u) => `claude mcp add --transport http magpie ${u}` },
+  { id: "codex", name: "Codex", steps: ["Run these two commands. The second opens Magpie to approve it."], code: (u) => `codex mcp add magpie --url ${u}\ncodex mcp login magpie` },
+  { id: "cursor", name: "Cursor", steps: ["Add this to ~/.cursor/mcp.json, then press Connect in Cursor's MCP settings."], code: (u) => JSON.stringify({ mcpServers: { magpie: { url: u } } }, null, 2) },
+  { id: "vscode", name: "VS Code", steps: ["Add this to .vscode/mcp.json, then start the server from that file."], code: (u) => JSON.stringify({ servers: { magpie: { type: "http", url: u } } }, null, 2) },
+  { id: "gemini", name: "Gemini CLI", steps: ["Run this, then /mcp auth magpie inside Gemini CLI."], code: (u) => `gemini mcp add --transport http magpie ${u}` },
+  { id: "other", name: "Anything else", key: true, steps: ["Create a key below. Any MCP client can use it as a bearer token.", "Agents without MCP can call the same tools over plain HTTP. The description is at /openapi.json."], code: (u) => `curl ${u.replace(/\/mcp$/, "")}/api/tools/list_mail \\\n  -H "Authorization: Bearer YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"unread": true}'` },
+];
+
+function Agents() {
+  const { synced, demo } = useStore(session, (s) => s);
+  const [data, setData] = useState<{ agents: Agent[]; events: AgentEvent[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [guide, setGuide] = useState("claude");
+  const [making, setMaking] = useState(false);
+  const available = (synced || api.config?.mode === "desktop") && !demo;
+  const load = () => api.agents().then(setData).catch((e: Error) => setError(e.message));
+  useEffect(() => {
+    if (!available) return;
+    void load();
+    const timer = setInterval(() => !document.hidden && void load(), 10_000);
+    return () => clearInterval(timer);
+  }, [available]);
+  const url = api.config?.mcp ?? `${location.origin}/mcp`;
+  const g = GUIDES.find((x) => x.id === guide)!;
+  const local = api.config?.mode === "desktop";
+  return (
+    <>
+      <Group title="Connect an agent" note="Any AI agent that speaks MCP can use your inbox: ask it to find a message, tidy up, or draft replies. You choose what each one may do.">
+        {!available && <div className="help"><p>{demo ? "Agents work with a real Magpie login. This demo only shows how it looks." : "This Magpie keeps your vault in this browser only, so there is nothing for an agent to reach. Use the desktop app, or a Magpie server with a database."}</p></div>}
+        <div className="copy-line"><code>{url}</code><CopyButton text={url} size="s">Copy address</CopyButton></div>
+        <div className="guide">
+          <div className="guide-tabs" role="tablist" aria-label="Agent">{GUIDES.map((x) => <button key={x.id} type="button" role="tab" aria-selected={x.id === guide} onClick={() => setGuide(x.id)}>{x.name}</button>)}</div>
+          <div className="guide-body" key={guide}>
+            {local && (guide === "claude" || guide === "chatgpt") && <p className="lead">This app's address only works for agents on this computer. The {g.name} website cannot reach it, so use a Magpie server for that.</p>}
+            <ol>{g.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+            {g.code && <div className="code"><pre>{g.code(url)}</pre><CopyButton text={g.code(url)} size="s" kind="quiet" /></div>}
+          </div>
+        </div>
+      </Group>
+      <Group title="Connected agents">
+        {error && <p className="note error">{error}</p>}
+        {data?.agents.length === 0 && <p className="lead">None yet.</p>}
+        <div className="cards">{data?.agents.map((a) => <AgentCard key={a.id} a={a} changed={load} />)}</div>
+        <Button icon="key" disabled={!available} onClick={() => setMaking(true)}>Create a key</Button>
+        {making && <NewKey onDone={() => { setMaking(false); void load(); }} />}
+      </Group>
+      {!!data?.events.length && (
+        <Group title="What they did" note="The last 50 actions. The contents of your mail are never recorded.">
+          <ul className="events">{data.events.map((e) => <li key={e.id}><time>{shortDate(e.at)}</time><b>{e.agentName}</b><span className={e.ok ? undefined : "error"}>{e.summary}</span></li>)}</ul>
+        </Group>
+      )}
+    </>
+  );
+}
+
+function AgentCard({ a, changed }: { a: Agent; changed: () => void }) {
+  const profiles = useStore(session, (s) => s.vault.profiles);
+  const [open, setOpen] = useState(false);
+  const save = (scopes: AgentScope[], ids: string[]) => void api.updateAgent(a.id, { scopes, profiles: ids }).then(changed).catch((e: Error) => toast(e.message, { tone: "error" }));
+  return (
+    <article className={cx("card", open && "open")}>
+      <button type="button" className="card-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Tile seed={hashSeed(a.name)} size={28} />
+        <span><b>{a.name}</b><small>{a.scopes.map((s) => SCOPE_TEXT[s][0].toLowerCase()).join(", ")} in {a.profiles.length ? a.profiles.map((id) => profiles.find((p) => p.id === id)?.name).filter(Boolean).join(", ") : "every profile"}. {a.lastUsed ? `Used ${shortDate(a.lastUsed)}` : "Not used yet"}</small></span>
+        <Icon name="down" size={12} />
+      </button>
+      <div className={cx("unfold", open && "open")}><div><div className="stack card-body">
+        <ScopePicker scopes={a.scopes} onChange={(s) => save(s, a.profiles)} />
+        <ProfilePicker picked={a.profiles} onChange={(p) => save(a.scopes, p)} />
+        <div className="sheet-foot start"><Button size="s" onClick={() => void api.removeAgent(a.id).then(() => { changed(); toast(`${a.name} is disconnected`); })}>Disconnect</Button></div>
+      </div></div></div>
+    </article>
+  );
+}
+
+function NewKey({ onDone }: { onDone: () => void }) {
+  const [name, setName] = useState("");
+  const [scopes, setScopes] = useState<AgentScope[]>(["read", "organize", "draft"]);
+  const [profiles, setProfiles] = useState<string[]>([]);
+  const [pass, setPass] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [key, setKey] = useState<string | null>(null);
+  const make = async () => {
+    if (!name.trim()) return setError("Give the key a name, so you know what uses it.");
+    setBusy(true);
+    setError(null);
+    try {
+      const secret = newSecret("mag_");
+      await api.addAgent({ name: name.trim(), scopes, profiles, hash: await sha256(secret), wrap: await wrapForAgent(pass, secret) });
+      setKey(secret);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (key) {
+    return (
+      <div className="help stack">
+        <b>Copy this key now. It is not shown again.</b>
+        <div className="copy-line"><code>{key}</code><CopyButton text={key} size="s" /></div>
+        <div className="sheet-foot start"><Button kind="solid" size="s" onClick={onDone}>I have it</Button></div>
+      </div>
+    );
+  }
+  return (
+    <form className="help stack" onSubmit={(e) => { e.preventDefault(); void make(); }}>
+      <Field label="Name" value={name} onChange={setName} placeholder="My script" autoFocus />
+      <ScopePicker scopes={scopes} onChange={setScopes} />
+      <ProfilePicker picked={profiles} onChange={setProfiles} />
+      <PasswordField label="Master password" value={pass} onChange={setPass} autoComplete="current-password" error={error} hint="Needed so the key can open your encrypted accounts." />
+      <div className="sheet-foot start"><Button kind="solid" type="submit" busy={busy}>Create key</Button><Button kind="quiet" onClick={onDone}>Cancel</Button></div>
+    </form>
+  );
+}
+
+function Snippets() {
+  const list = useStore(session, (s) => s.vault.snippets);
+  const [edit, setEdit] = useState<Snippet | null>(null);
+  const save = () => {
+    if (!edit?.name.trim() || !edit.body.trim()) return;
+    update((v) => {
+      const i = v.snippets.findIndex((s) => s.id === edit.id);
+      const next = { ...edit, name: edit.name.trim(), t: Date.now() };
+      if (i >= 0) v.snippets[i] = next;
+      else v.snippets.push(next);
+    });
+    setEdit(null);
+  };
+  return (
+    <Group title="Snippets" note={<>Text you send often. While writing, press the snippet key and pick one. <code>{"{first}"}</code> becomes the person's first name and <code>{"{my_first}"}</code> yours.</>}>
+      {!edit && list.map((s) => (
+        <Row key={s.id} label={s.name} note={s.body.replace(/\s+/g, " ").slice(0, 90)}>
+          <span className="tools"><Tool icon="draft" label="Edit" onClick={() => setEdit(s)} /><Tool icon="trash" label="Delete" onClick={() => update((v) => { v.gone[s.id] = Date.now(); v.snippets = v.snippets.filter((x) => x.id !== s.id); })} /></span>
+        </Row>
+      ))}
+      {edit ? (
+        <form className="help stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <Field label="Name" value={edit.name} onChange={(name) => setEdit({ ...edit, name })} placeholder="Book a call" autoFocus />
+          <Field label="Subject, if it starts a message" value={edit.subject ?? ""} onChange={(subject) => setEdit({ ...edit, subject: subject || undefined })} />
+          <div className="field"><label htmlFor="snippet-body">Text</label><textarea id="snippet-body" rows={7} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} placeholder={"Hi {first},\n\nWould Tuesday work?"} /></div>
+          <div className="sheet-foot start"><Button kind="solid" type="submit" disabled={!edit.name.trim() || !edit.body.trim()}>Save</Button><Button kind="quiet" onClick={() => setEdit(null)}>Cancel</Button></div>
+        </form>
+      ) : <Button icon="plus" onClick={() => setEdit({ id: newId("s"), name: "", body: "", t: 0 })}>New snippet</Button>}
+    </Group>
+  );
+}
+
+function Security() {
+  const { email, synced, demo, vault } = useStore(session, (s) => s);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState<string | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [closePass, setClosePass] = useState("");
+  const [closeError, setCloseError] = useState<string | null>(null);
+  const [touch, setTouch] = useState<{ can: boolean; on: boolean }>({ can: false, on: false });
+  const [touchPass, setTouchPass] = useState<string | null>(null);
+  useEffect(() => {
+    const t = window.magpie?.touchId;
+    if (t) void Promise.all([t.available(), t.enabled()]).then(([can, on]) => setTouch({ can, on }));
+  }, []);
+  if (demo) return <Group title="Security"><p className="lead">The demo has no login. Everything in it disappears when you close it.</p></Group>;
+  const change = async () => {
+    if (next.length < 10) return setError("Use at least 10 characters.");
+    setBusy(true);
+    setError(null);
+    try {
+      setRecovery(await changePassword(current, next));
+      setCurrent("");
+      setNext("");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Group title="Master login" note={<>{email}. {synced ? "Your vault is encrypted on this device before it is synced, so the server cannot read it." : "Your vault is kept on this device only."}</>}>
+        <Row label="Lock after no activity"><Choice label="Lock after" value={String(vault.settings.autoLockMinutes)} options={[{ id: "0", name: "Never" }, { id: "5", name: "5 min" }, { id: "30", name: "30 min" }, { id: "240", name: "4 hours" }]} onChange={(n) => setPref({ autoLockMinutes: Number(n) })} /></Row>
+        {touch.can && <Toggle on={touch.on} label="Unlock with Touch ID" note="Your master password is kept in this Mac's keychain." onChange={(on) => { if (on) setTouchPass(""); else void window.magpie!.touchId.disable().then(() => setTouch({ can: true, on: false })); }} />}
+        {touchPass !== null && (
+          <form className="help stack" onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await wrapForAgent(touchPass, "check");
+              const ok = await window.magpie!.touchId.enable(touchPass);
+              setTouch({ can: true, on: ok });
+              setTouchPass(null);
+            } catch (err) { setError((err as Error).message); }
+          }}>
+            <PasswordField label="Master password" value={touchPass} onChange={setTouchPass} error={error} autoFocus />
+            <div className="sheet-foot start"><Button kind="solid" type="submit">Turn on Touch ID</Button><Button kind="quiet" onClick={() => setTouchPass(null)}>Cancel</Button></div>
+          </form>
+        )}
+        <div className="sheet-foot start"><Button icon="lock" onClick={() => void lock()}>Lock now</Button><Button kind="quiet" onClick={() => void signOut()}>Sign out and clear this device</Button></div>
+      </Group>
+      <Group title="Change master password" note="You also get a new recovery key. The old one stops working.">
+        {recovery ? <RecoveryKey value={recovery} email={email} onDone={() => { setRecovery(null); toast("Your master password is changed"); }} /> : (
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); void change(); }}>
+            <PasswordField label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" />
+            <PasswordField label="New password" value={next} onChange={setNext} autoComplete="new-password" error={error} />
+            <Strength value={next} />
+            <div className="sheet-foot start"><Button type="submit" busy={busy} disabled={!current || !next}>Change password</Button></div>
+          </form>
+        )}
+      </Group>
+      <Group title="Delete this login" note="Removes your vault, agents and everything saved here. Your email accounts themselves are not touched.">
+        {closing ? (
+          <form className="help stack" onSubmit={(e) => { e.preventDefault(); void deleteLogin(closePass).catch((err: Error) => setCloseError(err.message)); }}>
+            <PasswordField label="Master password" value={closePass} onChange={setClosePass} error={closeError} hint="This cannot be undone." autoFocus />
+            <div className="sheet-foot start"><Button kind="solid" type="submit" disabled={!closePass}>Delete everything</Button><Button kind="quiet" onClick={() => setClosing(false)}>Cancel</Button></div>
+          </form>
+        ) : <Button onClick={() => setClosing(true)}>Delete login</Button>}
+      </Group>
+    </>
+  );
+}

@@ -1,0 +1,303 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { markdownToHtml } from "../../shared/markdown.ts";
+import { newId, type Profile, type Theme } from "../../shared/types.ts";
+import { remind } from "../lib/actions.ts";
+import { act, type Command, commands, folderCommands, moveCommand, switchProfile, titleOf } from "../lib/commands.ts";
+import { index, people, thread } from "../lib/mailbox.ts";
+import { compose, newMessage, patchDraft, sendLater } from "../lib/outbox.ts";
+import { session, update, vault } from "../lib/session.ts";
+import { useStore } from "../lib/store.ts";
+import { applyTheme } from "../lib/theme.ts";
+import { dismiss, go, toast, ui, type Toast } from "../lib/ui.ts";
+import { parseWhen, presets, fullDate } from "../lib/when.ts";
+import { AddAccount } from "./AddAccount.tsx";
+import { Button, Choice, cx, Field, Keys, Sheet, Tile, Toggle } from "./bits.tsx";
+import { editor } from "./Composer.tsx";
+import { Icon } from "./icons.tsx";
+
+const close = () => ui.set({ overlay: null });
+
+export function Overlays() {
+  const o = useStore(ui, (s) => s.overlay);
+  if (!o) return null;
+  switch (o.kind) {
+    case "palette": return <Palette />;
+    case "remind": return <WhenSheet title="Remind me" toggle="Only if nobody replies" pick={(d, only) => { close(); act((ids) => remind(ids, d, only), o.threads); }} />;
+    case "send-later": return <WhenSheet title="Send later" note="Goes out while Magpie is open on one of your devices, or as soon as it next is." pick={(d) => { const x = active(); close(); if (x) sendLater(x, d); }} />;
+    case "remind-reply": return <WhenSheet title="Remind me if nobody replies by" pick={(d) => { const x = active(); close(); if (x) patchDraft(x.id, { remindAt: d.getTime() }); }} clear={active()?.remindAt ? () => { patchDraft(active()!.id, { remindAt: undefined }); close(); } : undefined} />;
+    case "move": return <MoveSheet threads={o.threads} />;
+    case "snippets": return <SnippetSheet />;
+    case "shortcuts": return <Shortcuts />;
+    case "add-account": return <Sheet label="Add an email account" className="account-sheet" onClose={close}><AddAccount profileId={o.profileId} accountId={o.accountId} onDone={close} /></Sheet>;
+    case "profile": return <ProfileSheet id={o.id} />;
+    case "split": return <SplitSheet />;
+    default: return null;
+  }
+}
+const active = () => {
+  const s = compose.get();
+  return s.active ? s.drafts[s.active] : undefined;
+};
+
+/* A list you type into. The palette, snippets and folders all share it. */
+
+type Item = { id: string; title: string; detail?: string; keys?: string; group?: string; icon?: React.ReactNode; run: () => void };
+
+function Picker({ label, placeholder, find, foot }: { label: string; placeholder: string; find: (q: string) => Item[]; foot?: React.ReactNode }) {
+  const [q, setQ] = useState("");
+  const [at, setAt] = useState(0);
+  const items = useMemo(() => find(q), [q, find]);
+  const list = useRef<HTMLDivElement>(null);
+  const byMouse = useRef(false);
+  useEffect(() => setAt(0), [q]);
+  useLayoutEffect(() => {
+    if (!byMouse.current) list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+  }, [at]);
+  return (
+    <Sheet label={label} className="picker" onClose={close} top>
+      <div className="picker-in">
+        <input
+          autoFocus value={q} placeholder={placeholder} aria-label={label} role="combobox" aria-expanded="true" aria-controls="picker-list" aria-activedescendant={items[at] ? `p-${at}` : undefined} spellCheck={false} autoComplete="off" autoCapitalize="off"
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            const step = e.key === "ArrowDown" || (e.ctrlKey && e.key === "n") ? 1 : e.key === "ArrowUp" || (e.ctrlKey && e.key === "p") ? -1 : 0;
+            if (step) {
+              e.preventDefault();
+              byMouse.current = false;
+              setAt((at + step + items.length) % Math.max(1, items.length));
+            } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              items[at]?.run();
+            }
+          }}
+        />
+      </div>
+      <div className="picker-list" id="picker-list" role="listbox" ref={list}>
+        {items.map((x, i) => (
+          <div key={x.id}>
+            {x.group && x.group !== items[i - 1]?.group && <div className="picker-group" role="presentation">{x.group}</div>}
+            <div id={`p-${i}`} role="option" aria-selected={i === at} className="picker-item" onMouseMove={() => { byMouse.current = true; if (at !== i) setAt(i); }} onClick={x.run}>
+              {x.icon}
+              <span className="picker-title">{x.title}</span>
+              {x.detail && <span className="picker-detail">{x.detail}</span>}
+              {x.keys && <Keys keys={x.keys} />}
+            </div>
+          </div>
+        ))}
+        {!items.length && <p className="picker-none">Nothing matches "{q}".</p>}
+      </div>
+      {foot}
+    </Sheet>
+  );
+}
+
+/** How well some words fit a title: whole words first, then starts of words, then letters in order. */
+function score(q: string, title: string, extra = ""): number {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const t = title.toLowerCase();
+  const all = `${t} ${extra.toLowerCase()}`;
+  let total = t.startsWith(q.toLowerCase()) ? 6 : 0;
+  for (const w of words) {
+    const i = all.search(new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    if (i >= 0) total += i < t.length ? 4 : 2;
+    else if (all.includes(w)) total += 1;
+    else return 0;
+  }
+  return total;
+}
+
+const ORDER: Command["group"][] = ["Conversation", "Write", "Go to", "Profiles", "View", "App"];
+
+function Palette() {
+  const [list] = useState<Command[]>(() => [...commands(), ...folderCommands()].filter((c) => !c.hidden && (!c.when || c.when())));
+  const find = useMemo(() => (q: string): Item[] => {
+    const item = (c: Command): Item => ({ id: c.id, title: titleOf(c), keys: c.keys?.[0], group: q ? undefined : c.group, run: () => { close(); c.run(); } });
+    if (!q.trim()) return ORDER.flatMap((g) => list.filter((c) => c.group === g && !c.id.startsWith("folder-"))).map(item);
+    const hits = list.map((c) => ({ c, n: score(q, titleOf(c), c.words) })).filter((x) => x.n).sort((a, b) => b.n - a.n).slice(0, 12).map((x) => item(x.c));
+    const who = people().filter((p) => score(q, p.name || p.email, p.email)).slice(0, 3).map((p): Item => ({ id: `to-${p.email}`, title: `Write to ${p.name || p.email}`, detail: p.name ? p.email : undefined, icon: <Icon name="user" />, run: () => { close(); newMessage({ to: [{ name: p.name, email: p.email }] }); } }));
+    const search: Item = { id: "search-for", title: `Search mail for "${q.trim()}"`, icon: <Icon name="search" />, run: () => go({ kind: "search", text: q.trim() }) };
+    return [...hits, ...who, search];
+  }, [list]);
+  return <Picker label="Command palette" placeholder="What do you want to do?" find={find} />;
+}
+
+/* When */
+
+function WhenSheet({ title, note, toggle, pick, clear }: { title: string; note?: string; toggle?: string; pick: (d: Date, only: boolean) => void; clear?: () => void }) {
+  const [only, setOnly] = useState(false);
+  const find = useMemo(() => (q: string): Item[] => {
+    const make = (label: string, date: Date): Item => ({ id: label + date.getTime(), title: label, detail: fullDate(date.getTime()), icon: <Icon name="clock" />, run: () => pick(date, only) });
+    const all = presets();
+    if (!q.trim()) return [...all.map((p) => make(p.label, p.date)), ...(clear ? [{ id: "clear", title: "Remove the reminder", icon: <Icon name="close" />, run: clear }] : [])];
+    const typed = parseWhen(q);
+    const near = all.filter((p) => p.label.toLowerCase().includes(q.toLowerCase()));
+    return [...(typed ? [make(q.trim()[0].toUpperCase() + q.trim().slice(1), typed)] : []), ...near.filter((p) => p.date.getTime() !== typed?.getTime()).map((p) => make(p.label, p.date))];
+  }, [only, clear]);
+  return (
+    <Picker
+      label={title} placeholder={`${title}: tomorrow 8am, fri, in 2 hours`} find={find}
+      foot={(toggle || note) && <div className="picker-foot">{toggle ? <Toggle on={only} onChange={setOnly} label={toggle} /> : <p>{note}</p>}</div>}
+    />
+  );
+}
+
+/* Moving to a folder */
+
+function MoveSheet({ threads }: { threads: string[] }) {
+  const accs = [...new Set(threads.map((id) => thread(id)?.acc).filter((x): x is string => !!x))];
+  const find = useMemo(() => {
+    const move = (path: string, name: string) => () => { close(); moveCommand(threads, path, name); };
+    const roles: Item[] = [["inbox", "Inbox", "inbox"], ["archive", "Done", "done"], ["junk", "Spam", "spam"], ["trash", "Trash", "trash"]].map(([role, name, icon]) => ({ id: role, title: name, icon: <Icon name={icon as "inbox"} />, run: move(role, name) }));
+    const folders: Item[] = accs.length === 1 ? index(accs[0]).folders.filter((f) => !f.role).map((f) => ({ id: f.path, title: f.name, icon: <Icon name="folder" />, run: move(f.path, f.name) })) : [];
+    return (q: string) => [...folders, ...roles].filter((x) => !q || score(q, x.title));
+  }, [threads]);
+  return <Picker label="Move to folder" placeholder="Move to" find={find} foot={accs.length > 1 ? <div className="picker-foot"><p>These are in different accounts, so only the shared folders are listed.</p></div> : undefined} />;
+}
+
+/* Snippets */
+
+function SnippetSheet() {
+  const snippets = useStore(session, (s) => s.vault.snippets);
+  const find = useMemo(() => {
+    const fill = (text: string) => {
+      const d = active();
+      const to = d?.to[0];
+      const me = vault().accounts.find((a) => a.id === d?.accountId)?.name ?? "";
+      const first = to?.name.split(" ")[0] ?? "";
+      return text.replace(/\{first\}/gi, first || "there").replace(/\{name\}/gi, to?.name || "there").replace(/\{my_name\}/gi, me).replace(/\{my_first\}/gi, me.split(" ")[0]);
+    };
+    const items = snippets.map((s): Item => ({
+      id: s.id, title: s.name, detail: s.body.replace(/\s+/g, " ").slice(0, 60), icon: <Icon name="snippet" />,
+      run: () => {
+        close();
+        const d = active() ?? newMessage();
+        if (s.subject && !d.subject) patchDraft(d.id, { subject: fill(s.subject) });
+        // The editor has to be back in the document's focus before text can go into it.
+        setTimeout(() => editor.insert?.(markdownToHtml(fill(s.body))), 30);
+      },
+    }));
+    const add: Item = { id: "new", title: "Write a new snippet", icon: <Icon name="plus" />, run: () => ui.set({ overlay: null, settings: "snippets" }) };
+    return (q: string) => [...items.filter((x) => !q || score(q, x.title, x.detail)), add];
+  }, [snippets]);
+  return <Picker label="Snippets" placeholder="Find a snippet" find={find} />;
+}
+
+/* Shortcuts */
+
+const COMPOSE_KEYS: [string, string][] = [
+  ["Send", "mod+enter"], ["Send and mark done", "mod+shift+enter"], ["Send later", "mod+shift+l"], ["Remind me if nobody replies", "mod+shift+h"], ["Insert a snippet", "mod+;"], ["Attach files", "mod+shift+a"], ["Move an introduction to Bcc", "mod+shift+i"], ["Edit To, Cc or Bcc", "mod+shift+o"], ["Discard the draft", "mod+shift+,"], ["Close and keep the draft", "escape"],
+];
+function Shortcuts() {
+  const groups = new Map<string, [string, string[]][]>();
+  const seen = new Set<string>();
+  for (const c of commands()) {
+    if (!c.keys || seen.has(c.id)) continue;
+    seen.add(c.id);
+    const names: Record<string, string> = { star: "Star", read: "Mark read or unread", "filter-unread": "Unread only", "filter-starred": "Starred only", sidebar: "Show or hide the sidebar" };
+    groups.set(c.group, [...(groups.get(c.group) ?? []), [names[c.id] ?? titleOf(c), c.keys.slice(0, 1)]]);
+  }
+  const sections = ["Conversation", "Go to", "View", "Write", "Profiles", "App"].map((g): [string, [string, string[]][]] => [g, groups.get(g) ?? []]);
+  sections.splice(3, 0, ["While writing", COMPOSE_KEYS.map(([a, b]) => [a, [b]])]);
+  return (
+    <Sheet label="Keyboard shortcuts" className="shortcuts" onClose={close}>
+      <header className="sheet-top"><h2>Keyboard shortcuts</h2><button type="button" className="tool close" aria-label="Close" onClick={close}><Icon name="close" /></button></header>
+      <div className="shortcut-groups">
+        {sections.map(([name, rows]) => (
+          <section key={name}>
+            <h3>{name}</h3>
+            {rows.map(([title, keys]) => <div key={title} className="shortcut"><span>{title}</span><span className="alts">{keys.map((k) => <Keys key={k} keys={k} />)}</span></div>)}
+          </section>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+/* Profiles */
+
+export const THEMES: { id: Theme; name: string; icon: "auto" | "sun" | "moon" }[] = [{ id: "system", name: "Auto", icon: "auto" }, { id: "light", name: "Light", icon: "sun" }, { id: "dark", name: "Dark", icon: "moon" }];
+
+function ProfileSheet({ id }: { id: string | null }) {
+  const had = vault().profiles.find((p) => p.id === id);
+  const [name, setName] = useState(had?.name ?? "");
+  const [seed, setSeed] = useState(had?.seed ?? Math.floor(Math.random() * 9999));
+  const [theme, setTheme] = useState<Theme>(had?.theme ?? "system");
+  const save = () => {
+    if (!name.trim()) return;
+    const pid = had?.id ?? newId("p");
+    update((v) => {
+      const t = Date.now();
+      const next: Profile = { ...(had ?? { order: Math.max(-1, ...v.profiles.map((p) => p.order)) + 1 }), id: pid, name: name.trim(), seed, theme, t };
+      if (had) v.profiles[v.profiles.findIndex((p) => p.id === pid)] = next;
+      else v.profiles.push(next);
+    });
+    close();
+    if (!had) {
+      switchProfile(pid);
+      toast(`${name.trim()} is ready. Add an account to it.`);
+    } else applyTheme();
+  };
+  return (
+    <Sheet label={had ? "Edit profile" : "New profile"} className="small" onClose={close}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <h2>{had ? "Edit profile" : "New profile"}</h2>
+        <p className="lead">A profile keeps its accounts, tabs and look apart from the others.</p>
+        <div className="profile-make">
+          <button type="button" className="reroll" aria-label="Another pattern" onClick={() => setSeed(Math.floor(Math.random() * 9999))}><Tile key={seed} seed={seed} size={64} /></button>
+          <Field label="Name" value={name} onChange={setName} placeholder="Work" maxLength={30} autoFocus />
+        </div>
+        <div className="field"><label>Look</label><Choice label="Look" value={theme} options={THEMES} onChange={setTheme} /></div>
+        <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit" disabled={!name.trim()}>{had ? "Save" : "Create profile"}</Button></div>
+      </form>
+    </Sheet>
+  );
+}
+
+/* Tabs */
+
+const IDEAS: [string, string][] = [["GitHub", "from:github.com"], ["Calendar", "subject:invitation"], ["Files", "has:attachment"], ["Receipts", "subject:receipt"], ["My team", "from:@company.com"]];
+function SplitSheet() {
+  const [name, setName] = useState("");
+  const [query, setQuery] = useState("");
+  const { profileId } = ui.get();
+  const save = () => {
+    if (!name.trim() || !query.trim()) return;
+    const id = newId("sp");
+    update((v) => v.splits.push({ id, profileId, name: name.trim(), query: query.trim(), order: v.splits.length, t: Date.now() }));
+    go({ kind: "inbox" }, { split: id });
+  };
+  return (
+    <Sheet label="Add a tab" className="small" onClose={close}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <h2>Add a tab</h2>
+        <p className="lead">Mail that matches gets its own tab at the top of the inbox.</p>
+        <Field label="Name" value={name} onChange={setName} placeholder="GitHub" maxLength={24} autoFocus />
+        <Field label="Matches" value={query} onChange={setQuery} placeholder="from:github.com" spellCheck={false} autoCapitalize="off" hint="Uses the same words as search: from:, to:, subject:, has:attachment." />
+        <div className="ideas">{IDEAS.map(([n, q]) => <button key={n} type="button" className="chip" onClick={() => { setName(n); setQuery(q); }}>{n}</button>)}</div>
+        <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit" disabled={!name.trim() || !query.trim()}>Add tab</Button></div>
+      </form>
+    </Sheet>
+  );
+}
+
+/* Notes in the corner */
+
+export function Toasts() {
+  const toasts = useStore(ui, (s) => s.toasts);
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {toasts.map((t) => <Note key={t.id} t={t} />)}
+    </div>
+  );
+}
+function Note({ t }: { t: Toast }) {
+  const [ms] = useState(() => Math.max(0, (t.until ?? 0) - Date.now()));
+  return (
+    <div className={cx("toast", t.tone)}>
+      {t.undo && <i className="fuse" style={{ animationDuration: `${ms}ms` }} />}
+      <span>{t.text}</span>
+      {t.undo ? <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { t.undo!(); dismiss(t.id); }}>Undo<Keys keys="z" /></button> : <button type="button" aria-label="Dismiss" onClick={() => dismiss(t.id)}><Icon name="close" size={12} /></button>}
+    </div>
+  );
+}
+

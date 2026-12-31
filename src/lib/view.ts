@@ -21,6 +21,16 @@ function tabOf(t: Thread, splits: Split[]): string {
 
 export type Listing = { threads: Thread[]; counts: Record<string, number>; totals: Record<string, number> };
 
+/** Conversations opened while a filter is on stay in the list, so reading one does not make it vanish. */
+let sticky = { key: "", ids: new Set<string>() };
+const stickyKey = (s: Ui) => JSON.stringify([s.profileId, s.accountId, s.view, s.split, s.filter]);
+export function keepListed(id: string): void {
+  const s = ui.get();
+  if (s.filter === "all") return;
+  if (sticky.key !== stickyKey(s)) sticky = { key: stickyKey(s), ids: new Set() };
+  sticky.ids.add(id);
+}
+
 let memo: { key: string; vault: Vault; value: Listing } | null = null;
 
 const sortKey = (t: Thread, view: View): number => {
@@ -40,6 +50,7 @@ export function listing(state: Ui = ui.get()): Listing {
   const splits = splitsFor(v, state.profileId);
   const waiting = new Map(v.reminders.map((r) => [`${r.accountId}|${r.mid}`, r]));
   const { view } = state;
+  const kept = sticky.key === stickyKey(state) ? sticky.ids : null;
   const counts: Record<string, number> = {};
   const totals: Record<string, number> = {};
   const out: Thread[] = [];
@@ -67,7 +78,7 @@ export function listing(state: Ui = ui.get()): Listing {
       case "folder": show = t.acc === view.acc && t.msgs.some((m) => m.at[view.path] !== undefined); break;
       case "search": show = test!(t); break;
     }
-    if (show && (state.filter === "all" || (state.filter === "unread" ? t.unread : t.starred))) out.push(t);
+    if (show && (state.filter === "all" || (state.filter === "unread" ? t.unread : t.starred) || kept?.has(t.id))) out.push(t);
   }
   if (view.kind === "reminders") {
     const due = (t: Thread) => Math.min(...t.msgs.map((m) => waiting.get(m.id)?.until ?? Infinity));

@@ -18,10 +18,11 @@ export type Overlay =
   | { kind: "palette" }
   | { kind: "remind"; threads: string[] }
   | { kind: "send-later" }
+  | { kind: "remind-reply" }
   | { kind: "move"; threads: string[] }
   | { kind: "snippets" }
   | { kind: "shortcuts" }
-  | { kind: "add-account"; profileId?: string }
+  | { kind: "add-account"; profileId?: string; accountId?: string }
   | { kind: "profile"; id: string | null }
   | { kind: "split" }
   | { kind: "connect"; query: string };

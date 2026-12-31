@@ -1,0 +1,356 @@
+import { markDone, markRead, moveTo, returnToInbox, sortSender, spam, toggleRead, toggleStar, trash, undoLast, unsubscribe } from "./actions.ts";
+import { dissolve } from "./dither.ts";
+import { index, message, thread, type Thread } from "./mailbox.ts";
+import { compose, newMessage, openDraft, reply, undoSend } from "./outbox.ts";
+import { lock, session, vault } from "./session.ts";
+import { syncAll, warm } from "./sync.ts";
+import { go, scope, toast, ui } from "./ui.ts";
+import { keepListed, listing, tabsFor } from "./view.ts";
+
+/** Everything Magpie can do, in one list. The palette, the keyboard and the buttons all read from here. */
+
+export type Command = {
+  id: string;
+  title: string | (() => string);
+  group: "Conversation" | "Write" | "Go to" | "View" | "Profiles" | "App";
+  keys?: string[];
+  words?: string;
+  when?: () => boolean;
+  /** Works while typing in a field too. */
+  typing?: boolean;
+  /** Holding the key down repeats it. */
+  repeat?: boolean;
+  hidden?: boolean;
+  run: () => void;
+};
+
+export const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+
+/* What the keys act on */
+
+export function targets(): string[] {
+  const s = ui.get();
+  if (s.selected.size) return [...s.selected];
+  const id = s.open ?? s.focus;
+  return id && thread(id) ? [id] : [];
+}
+const current = (): Thread | undefined => {
+  const s = ui.get();
+  return thread(s.open ?? s.focus ?? "");
+};
+const has = () => targets().length > 0;
+const reading = () => !!ui.get().open;
+
+/** The open conversation registers how to move around inside itself. */
+export type Reader = { next(): void; prev(): void; toggle(): void; expandAll(): void; scroll(by: number): boolean; focused(): string | undefined };
+let reader: Reader | null = null;
+export const setReader = (r: Reader | null): void => void (reader = r);
+
+/* Moving through the list */
+
+export function openThread(id: string): void {
+  const t = thread(id);
+  if (!t) return;
+  // A draft on its own opens in the editor, which is the only useful thing to do with it.
+  if (t.msgs.every((m) => m.draft)) {
+    ui.set({ focus: id });
+    void openDraft(t.last);
+    return;
+  }
+  keepListed(id);
+  ui.set({ open: id, focus: id, overlay: null });
+  if (t.unread) queueMicrotask(() => markRead([id]));
+  ahead(id);
+}
+
+function ahead(id: string): void {
+  const list = listing().threads;
+  const i = list.findIndex((t) => t.id === id);
+  if (i >= 0) warm(list.slice(i, i + 3).map((t) => t.id));
+}
+
+export function moveFocus(delta: number, extend = false): void {
+  const s = ui.get();
+  const list = listing().threads;
+  if (!list.length) return;
+  const at = list.findIndex((t) => t.id === (s.open ?? s.focus));
+  const next = list[Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + delta))];
+  if (extend) {
+    const selected = new Set(s.selected);
+    if (at >= 0) selected.add(list[at].id);
+    selected.add(next.id);
+    ui.set({ selected, focus: next.id });
+  } else if (s.open) {
+    if (next.id !== s.open) openThread(next.id);
+  } else {
+    ui.set({ focus: next.id });
+    ahead(next.id);
+  }
+}
+
+/** Do something to the chosen conversations, then land on the right one. */
+export function act(run: (ids: string[]) => void, given?: string[]): void {
+  const ids = given ?? targets();
+  if (!ids.length) return;
+  const before = ui.get();
+  const list = listing().threads;
+  const at = list.findIndex((t) => t.id === (given && !before.open ? given[0] : (before.open ?? before.focus)));
+  const gone = new Set(ids);
+  const after = at < 0 ? undefined : (list.slice(at + 1).find((t) => !gone.has(t.id)) ?? list.slice(0, at).findLast((t) => !gone.has(t.id)));
+  run(ids);
+  // The list settles in a microtask. This one runs right after it, before anything is painted.
+  queueMicrotask(() => {
+    const now = new Set(listing().threads.map((t) => t.id));
+    if (ids.some((id) => now.has(id))) return void (before.selected.size && ui.set({ selected: new Set() }));
+    const stay = given && before.focus && !gone.has(before.focus) && !before.open ? before.focus : (after?.id ?? null);
+    if (before.open && gone.has(before.open)) {
+      if (after && vault().settings.autoAdvance === "next") {
+        ui.set({ selected: new Set() });
+        openThread(after.id);
+      } else ui.set({ open: null, focus: stay, selected: new Set() });
+    } else ui.set({ focus: stay, selected: new Set() });
+  });
+}
+
+const tab = (step: number): void => {
+  const s = ui.get();
+  if (s.view.kind !== "inbox") return go({ kind: "inbox" });
+  const tabs = tabsFor(vault(), s.profileId);
+  const i = tabs.findIndex((t) => t.id === s.split);
+  ui.set({ split: tabs[(i + step + tabs.length) % tabs.length].id, open: null, focus: null, selected: new Set(), filter: "all" });
+};
+
+export function switchProfile(id: string | null): void {
+  if (ui.get().profileId === id && !ui.get().settings) return;
+  dissolve(() => ui.set({ profileId: id, accountId: null, view: { kind: "inbox" }, split: "important", open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all" }));
+}
+export const sortedProfiles = () => [...vault().profiles].sort((a, b) => a.order - b.order);
+const cycle = (step: number): void => {
+  const ids = [...sortedProfiles().map((p) => p.id), ...(vault().profiles.length > 1 ? [null] : [])];
+  const i = ids.indexOf(ui.get().profileId);
+  switchProfile(ids[(i + step + ids.length) % ids.length]);
+};
+
+export function back(): void {
+  const s = ui.get();
+  if (s.overlay) return ui.set({ overlay: null });
+  if (s.settings) return ui.set({ settings: null });
+  if (s.selected.size) return ui.set({ selected: new Set() });
+  if (s.open) return ui.set({ open: null });
+  if (s.filter !== "all") return ui.set({ filter: "all" });
+  if (s.view.kind !== "inbox") return go({ kind: "inbox" });
+}
+
+const filter = (f: "unread" | "starred") => ui.set((s) => ({ filter: s.filter === f ? "all" : f, focus: null, open: null, selected: new Set() }));
+const write = (mode: "reply" | "replyAll" | "forward") => {
+  const t = current();
+  if (!t) return;
+  if (ui.get().open !== t.id) openThread(t.id);
+  reply(t.id, mode, reader?.focused());
+};
+const canWrite = () => vault().accounts.length > 0;
+const sender = () => current()?.inbound?.from.email;
+
+const BASE: Command[] = [
+  { id: "reply-all", title: "Reply to all", group: "Conversation", keys: ["enter", "a"], when: reading, run: () => write("replyAll") },
+  { id: "open", title: "Open", group: "Conversation", keys: ["enter", "o"], hidden: true, when: () => !reading() && !!ui.get().focus, run: () => openThread(ui.get().focus!) },
+  { id: "reply", title: "Reply", group: "Conversation", keys: ["r"], when: () => !!current(), run: () => write("reply") },
+  { id: "forward", title: "Forward", group: "Conversation", keys: ["f"], when: () => !!current(), run: () => write("forward") },
+  { id: "done", title: "Mark done", group: "Conversation", keys: ["e"], words: "archive finish", when: has, run: () => act(markDone) },
+  { id: "not-done", title: "Move to inbox", group: "Conversation", keys: ["shift+e"], words: "unarchive not done", when: has, run: () => act(returnToInbox) },
+  { id: "remind", title: "Remind me", group: "Conversation", keys: ["h"], words: "snooze later", when: has, run: () => ui.set({ overlay: { kind: "remind", threads: targets() } }) },
+  { id: "star", title: () => (targets().every((id) => thread(id)?.starred) ? "Remove star" : "Star"), group: "Conversation", keys: ["s"], when: has, run: () => act(toggleStar) },
+  { id: "read", title: () => (targets().some((id) => thread(id)?.unread) ? "Mark read" : "Mark unread"), group: "Conversation", keys: ["u"], when: has, run: () => {
+    const ids = targets();
+    const unread = !ids.some((id) => thread(id)?.unread);
+    toggleRead(ids);
+    if (unread && ui.get().open) ui.set({ open: null });
+  } },
+  { id: "trash", title: "Move to Trash", group: "Conversation", keys: ["#", "backspace", "delete"], words: "delete remove", when: has, run: () => act(trash) },
+  { id: "spam", title: "Report spam", group: "Conversation", keys: ["!"], words: "junk", when: has, run: () => act(spam) },
+  { id: "move", title: "Move to folder", group: "Conversation", keys: ["v", "l"], words: "label file", when: has, run: () => ui.set({ overlay: { kind: "move", threads: targets() } }) },
+  { id: "unsubscribe", title: "Unsubscribe", group: "Conversation", keys: ["mod+u"], when: () => !!current()?.msgs.some((m) => m.unsub), run: () => {
+    const t = current();
+    if (t) act((ids) => ids.forEach((id) => void unsubscribe(id)), [t.id]);
+  } },
+  ...(["important", "other", "news"] as const).map((cat): Command => ({
+    id: `sort-${cat}`, title: () => `Always send ${sender() ?? "this sender"} to ${cat[0].toUpperCase() + cat.slice(1)}`, group: "Conversation", words: "sort sender rule split", when: () => !!sender() && current()!.cat !== cat, run: () => act(() => sortSender(sender()!, cat)),
+  })),
+  { id: "select", title: "Select", group: "View", keys: ["x"], when: () => !!ui.get().focus && !reading(), run: () => toggleSelect(ui.get().focus!) },
+  { id: "select-from", title: "Select from here down", group: "View", keys: ["mod+a"], when: () => !reading(), run: () => {
+    const list = listing().threads;
+    const i = Math.max(0, list.findIndex((t) => t.id === ui.get().focus));
+    ui.set({ selected: new Set(list.slice(i).map((t) => t.id)) });
+  } },
+  { id: "select-all", title: "Select all", group: "View", keys: ["mod+shift+a"], when: () => !reading(), run: () => ui.set({ selected: new Set(listing().threads.map((t) => t.id)) }) },
+
+  { id: "compose", title: "New message", group: "Write", keys: ["c"], words: "compose write email", when: canWrite, run: () => void newMessage() },
+  { id: "resume", title: "Go back to your last draft", group: "Write", when: () => Object.keys(compose.get().drafts).length > 0 && !compose.get().active, run: () => {
+    const d = Object.values(compose.get().drafts).sort((a, b) => b.t - a.t)[0];
+    if (d.threadId) ui.set({ open: d.threadId, focus: d.threadId });
+    compose.set({ active: d.id });
+  } },
+  { id: "undo", title: "Undo", group: "Write", keys: ["z", "mod+z"], run: () => void (undoSend() || undoLast()) },
+
+  { id: "next", title: "Next conversation", group: "View", keys: ["j", "arrowdown"], repeat: true, hidden: true, run: () => moveFocus(1) },
+  { id: "prev", title: "Previous conversation", group: "View", keys: ["k", "arrowup"], repeat: true, hidden: true, run: () => moveFocus(-1) },
+  { id: "extend-down", title: "Extend selection down", group: "View", keys: ["shift+j", "shift+arrowdown"], repeat: true, hidden: true, when: () => !reading(), run: () => moveFocus(1, true) },
+  { id: "extend-up", title: "Extend selection up", group: "View", keys: ["shift+k", "shift+arrowup"], repeat: true, hidden: true, when: () => !reading(), run: () => moveFocus(-1, true) },
+  { id: "next-message", title: "Next message", group: "View", keys: ["n"], hidden: true, when: reading, run: () => reader?.next() },
+  { id: "prev-message", title: "Previous message", group: "View", keys: ["p"], hidden: true, when: reading, run: () => reader?.prev() },
+  { id: "expand", title: "Expand or fold message", group: "View", keys: ["o"], hidden: true, when: reading, run: () => reader?.toggle() },
+  { id: "expand-all", title: "Expand all messages", group: "View", keys: ["shift+o"], when: reading, run: () => reader?.expandAll() },
+  { id: "scroll", title: "Scroll down", group: "View", keys: [" "], repeat: true, hidden: true, run: () => {
+    if (reading()) { if (!reader?.scroll(1)) moveFocus(1); } else moveFocus(10);
+  } },
+  { id: "scroll-up", title: "Scroll up", group: "View", keys: ["shift+ "], repeat: true, hidden: true, run: () => { if (reading()) reader?.scroll(-1); else moveFocus(-10); } },
+  { id: "top", title: "Jump to top", group: "View", keys: ["mod+arrowup", "home"], hidden: true, when: () => !reading(), run: () => moveFocus(-1e9) },
+  { id: "bottom", title: "Jump to bottom", group: "View", keys: ["mod+arrowdown", "end"], hidden: true, when: () => !reading(), run: () => moveFocus(1e9) },
+  { id: "next-tab", title: "Next tab", group: "View", keys: ["tab"], run: () => tab(1) },
+  { id: "prev-tab", title: "Previous tab", group: "View", keys: ["shift+tab"], run: () => tab(-1) },
+  { id: "filter-unread", title: () => (ui.get().filter === "unread" ? "Show all" : "Show unread only"), group: "View", keys: ["shift+u"], run: () => filter("unread") },
+  { id: "filter-starred", title: () => (ui.get().filter === "starred" ? "Show all" : "Show starred only"), group: "View", keys: ["shift+s"], run: () => filter("starred") },
+  { id: "sidebar", title: () => (ui.get().sidebar ? "Hide sidebar" : "Show sidebar"), group: "View", keys: ["mod+\\", "["], run: () => ui.set((s) => ({ sidebar: !s.sidebar })) },
+  { id: "back", title: "Back", group: "View", keys: ["escape"], hidden: true, run: back },
+
+  { id: "search", title: "Search", group: "Go to", keys: ["/", "mod+f"], typing: false, run: () => {
+    const v = ui.get().view;
+    if (v.kind !== "search") go({ kind: "search", text: "" });
+    setTimeout(() => document.querySelector<HTMLInputElement>(".search input")?.select());
+  } },
+  { id: "go-inbox", title: "Go to Inbox", group: "Go to", keys: ["g i"], run: () => go({ kind: "inbox" }, { split: "important" }) },
+  { id: "go-other", title: "Go to Other", group: "Go to", keys: ["g o"], run: () => go({ kind: "inbox" }, { split: "other" }) },
+  { id: "go-news", title: "Go to News", group: "Go to", keys: ["g n"], run: () => go({ kind: "inbox" }, { split: "news" }) },
+  { id: "go-starred", title: "Go to Starred", group: "Go to", keys: ["g s"], run: () => go({ kind: "starred" }) },
+  { id: "go-reminders", title: "Go to Reminders", group: "Go to", keys: ["g h"], run: () => go({ kind: "reminders" }) },
+  { id: "go-scheduled", title: "Go to Scheduled", group: "Go to", keys: ["g l"], run: () => go({ kind: "scheduled" }) },
+  { id: "go-drafts", title: "Go to Drafts", group: "Go to", keys: ["g d"], run: () => go({ kind: "role", role: "drafts" }) },
+  { id: "go-sent", title: "Go to Sent", group: "Go to", keys: ["g t"], run: () => go({ kind: "role", role: "sent" }) },
+  { id: "go-done", title: "Go to Done", group: "Go to", keys: ["g e"], words: "archive", run: () => go({ kind: "role", role: "archive" }) },
+  { id: "go-spam", title: "Go to Spam", group: "Go to", keys: ["g !"], run: () => go({ kind: "role", role: "junk" }) },
+  { id: "go-trash", title: "Go to Trash", group: "Go to", keys: ["g #"], run: () => go({ kind: "role", role: "trash" }) },
+
+  { id: "next-profile", title: "Next profile", group: "Profiles", keys: ["`"], when: () => vault().profiles.length > 1, run: () => cycle(1) },
+  { id: "all-profiles", title: "Show every profile together", group: "Profiles", keys: ["ctrl+0"], typing: true, when: () => vault().profiles.length > 1, run: () => switchProfile(null) },
+  { id: "new-profile", title: "New profile", group: "Profiles", run: () => ui.set({ overlay: { kind: "profile", id: null } }) },
+  { id: "add-account", title: "Add an email account", group: "Profiles", words: "connect gmail outlook icloud", run: () => ui.set({ overlay: { kind: "add-account", profileId: ui.get().profileId ?? undefined } }) },
+  { id: "new-split", title: "Add a tab", group: "Profiles", words: "split inbox", run: () => ui.set({ overlay: { kind: "split" } }) },
+
+  { id: "palette", title: "Command palette", group: "App", keys: ["mod+k"], typing: true, hidden: true, run: () => ui.set((s) => ({ overlay: s.overlay?.kind === "palette" ? null : { kind: "palette" } })) },
+  { id: "shortcuts", title: "Keyboard shortcuts", group: "App", keys: ["?"], words: "help keys", run: () => ui.set({ overlay: { kind: "shortcuts" } }) },
+  { id: "refresh", title: "Check for new mail", group: "App", keys: ["mod+r"], words: "sync refresh", when: () => !!window.magpie || !ui.get().overlay, run: () => void syncAll("full").then(() => toast("Up to date")) },
+  { id: "settings", title: "Settings", group: "App", keys: ["mod+,"], typing: true, run: () => ui.set({ settings: "general", overlay: null }) },
+  { id: "agents", title: "Connect an AI agent", group: "App", words: "mcp claude chatgpt cursor", run: () => ui.set({ settings: "agents", overlay: null }) },
+  { id: "lock", title: "Lock Magpie", group: "App", keys: ["mod+shift+l"], when: () => !session.get().demo, run: () => dissolve(() => void lock()) },
+];
+// On the web, the browser keeps its own reload key.
+if (!window.magpie) delete BASE.find((c) => c.id === "refresh")!.keys;
+
+/** The fixed commands plus the ones that depend on this person's profiles and folders. */
+export function commands(): Command[] {
+  const profiles = sortedProfiles().map((p, i): Command => ({
+    id: `profile-${p.id}`, title: `Switch to ${p.name}`, group: "Profiles", keys: i < 9 ? [`ctrl+${i + 1}`] : undefined, typing: true, words: "profile", run: () => switchProfile(p.id),
+  }));
+  return [...BASE, ...profiles];
+}
+
+export function folderCommands(): Command[] {
+  const accounts = scope({ ...ui.get(), accountId: null });
+  return accounts.flatMap((a) => index(a.id).folders.filter((f) => !f.role).map((f): Command => ({
+    id: `folder-${a.id}-${f.path}`, title: `Go to ${f.name}`, group: "Go to", words: `folder label ${a.email}`, run: () => go({ kind: "folder", acc: a.id, path: f.path, name: f.name }),
+  })));
+}
+
+export const command = (id: string): Command => commands().find((c) => c.id === id)!;
+export const runCommand = (id: string): void => {
+  const c = commands().find((x) => x.id === id);
+  if (c && (!c.when || c.when())) c.run();
+};
+export const titleOf = (c: Command): string => (typeof c.title === "function" ? c.title() : c.title);
+
+export function toggleSelect(id: string): void {
+  const selected = new Set(ui.get().selected);
+  if (!selected.delete(id)) selected.add(id);
+  ui.set({ selected, focus: id });
+}
+export function selectTo(id: string): void {
+  const s = ui.get();
+  const list = listing().threads.map((t) => t.id);
+  const a = Math.max(0, list.indexOf(s.focus ?? id));
+  const b = list.indexOf(id);
+  ui.set({ selected: new Set([...s.selected, ...list.slice(Math.min(a, b), Math.max(a, b) + 1)]), focus: id });
+}
+export const moveCommand = (ids: string[], path: string, name: string): void => act((x) => moveTo(x, path, name), ids);
+export const messageOf = message;
+
+/* Keys */
+
+export function combo(e: KeyboardEvent): string {
+  let key = e.key.toLowerCase();
+  if (key === "dead" || key === "unidentified") key = e.code === "Backquote" ? "`" : key;
+  const mod = mac ? e.metaKey : e.ctrlKey;
+  const ctrl = mac ? e.ctrlKey : false;
+  // With modifiers held, some layouts report the shifted symbol or a composed character. The key itself is what matters.
+  if ((mod || ctrl) && /^(Key|Digit)/.test(e.code)) key = e.code.replace(/^(Key|Digit)/, "").toLowerCase();
+  const shift = e.shiftKey && (key.length > 1 || key === " " || /[a-z0-9]/.test(key) || mod);
+  return `${mod ? "mod+" : ""}${ctrl ? "ctrl+" : ""}${e.altKey && (mod || key.length > 1) ? "alt+" : ""}${shift ? "shift+" : ""}${key}`;
+}
+
+const isField = (el: EventTarget | null): boolean => {
+  const x = el as HTMLElement | null;
+  return !!x?.closest?.("input, textarea, select, [contenteditable=true], [contenteditable='']");
+};
+
+let pending: { key: string; at: number } | null = null;
+
+export function handleKey(e: KeyboardEvent): void {
+  if (e.defaultPrevented || e.isComposing || session.get().status !== "open") return;
+  const typed = combo(e);
+  const field = isField(e.target);
+  const s = ui.get();
+  const list = commands();
+  // On Windows and Linux, Ctrl is both the main modifier and the profile key. They never clash: one takes digits only.
+  const same = (k: string) => k === typed || (!mac && k.startsWith("ctrl+") && k.replace("ctrl+", "mod+") === typed);
+  const allowed = (c: Command) => (!field || c.typing) && (!e.repeat || c.repeat) && (!c.when || c.when());
+
+  if (s.overlay) {
+    if (typed === "escape" || typed === "mod+k") {
+      e.preventDefault();
+      if (typed === "mod+k" && s.overlay.kind !== "palette") ui.set({ overlay: { kind: "palette" } });
+      else ui.set({ overlay: null });
+    }
+    return;
+  }
+  if (s.settings) {
+    if (typed === "escape" && !field) {
+      e.preventDefault();
+      return back();
+    }
+    if (!/^(mod|ctrl)\+/.test(typed)) return;
+  }
+  // Space and Enter belong to a focused control, except on list rows, which manage no focus of their own.
+  const control = (e.target as HTMLElement | null)?.closest?.("button, a, [role=menuitem], summary");
+  if (control && ["enter", " ", "tab", "shift+tab"].includes(typed)) return;
+  if (!field && pending && Date.now() - pending.at < 1200) {
+    const seq = `${pending.key} ${typed}`;
+    pending = null;
+    const c = list.find((x) => x.keys?.includes(seq) && allowed(x));
+    if (c) {
+      e.preventDefault();
+      return c.run();
+    }
+  }
+  if (!field && list.some((c) => c.keys?.some((k) => k.startsWith(`${typed} `)))) {
+    pending = { key: typed, at: Date.now() };
+    return;
+  }
+  const c = list.find((x) => x.keys?.some(same) && allowed(x));
+  if (!c) return;
+  e.preventDefault();
+  c.run();
+}
+
+const NAMES: Record<string, string> = { mod: mac ? "⌘" : "Ctrl", ctrl: mac ? "⌃" : "Ctrl", shift: mac ? "⇧" : "Shift", alt: mac ? "⌥" : "Alt", enter: "↵", escape: "Esc", arrowup: "↑", arrowdown: "↓", backspace: "⌫", delete: "Del", tab: "Tab", " ": "Space" };
+/** Split a key into the caps to draw: "mod+shift+a" becomes ⌘ ⇧ A. */
+export const caps = (keys: string): string[] =>
+  keys.split(/ (?=.)/).flatMap((part) => (part === "" ? ["Space"] : part.split(/\+(?=.)/).map((k) => NAMES[k] ?? k.toUpperCase())));

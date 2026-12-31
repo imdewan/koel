@@ -19,6 +19,8 @@ export class ApiError extends Error {
 }
 
 let onRenewed: (accountId: string, refresh: string) => void = () => {};
+let onExpired: () => void = () => {};
+export const whenExpired = (fn: () => void): void => void (onExpired = fn);
 export const whenRenewed = (fn: typeof onRenewed): void => void (onRenewed = fn);
 
 async function request(method: string, path: string, data?: unknown, signal?: AbortSignal): Promise<Response> {
@@ -37,6 +39,7 @@ async function request(method: string, path: string, data?: unknown, signal?: Ab
   }
   if (!res.ok && res.status !== 204) {
     const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    if (json.code === "session" || (res.status === 401 && /^\/api\/(vault|agents)/.test(path))) onExpired();
     throw new ApiError(json.error ?? "The server did not answer properly. Try again.", res.status, json.code, json);
   }
   return res;

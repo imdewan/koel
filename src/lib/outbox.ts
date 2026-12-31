@@ -35,6 +35,8 @@ export type Draft = {
   /** The copy in the account's Drafts folder, replaced on each save. */
   remote?: { path: string; uid: number };
   sourceId?: string;
+  /** Bring the conversation back at this moment if nobody has answered. */
+  remindAt?: number;
   touched: boolean;
   t: number;
 };
@@ -58,6 +60,7 @@ function persistDrafts(): void {
 export async function loadDrafts(): Promise<void> {
   compose.set({ drafts: {}, active: null });
   outbox.clear();
+  if (session.get().demo) return;
   const key = cacheKey();
   const [drafts, pending] = await idb.getMany<string>("meta", ["drafts", "outbox"]).catch(() => []);
   if (drafts) {
@@ -363,6 +366,10 @@ function afterSend(item: { accountId: string; message: Outgoing; draft?: Draft }
   if (m.inReplyTo) {
     const source = findByMid(accountId, m.inReplyTo);
     if (source) markAnswered(source);
+  }
+  if (draft?.remindAt) {
+    const until = draft.remindAt;
+    update((v) => v.reminders.push({ id: newId("r"), accountId, mid, subject: m.subject, until, ifNoReply: true, t: Date.now() }));
   }
   if (draft?.remote) {
     const old = draft.sourceId ? message(draft.sourceId) : undefined;

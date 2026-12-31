@@ -1,7 +1,7 @@
 import { aesKey, b64, deriveMaster, deriveRecovery, type Kdf, newKdf, newRecoveryKey, open, openJson, random, seal, sealJson, sha256, wrapFor } from "../../shared/crypto.ts";
 import { emptyVault, type Vault } from "../../shared/types.ts";
 import { mergeVaults, normaliseVault } from "../../shared/vault.ts";
-import { api, ApiError, whenRenewed } from "./api.ts";
+import { api, ApiError, whenExpired, whenRenewed } from "./api.ts";
 import * as idb from "./idb.ts";
 import { createStore } from "./store.ts";
 
@@ -13,8 +13,8 @@ export type Status = "loading" | "new" | "locked" | "open";
 
 type Saved = { email: string; kdf: Kdf; wrapped: string; vault: string; version: number; synced: boolean; dirty?: boolean };
 
-export const session = createStore<{ status: Status; email: string; vault: Vault; demo: boolean; saving: "idle" | "saving" | "offline" }>({
-  status: "loading", email: "", vault: emptyVault(), demo: false, saving: "idle",
+export const session = createStore<{ status: Status; email: string; vault: Vault; demo: boolean; saving: "idle" | "saving" | "offline"; expired: boolean; synced: boolean }>({
+  status: "loading", email: "", vault: emptyVault(), demo: false, saving: "idle", expired: false, synced: false,
 });
 
 let key: CryptoKey | null = null;
@@ -44,7 +44,7 @@ async function begin(raw: Uint8Array<ArrayBuffer>, record: Saved): Promise<void>
   const v = normaliseVault(await openJson<Vault>(key, record.vault));
   // The key is stored in a form the browser will use but never hand back, so a reload stays signed in.
   await idb.putMany("meta", [["login", record], ["key", key], ["seen", Date.now()]]);
-  session.set({ status: "open", email: record.email, vault: v, demo: false });
+  session.set({ status: "open", email: record.email, vault: v, demo: false, expired: false, synced: record.synced });
   for (const fn of hooks.open) fn();
 }
 
@@ -58,7 +58,7 @@ export async function start(): Promise<void> {
     const v = normaliseVault(await openJson<Vault>(key, saved.vault));
     const limit = v.settings.autoLockMinutes;
     if (limit && Date.now() - Number(seen ?? 0) > limit * 60_000) return await lock();
-    session.set({ status: "open", email: saved.email, vault: v });
+    session.set({ status: "open", email: saved.email, vault: v, synced: saved.synced });
     for (const fn of hooks.open) fn();
   } catch {
     key = null;
@@ -269,6 +269,10 @@ export async function commit(change: (v: Vault) => void): Promise<void> {
   if (saved?.dirty) throw new ApiError("You seem to be offline.", 0);
 }
 
+// The server forgot this browser's sign-in. Mail kept here stays readable; new mail needs the password once more.
+whenExpired(() => {
+  if (session.get().status === "open" && saved?.synced) session.set({ expired: true });
+});
 whenRenewed((accountId, refresh) => {
   const a = vault().accounts.find((x) => x.id === accountId);
   if (a?.auth.type === "oauth" && a.auth.refresh !== refresh) {
@@ -285,7 +289,7 @@ whenRenewed((accountId, refresh) => {
 /* Demo */
 
 export function enterDemo(v: Vault): void {
-  session.set({ status: "open", email: "demo@magpie.app", vault: v, demo: true });
+  session.set({ status: "open", email: "demo@magpie.app", vault: v, demo: true, synced: false, expired: false });
   for (const fn of hooks.open) fn();
 }
 

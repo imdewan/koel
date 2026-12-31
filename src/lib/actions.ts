@@ -41,6 +41,7 @@ function saveQueue(): void {
 export async function loadQueue(): Promise<void> {
   queues.clear();
   active.clear();
+  if (session.get().demo) return;
   const data = await idb.get<string>("meta", "queue").catch(() => undefined);
   if (!data) return;
   const jobs = await openJson<Job[]>(cacheKey(), data).catch(() => []);

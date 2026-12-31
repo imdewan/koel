@@ -442,6 +442,7 @@ export async function persist(): Promise<void> {
 export async function load(): Promise<void> {
   reset();
   refreshRules();
+  if (session.get().demo) return mailbox.set((s) => ({ version: s.version + 1, ready: true }));
   const live = new Set(vault().accounts.map((a) => a.id));
   const key = cacheKey();
   const rows = await idb.entries<Uint8Array<ArrayBuffer>>("index").catch(() => []);

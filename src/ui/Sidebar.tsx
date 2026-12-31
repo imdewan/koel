@@ -1,0 +1,130 @@
+import { useState } from "react";
+import { command, runCommand, switchProfile } from "../lib/commands.ts";
+import { index, mailbox } from "../lib/mailbox.ts";
+import { waiting } from "../lib/actions.ts";
+import { session } from "../lib/session.ts";
+import { useStore } from "../lib/store.ts";
+import { go, scope, ui, type View } from "../lib/ui.ts";
+import { listing, unreadByProfile } from "../lib/view.ts";
+import { cx, Dots, Keys, Tile, Tool } from "./bits.tsx";
+import { Icon, type IconName, Mark } from "./icons.tsx";
+
+export function Sidebar() {
+  const version = useStore(mailbox, (x) => x.version);
+  const s = useStore(ui, (x) => x);
+  const { vault, saving } = useStore(session, (x) => x);
+  const [folders, setFolders] = useState(false);
+  const accounts = scope({ ...s, accountId: null }, vault);
+  const { counts } = listing(s);
+  const inboxCount = s.view.kind === "inbox" ? Object.values(counts).reduce((a, b) => a + b, 0) : undefined;
+  const ids = new Set(accounts.map((a) => a.id));
+  const reminders = vault.reminders.filter((r) => ids.has(r.accountId)).length;
+  const scheduled = vault.scheduled.filter((r) => ids.has(r.accountId)).length;
+  const custom = accounts.flatMap((a) => index(a.id).folders.filter((f) => !f.role).map((f) => ({ ...f, acc: a.id, email: a.email })));
+  const at = (v: View) => !s.settings && JSON.stringify(v) === JSON.stringify(s.view);
+  const item = (view: View, icon: IconName, name: string, cmd: string, n?: number) => (
+    <button key={name} type="button" className={cx("nav", at(view) && "on")} aria-current={at(view) ? "page" : undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => { runCommand(cmd); closeOnPhone(); }}>
+      <Icon name={icon} />
+      <span>{name}</span>
+      {n ? <span className="n">{n}</span> : <Keys keys={command(cmd).keys![0]} />}
+    </button>
+  );
+  return (
+    <>
+      <nav className={cx("sidebar", !s.sidebar && "shut")} aria-label="Mail" inert={!s.sidebar} data-version={version}>
+        <div className="sidebar-in">
+          <div className="brand drag">
+            <Mark size={24} />
+            <b>Magpie</b>
+            <Tool id="sidebar" icon="sidebar" />
+          </div>
+          <Profiles />
+          <div className="navs">
+            {item({ kind: "inbox" }, "inbox", "Inbox", "go-inbox", inboxCount)}
+            {item({ kind: "starred" }, "star", "Starred", "go-starred")}
+            {item({ kind: "reminders" }, "clock", "Reminders", "go-reminders", reminders)}
+            {item({ kind: "scheduled" }, "later", "Scheduled", "go-scheduled", scheduled)}
+            {item({ kind: "role", role: "drafts" }, "draft", "Drafts", "go-drafts")}
+            {item({ kind: "role", role: "sent" }, "send", "Sent", "go-sent")}
+            {item({ kind: "role", role: "archive" }, "done", "Done", "go-done")}
+            {item({ kind: "role", role: "junk" }, "spam", "Spam", "go-spam")}
+            {item({ kind: "role", role: "trash" }, "trash", "Trash", "go-trash")}
+          </div>
+          {custom.length > 0 && (
+            <div className="navs">
+              <button type="button" className="nav-head" aria-expanded={folders} onClick={() => setFolders(!folders)}>
+                Folders
+                <Icon name="next" size={12} />
+              </button>
+              {folders && custom.map((f) => {
+                const v: View = { kind: "folder", acc: f.acc, path: f.path, name: f.name };
+                return (
+                  <button key={f.acc + f.path} type="button" className={cx("nav", at(v) && "on")} title={f.email} onClick={() => { go(v); closeOnPhone(); }}>
+                    <Icon name="folder" />
+                    <span>{f.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="navs accounts">
+            <div className="nav-head">
+              Accounts
+              <Tool id="add-account" icon="plus" />
+            </div>
+            {accounts.map((a) => {
+              const state = s.syncing[a.id];
+              const broken = state && state !== "busy" ? state : null;
+              return (
+                <button
+                  key={a.id} type="button" className={cx("nav account", s.accountId === a.id && "on")} aria-pressed={s.accountId === a.id} title={broken ?? a.email}
+                  onClick={() => (broken ? ui.set({ settings: "accounts", overlay: null }) : ui.set({ accountId: s.accountId === a.id ? null : a.id, open: null, focus: null, selected: new Set(), settings: null }))}
+                >
+                  <span className="mail">{a.email}</span>
+                  {state === "busy" ? <Dots /> : broken ? <span className="warn">Fix</span> : null}
+                </button>
+              );
+            })}
+          </div>
+          <div className="foot">
+            {!s.online && <p className="offline"><Icon name="offline" />Offline{waiting() ? `. ${waiting()} ${waiting() === 1 ? "change" : "changes"} waiting` : ""}</p>}
+            {s.online && saving === "offline" && <p className="offline"><Icon name="offline" />Not synced yet</p>}
+            <div className="foot-tools">
+              <Tool id="settings" icon="settings" tip="above" />
+              <Tool id="agents" icon="agent" tip="above" />
+              <Tool id="shortcuts" icon="snippet" tip="above" />
+              {!session.get().demo && <Tool id="lock" icon="lock" tip="above" />}
+            </div>
+          </div>
+        </div>
+      </nav>
+      <div className="sidebar-scrim" onClick={() => ui.set({ sidebar: false })} />
+    </>
+  );
+}
+
+const closeOnPhone = () => {
+  if (matchMedia("(max-width: 760px)").matches) ui.set({ sidebar: false });
+};
+
+/** Work, home and anything else, one press apart. The chosen one opens up to show its name. */
+function Profiles() {
+  const active = useStore(ui, (x) => x.profileId);
+  const profiles = useStore(session, (x) => x.vault.profiles);
+  const unread = unreadByProfile();
+  const all = profiles.length > 1;
+  const button = (id: string | null, name: string, tile: React.ReactNode, key: string, n: number) => (
+    <button key={id ?? "all"} type="button" role="tab" aria-selected={active === id} aria-label={`${name}${n ? `, ${n} unread` : ""}`} className={cx("profile", active === id && "on")} onMouseDown={(e) => e.preventDefault()} onClick={() => switchProfile(id)}>
+      <span className="face">{tile}{n > 0 && active !== id && <i className="blip" />}</span>
+      <span className="open"><span>{name}</span></span>
+      <span className="tip" aria-hidden="true">{name}<Keys keys={key} /></span>
+    </button>
+  );
+  return (
+    <div className="profiles" role="tablist" aria-label="Profiles">
+      {[...profiles].sort((a, b) => a.order - b.order).map((p, i) => button(p.id, p.name, <Tile seed={p.seed} size={22} />, `ctrl+${i + 1}`, unread[p.id] ?? 0))}
+      {all && button(null, "Everything", <span className="all-face">{profiles.slice(0, 4).map((p) => <Tile key={p.id} seed={p.seed} size={10} />)}</span>, "ctrl+0", 0)}
+      <Tool id="new-profile" icon="plus" />
+    </div>
+  );
+}

@@ -1,0 +1,189 @@
+import { type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { caps, command, runCommand, titleOf } from "../lib/commands.ts";
+import { tile } from "../lib/dither.ts";
+import { isDark } from "../lib/theme.ts";
+import { Icon, type IconName } from "./icons.tsx";
+
+export const cx = (...names: (string | false | null | undefined)[]): string => names.filter(Boolean).join(" ");
+
+export function Keys({ keys }: { keys: string }) {
+  return (
+    <span className="keys" aria-hidden="true">
+      {caps(keys).map((k, i) => <kbd key={i}>{k}</kbd>)}
+    </span>
+  );
+}
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "solid" | "line" | "quiet"; icon?: IconName; busy?: boolean; keys?: string; size?: "s" | "m" | "l" };
+export function Button({ kind = "line", icon, busy, keys, size = "m", children, className, disabled, ...rest }: ButtonProps) {
+  return (
+    <button type="button" {...rest} disabled={disabled || busy} className={cx("btn", kind, size, busy && "busy", className)}>
+      {icon && <Icon name={icon} />}
+      {children && <span className="btn-text">{children}</span>}
+      {busy && <Dots />}
+      {keys && <Keys keys={keys} />}
+    </button>
+  );
+}
+
+/** An icon that runs a command, with its name and key shown on hover. */
+export function Tool({ id, icon, label, onClick, active, tip = "below", disabled }: { id?: string; icon: IconName; label?: string; onClick?: () => void; active?: boolean; tip?: "below" | "above"; disabled?: boolean }) {
+  const c = id ? command(id) : undefined;
+  const name = label ?? (c ? titleOf(c) : "");
+  return (
+    <button type="button" className={cx("tool", active && "on", tip)} aria-label={name} aria-pressed={active} disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={onClick ?? (() => id && runCommand(id))}>
+      <Icon name={icon} fill={active && icon === "star"} />
+      <span className="tip" aria-hidden="true">
+        {name}
+        {c?.keys && <Keys keys={c.keys[0]} />}
+      </span>
+    </button>
+  );
+}
+
+export const Dots = () => (
+  <span className="dots" aria-hidden="true">
+    <i /><i /><i />
+  </span>
+);
+
+export function Tile({ seed, size = 20, label }: { seed: number; size?: number; label?: string }) {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const fn = () => redraw((n) => n + 1);
+    window.addEventListener("magpie:theme", fn);
+    return () => window.removeEventListener("magpie:theme", fn);
+  }, []);
+  return <img className="tile" src={tile(seed, Math.max(10, Math.round(size / 1.5)), isDark())} width={size} height={size} alt={label ?? ""} draggable={false} />;
+}
+
+type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange"> & { label: string; hint?: ReactNode; error?: string | null; onChange: (v: string) => void; after?: ReactNode };
+export function Field({ label, hint, error, onChange, after, className, ...rest }: FieldProps) {
+  const id = useId();
+  return (
+    <div className={cx("field", error && "wrong", className)}>
+      <label htmlFor={id}>{label}</label>
+      <div className="field-box">
+        <input id={id} {...rest} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-note` : undefined} onChange={(e) => onChange(e.target.value)} />
+        {after}
+      </div>
+      {(error || hint) && <p id={`${id}-note`} className={error ? "note error" : "note"} role={error ? "alert" : undefined}>{error || hint}</p>}
+    </div>
+  );
+}
+
+export function PasswordField(props: Omit<FieldProps, "type" | "after">) {
+  const [shown, setShown] = useState(false);
+  return (
+    <Field
+      {...props}
+      type={shown ? "text" : "password"}
+      autoCapitalize="off"
+      autoCorrect="off"
+      spellCheck={false}
+      after={
+        <button type="button" className="tool" aria-label={shown ? "Hide password" : "Show password"} aria-pressed={shown} onClick={() => setShown(!shown)}>
+          <Icon name="eye" />
+        </button>
+      }
+    />
+  );
+}
+
+export function Toggle({ on, onChange, label, note }: { on: boolean; onChange: (on: boolean) => void; label: string; note?: ReactNode }) {
+  return (
+    <label className="row-setting">
+      <span>
+        <b>{label}</b>
+        {note && <small>{note}</small>}
+      </span>
+      <input type="checkbox" role="switch" checked={on} onChange={(e) => onChange(e.target.checked)} />
+      <i className="switch" aria-hidden="true" />
+    </label>
+  );
+}
+
+/** A few choices side by side, with a marker that glides between them. */
+export function Choice<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; name: string; icon?: IconName }[]; onChange: (v: T) => void; label: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [mark, setMark] = useState<{ x: number; w: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>("[aria-checked=true]");
+    if (el) setMark({ x: el.offsetLeft, w: el.offsetWidth });
+  }, [value, options.length]);
+  return (
+    <div className="choice" role="radiogroup" aria-label={label} ref={box}>
+      {mark && <i className="choice-mark" style={{ transform: `translateX(${mark.x}px)`, width: mark.w }} />}
+      {options.map((o, i) => (
+        <button
+          key={o.id} type="button" role="radio" aria-checked={o.id === value} tabIndex={o.id === value ? 0 : -1} onClick={() => onChange(o.id)}
+          onKeyDown={(e) => {
+            const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+            if (!step) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const next = (i + step + options.length) % options.length;
+            onChange(options[next].id);
+            (e.currentTarget.parentElement?.querySelectorAll("button")[next] as HTMLElement).focus();
+          }}
+        >
+          {o.icon && <Icon name={o.icon} />}
+          {o.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A sheet over the app. Keeps focus inside, and gives it back when it closes. */
+export function Sheet({ children, onClose, label, className, top }: { children: ReactNode; onClose: () => void; label: string; className?: string; top?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const box = ref.current!;
+    if (!box.contains(document.activeElement)) (box.querySelector<HTMLElement>("[autofocus], input, textarea, button:not(.close)") ?? box).focus();
+    return () => before?.focus?.({ preventScroll: true });
+  }, []);
+  return (
+    <div className={cx("scrim", top && "top")} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        ref={ref} className={cx("sheet", className)} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key !== "Tab") return;
+          const all = [...ref.current!.querySelectorAll<HTMLElement>("a[href], button:not([disabled]):not([tabindex='-1']), input:not([disabled]), textarea, select, [tabindex='0']")].filter((x) => x.offsetParent);
+          const first = all[0];
+          const last = all.at(-1);
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function useCopy(): [boolean, (text: string) => void] {
+  const [done, setDone] = useState(false);
+  return [done, (text) => void navigator.clipboard.writeText(text).then(() => {
+    setDone(true);
+    setTimeout(() => setDone(false), 1600);
+  })];
+}
+export function CopyButton({ text, children = "Copy", ...rest }: { text: string } & ButtonProps) {
+  const [done, copy] = useCopy();
+  return <Button {...rest} icon={done ? "done" : "copy"} onClick={() => copy(text)}>{done ? "Copied" : children}</Button>;
+}
+
+export function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const m = matchMedia(query);
+    const fn = () => setOn(m.matches);
+    m.addEventListener("change", fn);
+    return () => m.removeEventListener("change", fn);
+  }, [query]);
+  return on;
+}
+
+export const bytes = (n: number): string => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
