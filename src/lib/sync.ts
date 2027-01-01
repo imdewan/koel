@@ -3,14 +3,14 @@ import { retryNow, wakeReminders } from "./actions.ts";
 import { api, ApiError } from "./api.ts";
 import { forgetFiles } from "./files.ts";
 import {
-  allThreads, applySync, bodyNow, cachedBody, folderByRole, hasBody, index, localCount, message, messagesIn, type Msg, remove, saveBody, setFolders, thread, undated, upsert,
+  allThreads, applySync, bodyNow, cachedBody, folderByRole, hasBody, index, localCount, message, messagesIn, type Msg, remove, saveBody, setFolders, thread, touch, undated, unpreviewed, upsert,
 } from "./mailbox.ts";
 import { runOutbox, runScheduled } from "./outbox.ts";
 import { warmPictures } from "./pictures.ts";
 import { pull, session, vault } from "./session.ts";
 import { remoteTerms } from "./search.ts";
-import { scope, ui } from "./ui.ts";
-import { listing } from "./view.ts";
+import { homeOf, scope, ui } from "./ui.ts";
+import { listing, tabFor } from "./view.ts";
 
 /**
  * Keeps the local mailbox current. The order matters more than the speed: the newest inbox page
@@ -41,6 +41,21 @@ function requests(acc: string, roles: readonly Role[], extra: string[] = []): Sy
   const paths = new Set([...roles.map((r) => folderByRole(acc, r)?.path).filter((p): p is string => !!p), ...extra]);
   return [...paths].map((path) => ({ path, state: idx.states[path], limit: FIRST_PAGE }));
 }
+
+/** The folder on screen is kept as fresh as the inbox. */
+function onScreen(acc: string): string[] {
+  const { view } = ui.get();
+  const path = view.kind === "folder" ? (view.acc === acc ? view.path : undefined) : view.kind === "role" ? folderByRole(acc, view.role)?.path : undefined;
+  return path ? [path] : [];
+}
+let looking = "";
+ui.subscribe(() => {
+  const { view } = ui.get();
+  const now = view.kind === "folder" ? `${view.acc}|${view.path}` : view.kind === "role" ? view.role : "";
+  if (now === looking) return;
+  looking = now;
+  if (now && session.get().status === "open" && !session.get().demo) for (const a of scope()) for (const path of onScreen(a.id)) nudge(a.id, path);
+});
 
 async function pass(a: Account, roles: readonly Role[], extra: string[] = []): Promise<Msg[]> {
   const inbox = folderByRole(a.id, "inbox")?.path;
@@ -77,13 +92,14 @@ export function syncAccount(a: Account, depth: "quick" | "full" = "quick", extra
         await pass(a, FAST);
         ui.set((s) => ({ firstSync: { ...s.firstSync, [a.id]: false } }));
       }
-      const fresh = await pass(a, depth === "full" || first ? COMMON : FAST, extra);
+      const fresh = await pass(a, depth === "full" || first ? COMMON : FAST, [...extra, ...onScreen(a.id)]);
       if (mine !== generation) return;
       if (fresh.length) {
         whenFresh(a, fresh);
         notify(a, fresh);
       }
-      if (depth === "full" || first) await pass(a, REST);
+      // Folders of their own too, once they have been opened here.
+      if (depth === "full" || first) await pass(a, REST, Object.keys(index(a.id).states).filter((p) => index(a.id).folders.some((f) => f.path === p && !f.role)).slice(0, 15));
       shut.delete(a.id);
       status(a.id, undefined);
       if (!ui.get().online) ui.set({ online: true });
@@ -135,11 +151,22 @@ async function mend(a: Account): Promise<void> {
   if (mended.has(a.id) || session.get().demo) return;
   mended.add(a.id);
   for (const { m, path, uid } of undated(a.id).slice(0, 20)) {
-    const h = (await api.mail.older(a, path, uid + 1, 1)).headers.find((x) => x.uid === uid);
+    const h = (await api.mail.older(a, path, 1, 1, [uid])).headers.find((x) => x.uid === uid);
     if (!h || h.date <= m.date) continue;
     // Without an id of its own, the date was part of its name here.
     if (h.mid !== m.mid) remove(m);
     upsert(a.id, path, [h]);
+  }
+  // And mail without a preview line gets one, a few hundred each time Koel is opened.
+  for (let page = 0; page < 6; page++) {
+    await idle();
+    const part = unpreviewed(a.id).slice(0, 80);
+    if (!part.length) break;
+    const byPath = new Map<string, number[]>();
+    for (const { path, uid } of part) byPath.set(path, [...(byPath.get(path) ?? []), uid]);
+    for (const [path, uids] of byPath) upsert(a.id, path, (await api.mail.older(a, path, 1, uids.length, uids)).headers);
+    index(a.id).looked = part.at(-1)!.m.date;
+    touch(a.id);
   }
 }
 
@@ -323,7 +350,8 @@ export function openFromNotice(id: string): void {
   const t = m && thread(m.tid);
   if (!t) return;
   const a = vault().accounts.find((x) => x.id === m.acc);
-  ui.set({ profileId: a?.profileId ?? null, accountId: null, view: { kind: "inbox" }, split: t.cat, open: t.id, focus: t.id, settings: null, overlay: null });
+  const home = homeOf(a?.profileId);
+  ui.set({ profileId: home, accountId: null, view: { kind: "inbox" }, split: tabFor(t, home), open: t.id, focus: t.id, settings: null, overlay: null });
 }
 
 function notify(a: Account, fresh: Msg[]): void {

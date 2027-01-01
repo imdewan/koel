@@ -5,6 +5,7 @@ import * as idb from "./idb.ts";
 import { findByMid, folderByRole, hold, learnFolder, message, type Msg, refreshRules, release, relocate, setFlags, thread } from "./mailbox.ts";
 import { cacheKey, session, update, vault } from "./session.ts";
 import { nudge } from "./sync.ts";
+import { tabName } from "./tabs.ts";
 import { toast, ui } from "./ui.ts";
 import { fullDate } from "./when.ts";
 
@@ -14,7 +15,7 @@ import { fullDate } from "./when.ts";
  * arrive the wrong way round.
  */
 type Job =
-  | { id: string; acc: string; kind: "move"; ids: string[]; from: string; to: Role | string; seen?: boolean }
+  | { id: string; acc: string; kind: "move"; ids: string[]; from: string; to: Role | string; /** Their numbers in that folder, noted before they left it on screen. */ uids: Record<string, number> }
   | { id: string; acc: string; kind: "flag"; ids: string[]; flag: "seen" | "starred" | "answered"; on: boolean };
 
 const queues = new Map<string, Job[]>();
@@ -47,6 +48,9 @@ export async function loadQueue(): Promise<void> {
   const jobs = await openJson<Job[]>(cacheKey(), data).catch(() => []);
   for (const job of jobs) {
     hold(job.ids);
+    // Koel may have been closed before the change itself was saved. Made again, it looks the way it was left.
+    if (job.kind === "flag") setFlags(job.ids, { [job.flag]: job.on });
+    else for (const id of job.ids) if (message(id)?.at[job.from] !== undefined) relocate(id, job.from, localPath(job.acc, job.to));
     enqueue(job);
   }
 }
@@ -72,7 +76,7 @@ function toOps(job: Job): { op: MailOp; ids: string[] }[] {
     // A folder the server had yet to create is queued by its role, and has a real path by now.
     const paths = job.kind === "move" ? [localPath(job.acc, job.from) ?? job.from] : Object.keys(m.at);
     for (const path of paths) {
-      const uid = job.kind === "move" ? moving.get(`${job.id}|${id}`) || m.at[path] || landed.get(`${id}|${path}`) : m.at[path];
+      const uid = job.kind === "move" ? job.uids?.[id] || m.at[path] || landed.get(`${id}|${path}`) : m.at[path];
       if (!uid) continue;
       const g = byPath.get(path) ?? { uids: [], ids: [] };
       g.uids.push(uid);
@@ -87,9 +91,6 @@ function toOps(job: Job): { op: MailOp; ids: string[] }[] {
   }));
 }
 
-/** UIDs a queued move will need, noted before the message leaves the folder on screen. */
-const moving = new Map<string, number>();
-
 async function drain(acc: string): Promise<void> {
   if (active.has(acc)) return;
   active.add(acc);
@@ -99,6 +100,8 @@ async function drain(acc: string): Promise<void> {
       const account = vault().accounts.find((a) => a.id === acc);
       if (!job || !account || session.get().status !== "open") return;
       const work = toOps(job);
+      // Nothing to go by. Better to show what the server has than to pretend.
+      if (!work.length && job.kind === "move") nudge(acc, job.from);
       try {
         const results = work.length ? await api.mail.ops(account, work.map((w) => w.op)) : [];
         results.forEach((r, i) => {
@@ -132,7 +135,6 @@ async function drain(acc: string): Promise<void> {
       }
       const q = queues.get(acc);
       if (q?.[0] === job) q.shift();
-      for (const id of job.ids) moving.delete(`${job.id}|${id}`);
       release(job.ids);
       saveQueue();
     }
@@ -147,7 +149,7 @@ const landed = new Map<string, number>();
 function revert(job: Job): void {
   if (job.kind === "flag") return setFlags(job.ids, { [job.flag]: !job.on });
   const to = localPath(job.acc, job.to);
-  for (const id of job.ids) relocate(id, to, job.from, moving.get(`${job.id}|${id}`) ?? 0);
+  for (const id of job.ids) relocate(id, to, job.from, job.uids?.[id] ?? 0);
   nudge(job.acc, job.from);
 }
 
@@ -212,22 +214,29 @@ function moveMessages(msgs: Msg[], from: (m: Msg) => string | null, to: Role | s
   }
   const undo: (() => void)[] = [];
   for (const g of groups.values()) {
-    const job: Job = { id: newId(), acc: g.acc, kind: "move", ids: g.ids, from: g.from, to };
+    const job: Job = { id: newId(), acc: g.acc, kind: "move", ids: g.ids, from: g.from, to, uids: {} };
     const dest = localPath(g.acc, to);
     const had = new Set<string>();
     hold(g.ids);
     for (const id of g.ids) {
       const m = message(id)!;
       const uid = m.at[g.from] || landed.get(`${id}|${g.from}`);
-      if (uid) moving.set(`${job.id}|${id}`, uid);
+      if (uid) job.uids[id] = uid;
       if (dest && m.at[dest] !== undefined) had.add(id);
       relocate(id, g.from, dest);
     }
     enqueue(job);
     undo.push(() => {
-      const back: Job = { id: newId(), acc: g.acc, kind: "move", ids: g.ids, from: dest ?? String(to), to: g.from };
+      // The folder may have been made by this very move, and be known only now.
+      const there = dest ?? localPath(g.acc, to);
+      const back: Job = { id: newId(), acc: g.acc, kind: "move", ids: g.ids, from: there ?? String(to), to: g.from, uids: {} };
       hold(g.ids);
-      for (const id of g.ids) relocate(id, had.has(id) ? null : dest, g.from);
+      for (const id of g.ids) {
+        // The server may have moved it already. Its number there is needed to fetch it back.
+        const uid = there && message(id)?.at[there];
+        if (uid) back.uids[id] = uid;
+        relocate(id, had.has(id) ? null : there, g.from);
+      }
       enqueue(back);
     });
   }
@@ -408,21 +417,19 @@ export function wakeReminders(): string[] {
 
 /* Senders */
 
-export const TAB: Record<Category, string> = { important: "Important", other: "Other", news: "News", promo: "Promotions" };
-
 export function sortSender(email: string, cat: Category): void {
   const id = email.toLowerCase();
   const before = vault().rules.find((r) => r.id === id);
   const apply = (next: Category | null) => {
     update((v) => {
       v.rules = v.rules.filter((r) => r.id !== id);
-      if (next) v.rules.push({ id, ...(next === "promo" ? { cat: "news", promo: true } : { cat: next }), t: Date.now() });
+      if (next) v.rules.push({ id, ...(next === "promo" ? { cat: "news", promo: true } : next === "money" || next === "social" ? { cat: "other", tab: next } : { cat: next }), t: Date.now() });
       else v.gone[id] = Date.now();
     });
     refreshRules();
   };
   apply(cat);
-  remember(`${email} now goes to ${TAB[cat]}`, () => apply(before ? (before.promo ? "promo" : before.cat) : null));
+  remember(`${email} now goes to ${tabName(cat)}`, () => apply(before ? (before.tab ?? (before.promo ? "promo" : before.cat)) : null));
 }
 
 export async function unsubscribe(id: string): Promise<void> {

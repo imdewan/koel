@@ -39,6 +39,8 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
   const [ccOpen, setCcOpen] = useState(d.cc.length > 0 || d.bcc.length > 0);
   const [quote, setQuote] = useState(false);
   const [warn, setWarn] = useState<string | null>(null);
+  // Adding the file, the subject or the address answers what was asked.
+  useEffect(() => setWarn(null), [d.files, d.to, d.cc, d.bcc, d.subject]);
   const [assist, setAssist] = useState(false);
   const [drop, setDrop] = useState(false);
   const box = useRef<HTMLDivElement>(null);

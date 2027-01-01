@@ -199,6 +199,7 @@ async function clearDevice(): Promise<void> {
   for (const fn of hooks.close) fn();
   await idb.clear("meta", "index", "bodies");
   for (const k of ["koel:setup", "koel:ui", "koel:here", "koel:widths"]) localStorage.removeItem(k);
+  sessionStorage.removeItem("koel:place");
 }
 
 async function wipe(): Promise<void> {

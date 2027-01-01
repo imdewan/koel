@@ -2,21 +2,23 @@ import type { Vault } from "../../shared/types.ts";
 import { clearHistory, clearQueue, loadQueue } from "./actions.ts";
 import { api } from "./api.ts";
 import { backFromGoogle } from "./google.ts";
-import { load, mailbox, refreshRules, reset } from "./mailbox.ts";
+import { load, mailbox, refreshRules, reset, thread } from "./mailbox.ts";
 import { compose, loadDrafts, newMessage } from "./outbox.ts";
+import { followPlace, forgetPlace, lastPlace } from "./place.ts";
 import { enterDemo, onClose, onOpen, session, start, update } from "./session.ts";
 import { arrived } from "./automate.ts";
 import { onFresh, startSync, stopSync, syncAccount } from "./sync.ts";
 import { resumeSetup } from "./setup.ts";
 import { applyTheme } from "./theme.ts";
-import { restoreUi, ui } from "./ui.ts";
+import { firstTab, tabsFor } from "./tabs.ts";
+import { homeOf, restoreUi, ui, type View } from "./ui.ts";
 import { unreadByProfile } from "./view.ts";
 
 /** Ties the pieces together: what happens when the vault opens, changes and closes. */
 
 let accountsKey = "";
 /** What decides which tab mail lands in. */
-const sorting = (v: Vault): string => v.rules.map((r) => r.id + r.cat + (r.promo ?? "")).join() + (v.settings.promos ?? true) + v.noted.map((n) => (n.c ? n.id + n.c : "")).join("");
+const sorting = (v: Vault): string => v.rules.map((r) => r.id + r.cat + (r.promo ?? "") + (r.tab ?? "")).join() + (v.settings.promos ?? true) + JSON.stringify(v.settings.tabs?.show ?? "") + v.noted.map((n) => (n.c ? n.id + n.c : "")).join("");
 let rulesKey = "";
 
 function followVault(): void {
@@ -34,8 +36,10 @@ function followVault(): void {
     window.koel?.watch(vault.accounts.map((a) => ({ id: a.id, access: { imap: a.imap, smtp: a.smtp, auth: a.auth } })));
   }
   const { profileId, accountId } = ui.get();
-  const first = vault.profiles[0]?.id ?? null;
-  if (profileId ? !vault.profiles.some((p) => p.id === profileId) : vault.profiles.length === 1) ui.set({ profileId: first, accountId: null });
+  const first = homeOf(vault.profiles[0]?.id);
+  if (profileId ? profileId !== homeOf(profileId) || !vault.profiles.some((p) => p.id === profileId) : vault.profiles.length === 1) ui.set({ profileId: first, accountId: null });
+  // The tab on screen was hidden or deleted, here or on another device.
+  else if (!tabsFor(vault, profileId).some((t) => t.id === ui.get().split)) ui.set({ split: firstTab(profileId) });
   else if (accountId && !vault.accounts.some((a) => a.id === accountId)) ui.set({ accountId: null });
   // An account can be left behind when its profile was deleted on another device. It must not disappear with it.
   const lost = first && vault.accounts.some((a) => !vault.profiles.some((p) => p.id === a.profileId));
@@ -81,6 +85,29 @@ export function composeTo(link: string): void {
   });
 }
 
+/** Mail that came in just before a reload may not have been saved yet. It is there again in a moment, unless they have gone elsewhere by then. */
+function reopen(id: string): void {
+  const page = () => { const { view, settings, accountId, profileId } = ui.get(); return JSON.stringify([view, settings, accountId, profileId]); };
+  const then = page();
+  const mine = opened;
+  const look = () => {
+    if (mine !== opened || ui.get().open || page() !== then) return stop();
+    if (!thread(id)) return;
+    stop();
+    ui.set({ open: id, focus: id });
+  };
+  const end = setTimeout(() => stop(), 15_000);
+  const off = mailbox.subscribe(look);
+  const stop = () => { clearTimeout(end); off(); };
+  look();
+}
+
+/** An account or a tag can have gone since, on another device. */
+function isThere(view: View): boolean {
+  const { accounts, tags } = session.get().vault;
+  return view.kind === "folder" ? accounts.some((a) => a.id === view.acc) : view.kind === "tag" ? tags.some((t) => t.id === view.id) : true;
+}
+
 let opened = 0;
 onOpen(() => {
   const mine = ++opened;
@@ -90,10 +117,17 @@ onOpen(() => {
   applyTheme();
   if (!session.get().demo) resumeSetup();
   void (async () => {
+    // A reload comes back to where this tab was. First the page, then what was open on it, once the mail is here.
+    const was = session.get().demo ? null : await lastPlace();
+    if (mine !== opened) return;
+    if (was && isThere(was.view)) ui.set({ view: was.view, split: tabsFor(session.get().vault, ui.get().profileId).some((t) => t.id === was.split) ? was.split : ui.get().split, filter: was.filter, settings: was.settings, chat: was.chat, chatWide: was.chatWide });
     await load();
     if (mine !== opened) return;
     await Promise.all([loadQueue(), loadDrafts()]);
     if (mine !== opened) return;
+    if (was?.open) reopen(was.open);
+    if (was?.writing && compose.get().drafts[was.writing]) compose.set({ active: was.writing });
+    followPlace();
     startSync();
     followVault();
     window.koel?.watch(session.get().vault.accounts.map((a) => ({ id: a.id, access: { imap: a.imap, smtp: a.smtp, auth: a.auth } })));
@@ -104,6 +138,7 @@ onOpen(() => {
 });
 onClose(() => {
   opened++;
+  forgetPlace();
   badge = -1;
   document.title = "Koel";
   stopSync();
