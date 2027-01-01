@@ -6,14 +6,29 @@
     <title>Koel</title>
     <meta name="description" content="Every inbox. One login. A fast, free email client for all your accounts, with a connector for AI agents." />
     <meta name="theme-color" content="#0a0a0a" />
+    <meta name="color-scheme" content="dark" />
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script src="/theme.js"></script>
+    <style>
+      /* What shows before the app is here. It goes as soon as there is something in #root. */
+      html { background: #0a0a0a; color: #ededed; color-scheme: dark; }
+      html[data-theme="light"] { background: #fff; color: #0a0a0a; color-scheme: light; }
+      #opening { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; font: 400 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      #root:not(:empty) ~ #opening { display: none; }
+      #opening svg { opacity: 0; animation: opening-in .4s .15s forwards, opening-wait 1.8s .8s ease-in-out infinite; }
+      #opening p { position: absolute; top: calc(50% + 56px); left: 24px; right: 24px; margin: 0; text-align: center; visibility: hidden; animation: opening-late 0s 10s forwards; }
+      @keyframes opening-in { to { opacity: 1; } }
+      @keyframes opening-wait { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+      @keyframes opening-late { to { visibility: visible; } }
+      @media (prefers-reduced-motion: reduce) { #opening svg { animation: opening-in 0s .15s forwards; } }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="opening" role="status" aria-label="Opening Koel"><!-- mark:64 --><p>This is taking longer than usual. Check your connection, or load the page again.</p></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

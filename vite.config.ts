@@ -42,8 +42,23 @@ const offline = (): Plugin => {
   };
 };
 
+/** A stylesheet holds back whatever follows it. Behind the start picture, that picture shows at once instead of an empty window. */
+const startFirst = (): Plugin => ({
+  name: "koel-start",
+  apply: "build",
+  transformIndexHtml: {
+    order: "post",
+    handler(html, ctx) {
+      if (!ctx.filename.endsWith("/app.html")) return;
+      const sheets: string[] = [];
+      const rest = html.replace(/\s*<link rel="stylesheet"[^>]*>/g, (tag) => (sheets.push(tag.trim()), ""));
+      return rest.replace("</body>", `  ${sheets.join("\n    ")}\n  </body>`);
+    },
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), site(), pdf(), offline()],
+  plugins: [react(), site(), pdf(), offline(), startFirst()],
   worker: { format: "es" },
   build: { target: "es2023", assetsInlineLimit: 0, chunkSizeWarningLimit: 900, rollupOptions: { input: inputs() } },
   server: {

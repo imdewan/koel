@@ -401,7 +401,7 @@ for (const pre of all("[data-cipher]")) {
     let out = "";
     for (let x = 0; x < long; x++) {
       const k = edge - x - y * 2;
-      out += k < 0 ? (l[x] ?? " ") : k < 7 ? pick() : secret[y][x];
+      out += k <= 0 ? (l[x] ?? " ") : k < 7 ? pick() : secret[y][x];
     }
     return out.trimEnd();
   }).join("\n"));
