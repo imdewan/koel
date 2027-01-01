@@ -392,7 +392,13 @@ export type AiFind = { words: string[]; from: string; after: string; before: str
 export type AiSorted = { mails: { n: number; labels: number[]; tab: Category | ""; why: string }[] };
 /** Unread mail, a line for each. */
 export type AiDigest = { items: { n: number; line: string; need: boolean }[] };
-export const AI_STEPS = ["answer", "digest", "show", "read", "unread", "done", "inbox", "star", "unstar", "tag", "untag", "remind", "trash", "spam", "unsubscribe", "write", "rule", "ask", "talk"] as const;
+export const AI_STEPS = [
+  "answer", "digest", "show", "count", "who",
+  "read", "unread", "done", "inbox", "star", "unstar", "tag", "untag", "remind", "move", "trash", "spam", "unsubscribe", "sender",
+  "write", "reply", "forward", "edit", "send",
+  "rule", "rules", "rule-on", "rule-off", "rule-delete", "tag-delete",
+  "open", "set", "snippet", "undo", "help", "ask", "talk",
+] as const;
 /** One thing the assistant wants to do. It names mail by a search, never by what some mail said. */
 export type AiStep = {
   do: (typeof AI_STEPS)[number];
@@ -402,12 +408,17 @@ export type AiStep = {
   about: string;
   /** The mail of the step or turn before. */
   same: boolean;
+  /** The mail that is open or selected on screen. */
+  here: boolean;
   tag: string;
-  /** When to remind, as YYYY-MM-DDTHH:MM. */
+  /** When to remind or send, as YYYY-MM-DDTHH:MM. */
   at: string;
   to: string;
   subject: string;
   say: string;
+  /** A folder, tab, place, setting or automation by its name, and the new value where there is one. */
+  what: string;
+  value: string;
   options: string[];
 };
 /** `style` is how the reader asked Koel to talk, "" when they never did. */

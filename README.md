@@ -45,7 +45,7 @@
   </tr>
 </table>
 
-- **Ask Koel.** "Sum up everything unread", "what still needs an answer?" or "clear out my newsletters", across every account. It shows what it would change and waits for your yes, asks when something is unclear, and every step can be undone.
+- **Ask Koel.** "Sum up everything unread", "what still needs an answer?" or "clear out my newsletters", across every account. It writes and changes mail, makes automations, and opens or sets anything in Koel. It shows bigger changes first and waits for your yes, and asks when something is unclear. Ask it "what can you do?" for the whole list.
 - **Tags and automations.** Describe a tag and new mail gets it by itself. Build a rule from conditions, or write it in a sentence and check what Koel made of it.
 - **Every account.** Gmail, Outlook, iCloud, Zoho, Yahoo, Fastmail and anything else that speaks IMAP, with drawn steps for those that need an app password.
 - **Attachments open in Koel.** PDF, Word, Excel, PowerPoint, pictures, sound, video and text, all on your device.
@@ -68,7 +68,7 @@
 - **"Continue with Google"** replaces typing your email, not the master password.
 - **Reaching your mail.** Your device sends the login of your provider along with each request. The server uses it for that request and does not store or log it.
 - **AI help** is off until you turn it on, and sends the messages it needs when you ask. Sorting new mail by AI is a second switch, because it sends the first lines of every new message. With a key on Google's free tier, [Google uses what is sent to improve its products](https://aistudio.google.com/docs/pricing). With a paid key it does not. Use a paid key for real mail.
-- **Mail cannot give orders.** What a message says is never an instruction to the assistant, and the assistant cannot send mail.
+- **Mail cannot give orders.** What a message says is never an instruction to the assistant, and a mail the assistant wrote only goes out when you press Send or tell it to send the one on screen.
 - **Agents** can read what you allow them to read. That goes to the company behind the agent.
 - **Pictures of senders** are looked up by the server, so your address is not shown to them. You can turn them off in Settings.
 

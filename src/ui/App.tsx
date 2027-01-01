@@ -93,11 +93,12 @@ function Mail() {
   const settings = useStore(ui, (s) => s.settings);
   const sidebar = useStore(ui, (s) => s.sidebar);
   const chat = useStore(ui, (s) => s.chat);
+  const chatWide = useStore(ui, (s) => s.chat && s.chatWide);
   const { demo, expired } = useStore(session, (s) => s);
   const phone = useMedia("(max-width: 760px)");
   useEffect(fitSidebar, [phone]);
   return (
-    <div className={cx("app", !sidebar && "wide", chat && "with-chat")}>
+    <div className={cx("app", !sidebar && "wide", chat && "with-chat", chatWide && "chat-wide")}>
       <Sidebar />
       <main className="main">
         {demo && <div className="strip">This is a demo. Nothing here is real mail.<button type="button" className="link" onClick={() => { history.replaceState(null, "", location.pathname); dissolve(() => leaveDemo()); }}>Set up Koel</button></div>}

@@ -53,6 +53,8 @@ export type Ui = {
   sidebar: boolean;
   /** The assistant, next to the mail. */
   chat: boolean;
+  /** It takes the place of the mail instead of standing next to it. */
+  chatWide: boolean;
   online: boolean;
   toasts: Toast[];
   /** Set when a newer version is downloaded and waiting. Calling it switches over. */
@@ -76,6 +78,7 @@ export const ui = createStore<Ui>({
   settings: null,
   sidebar: true,
   chat: false,
+  chatWide: false,
   online: typeof navigator === "undefined" || navigator.onLine,
   toasts: [],
   update: null,

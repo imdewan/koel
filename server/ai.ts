@@ -14,13 +14,12 @@ import { AiError, type Answer, type Ask, busy, models, open, parse, refusedKey, 
  */
 
 const env = process.env;
-const PATIENCE = Number(env.GEMINI_PATIENCE_MS) || 8000;
+const PATIENCE = Number(env.GEMINI_PATIENCE_MS) || 4000;
 /** Tokens a day on the shared key: for one person, and for everyone together, so a bad day cannot turn into a large bill. */
 const EACH = Number(env.AI_USER_TOKENS) || 300_000;
 const TOGETHER = Number(env.AI_TOTAL_TOKENS) || 10_000_000;
 /** New mail is sorted without anybody asking. It may not use up what people do ask for. */
 const SORTING = 2 / 3;
-const LIGHT = new Set<AiJob>(["plan", "sort", "rule", "find", "digest"]);
 const PER_HOUR = 120;
 const PER_HOUR_OWN = 600;
 const DAY = 86_400_000;
@@ -64,6 +63,9 @@ const voice = (b: Json): string => {
   );
 };
 
+/** What can be changed by asking. Anything about safety stays in Settings. */
+const SETTINGS = 'look: dark or light; spacing: comfortable or compact; undo: seconds to take back a sent mail, 0, 5, 10, 20 or 30; notifications: on or off; images in mail: show or ask; pictures of senders: on or off; after: what opens after finishing a mail, next or list; check first: always or big, when you ask before doing something; name: what Koel calls the reader; signature: the text below their mail';
+
 const S = { type: "string" };
 
 const mails = (b: Json, budget: number): string => {
@@ -96,7 +98,7 @@ const JOBS: Record<AiJob, (b: Json) => Ask> = {
       `${voice(b)}Use one to three sentences, unless the reader wants more. For several items, put each on its own line starting with "- ". Plain text, no other markdown, and do not write the mail numbers in the answer. ` +
       `Put the numbers of the mails you used in sources, the most useful first. If the mails do not hold the answer, say you could not find it and leave sources empty. ${RULES}`,
     user: `${today(b)}\n${mails(b, 90_000)}\n\n${b.before ? `<text>${inert(text(b.before, 1500))}</text>\nThat is what you told the reader just before. Use it only to understand the question.\n\n` : ""}Question: ${inert(text(b.question, 500))}`,
-    schema: { type: "object", properties: { answer: S, sources: { type: "array", items: { type: "integer" } } }, required: ["answer", "sources"] },
+    schema: { type: "object", properties: { sources: { type: "array", items: { type: "integer" } }, answer: S }, required: ["sources", "answer"] },
   }),
   find: (b) => ({
     max: 1200,
@@ -149,7 +151,7 @@ const JOBS: Record<AiJob, (b: Json) => Ask> = {
     system:
       `Turn what the reader wants into one automation for new mail: conditions (tests), and what to do (acts).\n` +
       `tests: field is from, to, subject, words (subject or first lines), tab (important, other, news or promo), file (has an attachment), list (is a newsletter) or stranger (the reader never wrote to them). value: short text to look for, several parted by commas where any will do; "" for file, list and stranger. not: true turns it around. any: true if one test is enough.\n` +
-      `ai: use it when the reader describes what the mail is about and fixed words would miss or catch too much. Write it so that it finishes the sentence "the mail is ...". Else "". Prefer tests for senders and addresses, ai for meaning, and do not say the same thing in both.\n` +
+      `ai: use it when the reader describes what the mail is about and fixed words would miss or catch too much. Write it so that it finishes the sentence "the mail is ...". Else "". Prefer tests. Kinds of mail that almost always carry the same few words need no ai: a receipt is the test subject \"receipt, invoice, payment received, order confirmation\" and ai \"\". Use ai for meaning that words miss, such as mail that wants an answer. Never use both for the same thing: with ai, tests only hold what else has to be true, such as the sender.\n` +
       `acts: do is tag (tag: its name, an existing one if it fits), tab (tab), read, star, done (out of the inbox), remind (hours until it comes back), draft (say: what the reply should say), trash. Only what the reader asked for. Sending and forwarding are not possible: use draft, and say so in unsure.\n` +
       `name: two to four words, in ${language(b)}. unsure: one short sentence in ${language(b)} about anything you had to guess or that is not possible, else "".`,
     user: `Tags there are: ${list(b.tags, 60).map((t) => line(t.name, 30)).join(", ") || "none"}.\nWhat the reader wants: ${inert(text(b.say, 600))}`,
@@ -167,22 +169,26 @@ const JOBS: Record<AiJob, (b: Json) => Ask> = {
   plan: (b) => ({
     max: 1500,
     system:
-      `You are the assistant inside Koel, a mail app. Turn what the reader, ${reader(b)}, says into steps for the app, in order, at most 4. You do not see any mail: the app looks it up. Steps:\n` +
-      `answer: a question about what is in the mail (say: the whole question, understandable by itself). digest: go through mail and tell the reader what is in it, such as a summary of everything unread. show: list mail. ` +
-      `read, unread, done (out of the inbox), inbox (back into it), star, unstar, tag and untag (tag: the name), remind (at: YYYY-MM-DDTHH:MM), trash, spam, unsubscribe: do that to mail. ` +
-      `write: start a mail for the reader to check (to: names or addresses; subject: a short subject line; say: what it should say). rule: only when the reader wants it to happen by itself to mail that has yet to arrive ("when", "whenever", "from now on", "always"): make an automation (say: what should happen, in full). Mail that is already there is never a rule. ` +
-      `ask: when you are unsure what is meant, or the choice matters and cannot be undone easily, ask one short question (say) with 2 to 4 short answers (options). Then no other step. Wishes such as "clean up my inbox" or "deal with these" do not say what should happen to which mail: ask, and offer what people usually mean. Do not ask about what is clear. ` +
-      `talk: anything else, such as thanks, what you can do, or how you should talk (say: one or two plain sentences). Never claim that something is done: the app reports that. You cannot send mail.\n` +
+      `You are the assistant inside Koel, a mail app. Turn what the reader, ${reader(b)}, says into steps for the app, in order, at most 5. You do not see any mail: the app looks it up. Steps:\n` +
+      `Reading. answer: a question about what is in the mail, or something to work out from it such as a translation (say: the whole question, understandable by itself, in the reader's words, adding nothing). digest: a summary of many mails or of one whole mail, only when the reader asks for a summary or an overview, such as \"sum up my unread mail\", \"what did I miss\" or \"summarise this\". A question about a person or a thing is always answer, such as \"what did Maya want last?\", \"anything from Priya?\" or \"did the bank write?\". show: list mail. count: how many there are, only when the reader asks for the number. who: the address of a person (to: the name).\n` +
+      `Tidying. read, unread, done (out of the inbox, also called archive), inbox (back into it), star, unstar, tag and untag (tag: the name), remind (bring it back at: YYYY-MM-DDTHH:MM), move (what: the folder), trash, spam, unsubscribe: do that to mail. sender: always put mail from someone in a tab (to: the sender; what: ${list(b.tabs, 30).map((t) => line(t.name, 30)).join(", ") || "Important, Other, News or Promotions"}).\n` +
+      `Writing. write: a new mail (to: names or addresses; subject: a short subject line; say: what it should say). reply: answer a mail (say: what the answer should say; to: who wrote it, if named; value: "all" to answer everyone). forward: pass a mail on (to; say: a line to go with it, or ""). at: only when it should go out at a set time. The reader sees it and presses Send. edit: change the mail that was just written (say: how; or to, subject, at for a new one). send: send the one that was just written.\n` +
+      `Automations. rule: only when the reader wants it to happen by itself to mail that has yet to arrive ("when", "whenever", "from now on", "always"), and sender does not cover it (say: what should happen, in full). Mail that is already there is never a rule. rules: list them. rule-on, rule-off, rule-delete (what: its name). tag-delete: remove a tag altogether (what: its name).\n` +
+      `Koel itself. open: go to a place in the app (what: exactly one id from the list of places). set: change a setting (what and value, one of: ${SETTINGS}). snippet: save a text to reuse (what: its name; say: the text). undo: take back what was just done. help: what you can do, in general or for a part of it.\n` +
+      `ask: when you are unsure what is meant, or the choice matters and cannot be undone easily, ask one short question (say) with 2 to 4 short answers (options). Then no other step. Wishes such as "clean up my inbox" or "deal with these" do not say what should happen to which mail: ask, and offer what people usually mean. Do not ask about what is clear, or about what the app shows before it happens, such as a mail to send. ` +
+      `talk: anything else, such as thanks or how you should talk (say: one or two plain sentences). Never claim that something is done or will be: the app reports that. If none of the steps can do it, say so plainly with talk, and name the closest thing that works.\n` +
       `query picks the mail. Words that must all be in it, or "exact words", and: from: to: subject: account: tag: is:unread is:read is:starred has:attachment category:important|other|news|promo in:inbox|sent|done|spam|trash after:YYYY-MM-DD before:YYYY-MM-DD, and - in front to leave something out. "Older than" a time is before: that day, "since" or "in the last" is after: it. Join alternatives with OR. "" means the whole inbox, so all unread mail is is:unread. news is newsletters, promo is offers and mail from shops: someone who says newsletters mostly means category:news OR category:promo. ` +
-      `about: "" in most cases. Only when query cannot pick the mail, because it takes reading it ("the ones that need an answer", "cold sales mail"), describe it in one sentence for someone who reads each mail. same: true for the mail of the step or turn before ("them", "those", "and mark them read"); then leave query empty.\n` +
-      `style: how the reader wants you to talk, in a few words, such as "formal" or "long and detailed", if they said so now or earlier and did not take it back, else "". A wish about a mail to write is not that.${b.style ? ` So far it is "${inert(line(b.style, 160))}".` : ""} In say and options: ${voice(b)}` +
-      `Use the language of the reader, ${language(b)} if unclear, in say and options. Fill fields that do not matter with "", false or [].\n${today(b)} ${line(b.ranges, 400)}`,
+      `about: "" in most cases. Only when query cannot pick the mail, because it takes reading it ("the ones that need an answer", "cold sales mail"), describe it in one sentence for someone who reads each mail. ` +
+      `here: true for the mail on the reader's screen ("this", "this mail", "the selected ones", or "it" with nothing else it could mean). same: true for the mail of the step or turn before ("them", "those", "and mark them read"). With either, leave query empty. If the reader says "this mail" and none is on screen or from before, ask which one.\n` +
+      `style: how the reader wants you to talk, in a few words, such as "formal" or "long and detailed", if they said so now or earlier and did not take it back, else "". A wish about a mail to write is not that.${b.style ? ` So far it is "${inert(line(b.style, 160))}".` : ""} In say of ask and talk, and in options: ${voice(b)}` +
+      `Use the language of the reader, ${language(b)} if unclear. Fill fields that do not matter with "", false or [].\n${today(b)} ${line(b.ranges, 400)}`,
     user:
-      `Accounts: ${list(b.accounts, 30).map((a) => `${line(a.email, 80)}${a.profile ? ` in ${line(a.profile, 30)}` : ""} (${Number(a.unread) || 0} unread)`).join("; ") || "none"}.\nLooking at: ${line(b.scope, 80) || "all accounts"}.\nTags: ${list(b.tags, 60).map((t) => line(t.name, 30)).join(", ") || "none"}.\n` +
-      `${list(b.before, 8).map((t) => `${t.me === true ? "Reader" : "App"}: ${inert(line(t.text, 300))}`).join("\n")}\nReader: ${inert(text(b.say, 1000))}`,
+      `Accounts: ${list(b.accounts, 30).map((a) => `${line(a.email, 80)}${a.profile ? ` in ${line(a.profile, 30)}` : ""} (${Number(a.unread) || 0} unread)`).join("; ") || "none"}.\nLooking at: ${line(b.scope, 80) || "all accounts"}. On screen: ${Number(b.here) > 1 ? `${Number(b.here)} selected mails` : Number(b.here) === 1 ? "one mail" : "no mail"}.\n` +
+      `Tags: ${list(b.tags, 60).map((t) => line(t.name, 30)).join(", ") || "none"}.\nAutomations: ${list(b.rules, 40).map((r) => `${line(r.name, 60)}${r.on === true ? "" : " (off)"}`).join("; ") || "none"}.\nPlaces: ${list(b.places, 120).map((p) => `${line(p.id, 90)} = ${line(p.name, 60)}`).join("; ")}.\n` +
+      `${list(b.before, 8).map((t) => `${t.me === true ? "Reader" : "App"}: ${inert(line(t.text, 300))}`).join("\n")}\nReader: ${inert(text(b.say, 2000))}`,
     schema: {
       type: "object",
-      properties: { steps: { type: "array", items: { type: "object", properties: { do: { type: "string", enum: [...AI_STEPS] }, query: S, about: S, same: { type: "boolean" }, tag: S, at: S, to: S, subject: S, say: S, options: { type: "array", items: S } }, required: ["do", "query", "about", "same", "say"] } }, style: S },
+      properties: { steps: { type: "array", items: { type: "object", properties: { do: { type: "string", enum: [...AI_STEPS] }, query: S, about: S, same: { type: "boolean" }, here: { type: "boolean" }, tag: S, at: S, to: S, subject: S, say: S, what: S, value: S, options: { type: "array", items: S } }, required: ["do", "query", "about", "same", "here", "say", "what", "value"] } }, style: S },
       required: ["steps", "style"],
     },
   }),
@@ -214,9 +220,9 @@ export const TIDY: Partial<Record<AiJob, (d: Json, b: Json) => AiSummary | AiAns
   digest: (d, b) => ({ items: list(d.items, 40).flatMap((m) => { const [n] = among([m.n], list(b.mails, 40).length); return n && line(m.line, 240) ? [{ n, line: line(m.line, 240), need: m.need === true }] : []; }) }),
   rule: (d) => sketchOf(d),
   plan: (d) => {
-    const steps = list(d.steps, 4).filter((s) => (AI_STEPS as readonly string[]).includes(s.do)).map((s): AiStep => ({
-      do: s.do, query: text(s.query, 300).replace(/\s+/g, " ").trim(), about: line(s.about, 300), same: s.same === true, tag: line(s.tag, 30), at: /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(String(s.at)) ? String(s.at).slice(0, 16) : "",
-      to: line(s.to, 200), subject: line(s.subject, 150), say: text(s.say, 1000).trim(), options: (Array.isArray(s.options) ? s.options : []).slice(0, 4).map((x: unknown) => line(x, 60)).filter(Boolean),
+    const steps = list(d.steps, 5).filter((s) => (AI_STEPS as readonly string[]).includes(s.do)).map((s): AiStep => ({
+      do: s.do, query: text(s.query, 300).replace(/\s+/g, " ").trim(), about: line(s.about, 300), same: s.same === true, here: s.here === true, tag: line(s.tag, 30), at: /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(String(s.at)) ? String(s.at).slice(0, 16) : "",
+      to: line(s.to, 200), subject: line(s.subject, 150), say: text(s.say, 2000).trim(), what: line(s.what, 120), value: text(s.value, 500).trim(), options: (Array.isArray(s.options) ? s.options : []).slice(0, 4).map((x: unknown) => line(x, 60)).filter(Boolean),
     }));
     // A question stands alone. Nothing may happen while the answer is still open.
     const asks = steps.find((s) => s.do === "ask" && s.say);
@@ -226,6 +232,19 @@ export const TIDY: Partial<Record<AiJob, (d: Json, b: Json) => AiSummary | AiAns
   answer: (d, b) => ({ answer: alone(text(d.answer, 4000).trim()), sources: [...new Set<number>((Array.isArray(d.sources) ? d.sources : []).map(Number))].filter((n) => Number.isInteger(n) && n > 0 && n <= list(b.mails, 40).length).slice(0, 12) }),
   find: (d) => ({ words: (Array.isArray(d.words) ? d.words : []).slice(0, 5).map((w: unknown) => line(w, 60)).filter(Boolean), from: line(d.from, 60), after: day(d.after), before: day(d.before) }),
 };
+
+/** As much of the answer as is there already. Only once it is known to rest on some mail, because without any Koel looks further. */
+export function sofar(json: string): string {
+  const at = /"sources"\s*:\s*\[\s*\d[^\]]*\]\s*,\s*"answer"\s*:\s*"/.exec(json);
+  if (!at) return "";
+  const rest = json.slice(at.index + at[0].length);
+  const end = /^(?:[^"\\]|\\(?:u[0-9a-fA-F]{4}|[^u]))*/.exec(rest)![0];
+  try {
+    return JSON.parse(`"${end.replace(/[\n\r\t]/g, " ")}"`) as string;
+  } catch {
+    return "";
+  }
+}
 
 /* Who answers */
 
@@ -286,8 +305,8 @@ export function aiRoutes({ db, hosted, user }: AiOptions): Hono {
     if (!from) return c.json({ error: own ? "Add your key in Settings first." : "This server has no AI key." }, 400);
     if (limits && !(await allow(limits, `ai:${own ? "own:" : ""}${who}`, own ? PER_HOUR_OWN : PER_HOUR, 3600_000))) return c.json({ error: `That is a lot of AI help in one hour. Try again later${own ? "" : ", or add your own key in Settings"}.`, code: "limit" }, 429);
     const ask = JOBS[job](b);
-    // Sorting and planning are small steps that people wait for, so the quicker model of the two goes first.
-    const [use, backup] = LIGHT.has(job) && from.backup ? [{ ...from.use, model: from.backup }, from.use.model] : [from.use, from.backup];
+    // People wait for these, so the quicker model of the two goes first.
+    const [use, backup] = from.backup ? [{ ...from.use, model: from.backup }, from.use.model] : [from.use, from.backup];
 
     // Counted before it is asked, as far as anyone can tell by then, and put right once the answer is there.
     const guess = Math.ceil((ask.system.length + ask.user.length) / 3.5) + Math.min(ask.max, 600);
@@ -315,9 +334,15 @@ export function aiRoutes({ db, hosted, user }: AiOptions): Hono {
         await say({ model: got.model });
         const tidy = TIDY[job];
         let all = "";
+        let shown = 0;
         for await (const t of got.chunks) {
-          if (tidy) all += t;
-          else await say({ text: t });
+          if (!tidy) { await say({ text: t }); continue; }
+          all += t;
+          const now = job === "answer" ? sofar(all) : "";
+          if (now.length > shown) {
+            await say({ text: now.slice(shown) });
+            shown = now.length;
+          }
         }
         await say(tidy ? { data: tidy(parse(all), b) } : { done: true });
       } catch (err) {

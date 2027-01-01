@@ -118,14 +118,17 @@ export const summaries = createStore<{ by: Record<string, Summary | undefined> }
 export const summaryKey = (t: Thread): string => `${t.id}|${t.msgs.findLast((m) => !m.draft)?.id ?? ""}`;
 const put = (key: string, s: Summary | undefined) => summaries.set((x) => ({ by: { ...x.by, [key]: s } }));
 
+export async function sumUp(t: Thread, signal: AbortSignal): Promise<Done<AiSummary>> {
+  const msgs = t.msgs.filter((m) => !m.draft);
+  await settle(msgs, 12_000);
+  return ask<AiSummary>("summary", { mails: newest(msgs, 48_000, 8000) }, signal);
+}
 export async function summarize(t: Thread): Promise<void> {
   const key = summaryKey(t);
   if (summaries.get().by[key]?.state === "busy") return;
   put(key, { state: "busy" });
   try {
-    const msgs = t.msgs.filter((m) => !m.draft);
-    await settle(msgs, 12_000);
-    const { model, data } = await ask<AiSummary>("summary", { mails: newest(msgs, 48_000, 8000) }, AbortSignal.timeout(65_000));
+    const { model, data } = await sumUp(t, AbortSignal.timeout(65_000));
     put(key, { state: "ready", model, ...data });
   } catch (err) {
     put(key, { state: "failed", error: said(err) });
@@ -209,16 +212,22 @@ export function ranges(now = new Date()): string {
 
 export type Found = { answer: string; sources: Msg[]; model?: string };
 
+type How = { style?: string; /** Just these conversations, and nothing else. */ only?: Thread[] | null; /** The answer as far as it is written. */ live?: (text: string) => void };
 /** Answers a question from the mail in these accounts. `show` says what it is doing. */
-export async function answerFrom(question: string, accs: Set<string>, before: string, signal: AbortSignal, show: (step: string) => void, style = ""): Promise<Found> {
+export async function answerFrom(question: string, accs: Set<string>, before: string, signal: AbortSignal, show: (step: string) => void, { style = "", only = null, live }: How = {}): Promise<Found> {
   show("Looking through your mail");
   const read = async (msgs: Msg[]) => {
     show(msgs.length === 1 ? "Reading 1 message" : `Reading ${msgs.length} messages`);
     await settle(msgs, 6000);
     const each = msgs.length > 14 ? 1800 : 4000;
-    const r = await ask<AiAnswer>("answer", { question, before, style, mails: msgs.map((m) => mailFor(m, each)) }, signal);
+    const r = await ask<AiAnswer>("answer", { question, before, style, mails: msgs.map((m) => mailFor(m, each)) }, signal, live);
     return { ...r, sources: r.data.sources.map((n) => msgs[n - 1]).filter(Boolean) };
   };
+  if (only) {
+    const msgs = only.slice(0, 12).flatMap((t) => t.msgs.filter((m) => !m.draft).slice(only.length > 1 ? -2 : -20)).slice(0, 24);
+    const got = await read(msgs);
+    return { answer: got.data.answer, model: got.model, sources: [...new Set(got.sources)] };
+  }
   const recent = LATELY.test(question) || !wordsOf(question).length;
   const first = [...new Set([...rank(question, accs, recent ? 8 : 14), ...(recent ? lately(accs, 22) : [])])];
   let got = first.length ? await read(first) : null;
