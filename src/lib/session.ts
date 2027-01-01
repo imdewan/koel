@@ -412,6 +412,9 @@ async function save(): Promise<void> {
 }
 
 /** Fetch what other devices and agents changed. */
+/** A change that has not reached the server yet. */
+export const unsaved = (): boolean => !!saved?.synced && !!saved.dirty;
+
 export async function pull(): Promise<void> {
   if (!key || !saved?.synced || session.get().demo) return;
   if (saved.dirty) return flush();

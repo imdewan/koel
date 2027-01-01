@@ -64,6 +64,45 @@ async function mail<T>(a: Account, path: string, data: object, signal?: AbortSig
   return res.json();
 }
 
+/* All accounts are looked at on the same beat, so they share one request. Each gets its answer as soon as its own mail server has given it. */
+
+type Look = { a: Account; folders: SyncRequest[]; done: (r: SyncResult[]) => void; fail: (e: unknown) => void };
+type Line = { i: number; results?: SyncResult[]; renewed?: string; error?: string; code?: string; status?: number; said?: string };
+let looks: Look[] = [];
+function together(a: Account, folders: SyncRequest[]): Promise<SyncResult[]> {
+  return new Promise((done, fail) => {
+    if (looks.push({ a, folders, done, fail }) === 1) setTimeout(() => { const all = looks; looks = []; for (let i = 0; i < all.length; i += 20) void lookAt(all.slice(i, i + 20)); }, 10);
+  });
+}
+async function lookAt(jobs: Look[]): Promise<void> {
+  const open = new Set(jobs);
+  const take = (text: string) => {
+    if (!text.trim()) return;
+    const line = JSON.parse(text) as Line;
+    const job = jobs[line.i];
+    open.delete(job);
+    if (line.renewed) onRenewed(job.a.id, line.renewed);
+    if (line.results) job.done(line.results);
+    else job.fail(new ApiError(line.error ?? "The server did not answer properly. Try again.", line.status ?? 502, line.code, line));
+  };
+  try {
+    const res = await request("POST", "/api/mail/syncs", { jobs: jobs.map(({ a, folders }) => ({ access: accessOf(a), folders })) });
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read().catch(() => { throw new ApiError("You seem to be offline.", 0); });
+      if (done) break;
+      const lines = (rest + value).split("\n");
+      rest = lines.pop()!;
+      lines.forEach(take);
+    }
+    take(rest);
+    for (const job of open) job.fail(new ApiError("The server did not answer properly. Try again.", 502));
+  } catch (err) {
+    for (const job of open) job.fail(err);
+  }
+}
+
 export type Discovery = { provider: string; name: string; imap: MailAccess["imap"]; smtp: MailAccess["smtp"]; user: "email" | "local"; method: string; sure: boolean; alt?: Pick<MailAccess, "imap" | "smtp">[] };
 export type Picture = { src: string; logo?: true; mark?: { owner: string; by: string; trademark: boolean } };
 export type RemoteTerms = { text?: string; from?: string; to?: string; subject?: string; after?: number; before?: number; unread?: boolean; starred?: boolean; attachment?: boolean };
@@ -115,7 +154,7 @@ async function uploadLarge(message: Outgoing): Promise<Outgoing> {
 
 const live: MailApi = {
   folders: async (a) => (await mail<{ folders: Folder[] }>(a, "folders", {})).folders,
-  sync: async (a, folders) => (await mail<{ results: SyncResult[] }>(a, "sync", { folders })).results,
+  sync: (a, folders) => together(a, folders),
   older: (a, path, before, limit, uids) => mail(a, "older", { path, before, limit, uids }),
   bodies: async (a, path, uids, ahead) => (await mail<{ bodies: Body[] }>(a, "bodies", { path, uids, ahead })).bodies,
   part: async (a, path, uid, part) => (await request("POST", "/api/mail/part", { access: accessOf(a), path, uid, part })).blob(),

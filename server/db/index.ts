@@ -115,9 +115,10 @@ export async function sweep({ q, t }: Db): Promise<void> {
   await q.delete(t.agentEvents).where(lt(t.agentEvents.at, now - 30 * 24 * 3600_000));
 }
 
-/** Where someone's vault stands now. */
-export async function getVault({ q, t }: Db, userId: string): Promise<{ version: number; data: string } | null> {
-  const [row] = await q.select({ version: t.vaults.version, data: t.vaults.data }).from(t.vaults).where(eq(t.vaults.userId, userId));
+/** Where someone's vault stands now. Somebody who has version `since` already is not sent it again, and neither is this server. */
+export async function getVault({ q, t }: Db, userId: string, since = 0): Promise<{ version: number; data: string } | null> {
+  const { version, data } = t.vaults;
+  const [row] = await q.select({ version, data: sql<string>`case when ${version} = ${since} then '' else ${data} end` }).from(t.vaults).where(eq(t.vaults.userId, userId));
   return row ?? null;
 }
 

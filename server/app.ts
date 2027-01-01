@@ -75,6 +75,9 @@ const cleanPath = (v: unknown): string => {
   return v;
 };
 
+const folderRequests = (v: unknown): SyncRequest[] => (Array.isArray(v) ? v : []).slice(0, 30).map((f: SyncRequest) => ({ path: cleanPath(f.path), state: f.state, limit: Math.min(500, Number(f.limit) || 100) }));
+const statusOf = (err: MailError): number => ({ auth: 401, blocked: 403, closed: 403, missing: 404, refused: 400, timeout: 504, connect: 502, server: 502, unsure: 502 })[err.code];
+
 /** A plain page for a browser tab that has done its part. */
 export const notice = (title: string, text: string): string => {
   const safe = (x: string) => x.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
@@ -91,8 +94,7 @@ export function createApp(options: AppOptions): Hono {
 
   app.onError((err, c) => {
     if (err instanceof MailError) {
-      const status = { auth: 401, blocked: 403, closed: 403, missing: 404, refused: 400, timeout: 504, connect: 502, server: 502, unsure: 502 }[err.code] as 400;
-      return c.json({ error: err.message, code: err.code, ...(err.said ? { said: err.said } : {}) }, status);
+      return c.json({ error: err.message, code: err.code, ...(err.said ? { said: err.said } : {}) }, statusOf(err) as 400);
     }
     // Never log the request: it can hold account passwords. A failed query's message lists its values, so only its code is kept.
     const why = err.message.startsWith("Failed query") ? `database ${(err.cause as { code?: string } | undefined)?.code ?? ""}` : err.message.slice(0, 200);
@@ -181,7 +183,7 @@ export function createApp(options: AppOptions): Hono {
   };
   mail.use("*", async (c, next) => {
     if (hosted) {
-      const user = login ? await login.user(c) : null;
+      const user = login ? await login.mailer(c) : null;
       if (login && !user) return c.json({ error: "Sign in first.", code: "session" }, 401);
       const key = user ?? clientIp(c);
       const now = Date.now();
@@ -227,8 +229,31 @@ export function createApp(options: AppOptions): Hono {
   mail.post("/sync", async (c) => {
     const b = await body(c);
     const access = accessOf(b);
-    const reqs = (Array.isArray(b.folders) ? b.folders : []).slice(0, 30).map((f: SyncRequest) => ({ path: cleanPath(f.path), state: f.state, limit: Math.min(500, Number(f.limit) || 100) }));
-    return reply(c, access, { results: await syncFolders(access, reqs) });
+    return reply(c, access, { results: await syncFolders(access, folderRequests(b.folders)) });
+  });
+
+  /** Several mailboxes in one request, which is how an open Koel looks for mail all day. Each answers on a line of its own, as soon as it has one. */
+  mail.post("/syncs", async (c) => {
+    const jobs = ((await body(c)).jobs ?? []) as Json[];
+    if (!Array.isArray(jobs) || !jobs.length || jobs.length > 40) throw new MailError("refused", "The account details were incomplete.");
+    const user = c.get("user");
+    c.header("Content-Type", "application/x-ndjson");
+    c.header("X-Accel-Buffering", "no");
+    return stream(c, async (s) => {
+      await Promise.all(jobs.map(async (job, i) => {
+        let line: Json;
+        try {
+          const access = accessOf(job ?? {});
+          const results = await syncFolders(access, folderRequests(job.folders));
+          line = { i, results, renewed: renewedRefresh(access.auth) };
+        } catch (err) {
+          const e = err instanceof MailError ? err : new MailError("server", "Something went wrong on the server. Try again.");
+          if (hosted && e.code === "auth") await wrongPassword(user, job?.access).catch(() => {});
+          line = { i, error: e.message, code: e.code, status: statusOf(e), ...(e.said ? { said: e.said } : {}) };
+        }
+        await s.write(`${JSON.stringify(line)}\n`);
+      }));
+    });
   });
 
   mail.post("/older", async (c) => {

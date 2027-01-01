@@ -98,6 +98,9 @@ const GROUP = /\b(team|support|newsletter|association|society|foundation|communi
 /** About the reader's own business with them, so not an advert. */
 const OWN = /\b(accounts?|password|(sign|log)[- ]?(in|up)|security|verif(y|ied|ication)|confirm|invit(ed?|ation)|reminder|payments?|subscription|policy|terms|(your|new) .{0,20}bill|due|expir(es?|ed|ing|y)|appointment|booking|reservation)\b/i;
 
+/** An answer to something they applied for. */
+const APPLIED = /\b(thanks?|thank you) for (applying|your application)\b|\byour application\b/i;
+
 const plainName = (s: string): string => s.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g, "");
 /** "Pinterest" writing from pinterest.com is the company, not somebody who works there. */
 function selfNamed(name: string, local: string, domain: string): boolean {
@@ -172,12 +175,12 @@ export function tabOf(m: Held): Category {
   }
   if (LEGAL.test(subject)) return "other";
   if ((MONEY.test(subject) && !OFFER.test(subject)) || TILL.test(local)) return "money";
-  const own = OWN.test(subject) || DONE.test(subject) || NOTICE.test(local);
+  const own = OWN.test(subject) || APPLIED.test(subject) || DONE.test(subject) || NOTICE.test(local);
   if (m.cat !== "news" && !own && (picks || (elsewhere && itself))) return "promo";
   if (m.cat === "important" ? isPromotion({ ...m, cat: "other", unsub: m.unsub ?? (elsewhere || undefined) }) : isPromotion(m)) return "promo";
   if (SOCIAL.test(domain)) return picks ? "promo" : "social";
   if (!m.unsub && WAITS.test(subject)) return "important";
-  if (m.cat === "news") return NOTICE.test(local) ? "other" : "news";
+  if (m.cat === "news") return NOTICE.test(local) || APPLIED.test(subject) ? "other" : "news";
   // What is left tells the reader something. Is it about them, or the same for everybody?
   const sends = domain.split(".").slice(0, -2).some((l) => SENDS.test(l));
   return !own && (!!m.unsub || elsewhere || PICTURE.test(subject) || (sends && !NOBODY.test(local))) ? "news" : "other";

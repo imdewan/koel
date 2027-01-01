@@ -398,9 +398,10 @@ export function authRoutes(db: Db, login: Login, secret: string, codes: Codes | 
 
   app.get("/vault", async (c) => {
     const userId = await login.user(c);
-    const row = userId && (await getVault(db, userId));
+    const since = Math.trunc(Number(c.req.query("since"))) || 0;
+    const row = userId && (await getVault(db, userId, since));
     if (!row) return signInFirst(c);
-    if (row.version === Number(c.req.query("since") ?? 0)) return c.body(null, 204);
+    if (row.version === since) return c.body(null, 204);
     return c.json(row);
   });
 

@@ -177,6 +177,7 @@ test("receipts, banks and social networks are known for what they are", () => {
     ["money", "Stripe", "receipts@stripe.com", "Your receipt from Dense Week #2201-3321", "Amount paid $8.00"],
     ["social", "LinkedIn", "messages-noreply@linkedin.com", "Ana just messaged you", "View message", true],
     ["social", "Instagram", "no-reply@mail.instagram.com", "See what you missed", "", true],
+    ["other", "Hiring at Fern", "no-reply@jobs.example", "Thanks for applying to Fern ☎️", "We will read it soon"],
     ["news", "Byte Digest", "digest@bytes.example", "Crude oil import bill rises", "This week in numbers", true],
     ["promo", "Blue Jet", "hello@marketing.bluejet.example", "Fly home for the holidays", "Book now", true],
     ["promo", "Blue Jet", "hello@bluejet.example", "48-hour sale on every route", "Book now", true],

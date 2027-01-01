@@ -2,6 +2,7 @@ import { type BetterAuthPlugin, betterAuth } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Context } from "hono";
 import type { Db } from "./db/index.ts";
 import { origin } from "./http.ts";
@@ -18,6 +19,9 @@ type Ready = Omit<LoginOptions, "google"> & { google?: { id: string; secret: str
 
 const DAY = 86_400;
 const SESSION = "koel.session_token";
+/** A note this server signed, saying whose browser this is. See `mailer`. */
+const PASS = "koel.pass";
+const PASS_LIFE = 15 * 60_000;
 
 /** Starts a session for someone who proved themselves with the recovery key. Has no address, so only this server can call it. */
 const recovery = () => ({
@@ -76,6 +80,12 @@ export type Login = {
   /** Who is asking. Remembered for half a minute, so a burst of mail requests costs one lookup. */
   user(c: Context): Promise<string | null>;
   forget(userId: string): void;
+  /**
+   * The same for mail, where the answer may be a quarter of an hour old. An open Koel looks for mail all day, and asking
+   * the database each time would never let it rest. Little depends on it: each of those requests brings the mailbox's own
+   * login along. Everything that touches a login, a vault or an agent asks `user`.
+   */
+  mailer(c: Context): Promise<string | null>;
 };
 
 /** Pass on the cookies Better Auth sets. */
@@ -98,13 +108,34 @@ export function createLogin(db: Db, { google, ...rest }: LoginOptions): Login {
     }
     return a;
   };
+  // The note only fits the cookies it was given to, so it ends when somebody signs out.
+  const sign = (cookies: string, userId: string, until: number) => createHmac("sha256", options.secret).update(JSON.stringify(["mail pass", cookies, userId, until])).digest("base64url");
+  const split = (c: Context) => {
+    const all = (c.req.header("cookie") ?? "").split(/;\s*/).filter(Boolean);
+    return { pass: all.find((x) => x.startsWith(`${PASS}=`))?.slice(PASS.length + 1), rest: all.filter((x) => !x.startsWith(`${PASS}=`)).sort().join("; ") };
+  };
   return {
     google: !!options.google,
     auth,
+    async mailer(c) {
+      const { pass, rest } = split(c);
+      const [userId, until, mark] = (pass ?? "").split(".");
+      if (mark && Number(until) > Date.now() && rest.includes(SESSION)) {
+        const real = Buffer.from(sign(rest, userId, Number(until)));
+        const given = Buffer.from(mark);
+        if (real.length === given.length && timingSafeEqual(real, given)) return userId;
+      }
+      const user = await this.user(c);
+      // A session that was renewed just now sets new cookies, which this note would not fit. The next request gets one.
+      if (!user || !/^[\w-]+$/.test(user) || c.res.headers.has("set-cookie")) return user;
+      const end = Date.now() + PASS_LIFE;
+      c.header("Set-Cookie", `${PASS}=${user}.${end}.${sign(rest, user, end)}; Path=/api/mail; HttpOnly; SameSite=Strict; Max-Age=${PASS_LIFE / 1000}${origin(c, options.publicUrl).startsWith("https:") ? "; Secure" : ""}`, { append: true });
+      return user;
+    },
     async user(c) {
       // The whole header is what gets remembered. Picking one cookie out of it could pick another than Better Auth did.
-      const token = c.req.header("cookie");
-      if (!token?.includes(SESSION)) return null;
+      const token = split(c).rest;
+      if (!token.includes(SESSION)) return null;
       const now = Date.now();
       const hit = seen.get(token);
       if (hit && hit.until > now) return hit.userId;

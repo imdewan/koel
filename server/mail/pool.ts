@@ -12,10 +12,19 @@ import { resolveTarget } from "./guard.ts";
  */
 export type Lane = "live" | "sync" | "idle";
 
-type Entry = { client: ImapFlow; ready: Promise<ImapFlow>; busy: number; timer?: NodeJS.Timeout; mark: string };
+type Entry = { client: ImapFlow; ready: Promise<ImapFlow>; busy: number; timer?: NodeJS.Timeout; used: number };
 const pool = new Map<string, Entry>();
 
 let idleMs = 55_000;
+/** Hosts allow about a thousand open connections, files and the database included. */
+const MOST = 600;
+/** Close the connections that have waited longest, to make room for a new one. */
+function makeRoom(): void {
+  if (pool.size < MOST) return;
+  const waiting = [...pool].filter(([, e]) => e.client && !e.busy).sort((a, b) => a[1].used - b[1].used);
+  for (const [key, entry] of waiting.slice(0, pool.size - MOST + 30)) drop(key, entry);
+}
+
 export function setPoolIdle(ms: number): void {
   idleMs = ms;
 }
@@ -106,7 +115,8 @@ async function acquire(key: string, access: MailAccess): Promise<Entry> {
     if (client.usable) return have;
     drop(key, have);
   }
-  const entry = { busy: 0, mark: key } as Entry;
+  makeRoom();
+  const entry = { busy: 0, used: Date.now() } as Entry;
   entry.ready = createClient(access).then((client) => {
     entry.client = client;
     client.on("close", () => pool.get(key) === entry && pool.delete(key));
@@ -141,6 +151,7 @@ export async function withClient<T>(access: MailAccess, lane: Lane, fn: (client:
     throw toMailError(err, access.imap.host);
   } finally {
     entry.busy--;
+    entry.used = Date.now();
     if (!entry.busy && pool.get(key) === entry) {
       entry.timer = setTimeout(() => drop(key, entry), idleMs);
       entry.timer.unref?.();

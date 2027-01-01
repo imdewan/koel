@@ -7,7 +7,7 @@ import {
 } from "./mailbox.ts";
 import { runOutbox, runScheduled } from "./outbox.ts";
 import { warmPictures } from "./pictures.ts";
-import { pull, session, vault } from "./session.ts";
+import { pull, session, vault, unsaved } from "./session.ts";
 import { remoteTerms } from "./search.ts";
 import { homeOf, scope, ui } from "./ui.ts";
 import { listing, tabFor } from "./view.ts";
@@ -379,6 +379,21 @@ function notify(a: Account, fresh: Msg[]): void {
 let timers: ReturnType<typeof setInterval>[] = [];
 let lastQuick = 0;
 let lastFull = 0;
+let lastPull = 0;
+/** When somebody last touched Koel, and since when it is out of sight. An open tab nobody looks at asks less and less often. */
+let lastTouch = Date.now();
+let hiddenAt = 0;
+const MINUTE = 60_000;
+const used = (): boolean => !document.hidden && Date.now() - lastTouch < 3 * MINUTE;
+const settings = (): void => {
+  lastPull = Date.now();
+  void pull().catch(() => {});
+};
+const touched = (): void => {
+  const away = Date.now() - lastTouch;
+  lastTouch = Date.now();
+  if (away > 2 * MINUTE) wake();
+};
 
 function beat(): void {
   if (session.get().status !== "open") return;
@@ -387,17 +402,18 @@ function beat(): void {
   void runOutbox();
   const now = Date.now();
   const hidden = document.hidden;
+  hiddenAt = hidden ? hiddenAt || now : 0;
   // The desktop app is told about new mail the moment it lands, so it only needs a slow safety net.
-  const every = !ui.get().online ? 20_000 : window.koel ? 120_000 : hidden ? 120_000 : 25_000;
-  if (now - lastFull > 5 * 60_000) {
+  const every = !ui.get().online ? 20_000 : window.koel ? 2 * MINUTE : hidden ? (now - hiddenAt > 20 * MINUTE ? 5 : 2) * MINUTE : used() ? 25_000 : MINUTE;
+  if (now - lastFull > (hidden && !window.koel ? 30 : 5) * MINUTE) {
     lastFull = lastQuick = now;
     void syncAll("full");
-    void pull().catch(() => {});
   } else if (now - lastQuick > every) {
     lastQuick = now;
     void syncAll("quick");
-    void pull().catch(() => {});
   }
+  // What another device or an agent changed, like a mail to send later. Coming back to Koel asks at once.
+  if (now - lastPull > (unsaved() || !ui.get().online ? 0.4 : used() ? 2 : 10) * MINUTE) settings();
 }
 
 const wake = () => {
@@ -407,7 +423,7 @@ const wake = () => {
   if (now - lastQuick > 8000) {
     lastQuick = now;
     void syncAll("quick");
-    void pull().catch(() => {});
+    settings();
   }
 };
 const cameBack = () => {
@@ -416,6 +432,7 @@ const cameBack = () => {
   lastQuick = 0;
   wake();
 };
+const TOUCHES = ["pointerdown", "pointermove", "keydown", "wheel"];
 const wentAway = () => ui.set({ online: false });
 
 export function startSync(): void {
@@ -427,8 +444,9 @@ export function startSync(): void {
   }
   lastFull = lastQuick = Date.now();
   void syncAll("full");
-  void pull().catch(() => {});
+  settings();
   timers = [setInterval(beat, 5000)];
+  for (const event of TOUCHES) window.addEventListener(event, touched, { passive: true });
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("focus", wake);
   window.addEventListener("online", cameBack);
@@ -445,6 +463,7 @@ export function stopSync(): void {
   fetching.clear();
   filling.clear();
   forgetFiles();
+  for (const event of TOUCHES) window.removeEventListener(event, touched);
   document.removeEventListener("visibilitychange", wake);
   window.removeEventListener("focus", wake);
   window.removeEventListener("online", cameBack);

@@ -214,3 +214,42 @@ test("a public server will not reach private addresses", async () => {
     setAllowPrivate(true);
   }
 });
+
+test("several mailboxes in one request: each answers for itself, and a wrong password holds nobody up", async () => {
+  const second = user("second");
+  await deliver(second, "From: a@example.com\nTo: me\nSubject: In the second one\nMessage-ID: <second@example.com>\n\nHello.");
+  const bad = access(user("third"));
+  const folders = [{ path: "INBOX", limit: 10 }];
+  const res = await post("/api/mail/syncs", { jobs: [{ access: access(me), folders }, { access: { ...bad, auth: { ...bad.auth, pass: "wrong" } }, folders }, { access: access(second), folders }, { access: null }] });
+  assert.equal(res.status, 200);
+  const lines = (await res.text()).trim().split("\n").map((l) => JSON.parse(l)).sort((a, b) => a.i - b.i);
+  assert.equal(lines.length, 4);
+  assert.equal(lines[0].results[0].path, "INBOX");
+  assert.deepEqual([lines[1].code, lines[1].status], ["auth", 401]);
+  assert.equal(lines[2].results[0].added[0].subject, "In the second one");
+  assert.equal(lines[3].code, "refused");
+  assert.equal((await post("/api/mail/syncs", { jobs: [] })).status, 400);
+  assert.equal((await post("/api/mail/syncs", { jobs: [{ access: access(me), folders }] }, { headers: { cookie: "" } })).status, 401, "only for somebody signed in");
+});
+
+test("looking for mail leaves the database alone, and the note that allows it ends with the session", async () => {
+  const look = (jar: string) => post("/api/mail/syncs", { jobs: [{ access: access(me), folders: [{ path: "INBOX", limit: 10 }] }] }, { headers: { cookie: jar } });
+  const first = await look(cookie);
+  const notes = first.headers.getSetCookie().filter((x) => x.startsWith("koel.pass="));
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /Path=\/api\/mail; HttpOnly; SameSite=Strict/);
+  const note = notes[0].split(";")[0];
+
+  // A fresh server that remembers nobody, over a database that answers nothing.
+  const silent = { ...db, q: new Proxy(db.q, { get() { throw new Error("The database was asked"); } }) } as Db;
+  const app = createApp({ mode: "web", db: silent, secret: "test-secret" });
+  const ask = (jar: string) => app.request("/api/mail/folders", { method: "POST", headers: { "content-type": "application/json", "x-koel": "1", cookie: jar }, body: JSON.stringify({ access: access(me) }) });
+  assert.equal((await ask(`${cookie}; ${note}`)).status, 200);
+  assert.notEqual((await ask(note)).status, 200, "not without the session it was given to");
+  assert.notEqual((await ask(`${cookie}x; ${note}`)).status, 200, "nor with another one");
+  const [id, until, mark] = note.slice("koel.pass=".length).split(".");
+  assert.notEqual((await ask(`${cookie}; koel.pass=${id}.${Number(until) + 60_000}.${mark}`)).status, 200, "nor for longer");
+  assert.notEqual((await ask(`${cookie}; koel.pass=someoneelse.${until}.${mark}`)).status, 200, "nor for somebody else");
+  const vault = await fetch(`${base}/api/vault`, { headers: { "x-koel": "1", cookie: note } });
+  assert.equal(vault.status, 401, "and it opens no vault");
+});
