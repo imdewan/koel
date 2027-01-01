@@ -1,5 +1,5 @@
 import type { Shown } from "./files.ts";
-import type { Account } from "../../shared/types.ts";
+import type { Account, Vault } from "../../shared/types.ts";
 import { session, vault } from "./session.ts";
 import { createStore } from "./store.ts";
 
@@ -89,6 +89,14 @@ export const ui = createStore<Ui>({
  * mentioned anywhere, and the accounts take their place in the sidebar, the menus and on the keys.
  */
 export const alone = (v = vault()): boolean => v.profiles.length < 2;
+
+/** The name behind an address: of its own account, or else of the first account that has one. */
+export const nameFrom = (accounts: Account[], email: string): string => {
+  const names = [...accounts].sort((a, b) => Number(b.email.toLowerCase() === email.toLowerCase()) - Number(a.email.toLowerCase() === email.toLowerCase()) || a.order - b.order).map((a) => a.name.trim());
+  return names.find((n) => n && !n.includes("@")) ?? email.split("@")[0];
+};
+/** What to call the person who is signed in. */
+export const myName = (v: Vault, email: string): string => v.settings.name?.trim() || nameFrom(v.accounts, email);
 
 const KEEP = "koel:ui";
 /** On a phone the sidebar is a drawer that starts shut. That must not decide how it looks on a wide screen. */

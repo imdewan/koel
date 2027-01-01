@@ -6,7 +6,7 @@ import { aiShown } from "../lib/ai.ts";
 import { tagCounts } from "../lib/noted.ts";
 import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
-import { alone, go, narrow, scope, ui, type View } from "../lib/ui.ts";
+import { alone, go, myName, narrow, scope, ui, type View } from "../lib/ui.ts";
 import { listing, unreadByAccount, unreadByProfile } from "../lib/view.ts";
 import { Button, cx, Dots, Face, Keys, Tool } from "./bits.tsx";
 import { Edge } from "./Edge.tsx";
@@ -115,9 +115,9 @@ export function Sidebar() {
             {s.update && <Button size="s" className="update" onClick={s.update}>Reload for the new version</Button>}
             {s.version?.next && <Button size="s" className="update" onClick={getUpdate}>Get Koel {s.version.next}</Button>}
             {!session.get().demo && (
-              <button type="button" className="nav account" data-menu="login" aria-haspopup="menu" title="Your Koel login" onClick={(e) => openLogin(e.currentTarget)}>
+              <button type="button" className="nav account" data-menu="login" aria-haspopup="menu" title={email} onClick={(e) => openLogin(e.currentTarget)}>
                 <Icon name="user" />
-                <span className="mail">{email}</span>
+                <span className="mail">{myName(vault, email)}</span>
                 <Icon name="more" size={14} />
               </button>
             )}

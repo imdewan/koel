@@ -172,6 +172,8 @@ export type Noted = {
 };
 
 export type Settings = {
+  /** What the person is called in Koel itself. Mail goes out with the name of its account. */
+  name?: string;
   undoSeconds: number;
   images: "load" | "ask";
   autoAdvance: "next" | "list";

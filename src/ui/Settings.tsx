@@ -12,7 +12,7 @@ import { dissolve, hashSeed } from "../lib/dither.ts";
 import { messageCount } from "../lib/mailbox.ts";
 import { changePassword, deleteLogin, lock, newSecret, session, update, wrapForAgent } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
-import { alone, toast, ui, type Ui } from "../lib/ui.ts";
+import { alone, nameFrom, toast, ui, type Ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
 import { Button, Choice, CopyButton, cx, Face, Field, Keys, PasswordField, Tile, Toggle, Tool } from "./bits.tsx";
 import { Automations } from "./Automations.tsx";
@@ -67,7 +67,7 @@ const Row = ({ label, note, children }: { label: string; note?: string; children
 );
 
 function General() {
-  const s = useStore(session, (x) => x.vault.settings);
+  const { email, demo, vault: { settings: s, accounts } } = useStore(session, (x) => x);
   const version = useStore(ui, (x) => x.version);
   const [login, setLogin] = useState<boolean | null>(null);
   const [links, setLinks] = useState<boolean | null>(null);
@@ -82,6 +82,7 @@ function General() {
   const allowed = typeof Notification !== "undefined" && Notification.permission === "granted";
   return (
     <>
+      {!demo && <Group title="You"><Field label="Your name" value={s.name ?? ""} onChange={(name) => setPref({ name })} placeholder={nameFrom(accounts, email)} autoComplete="name" hint="Koel shows it at the bottom of the sidebar, to you only." /></Group>}
       <Group title="Look">
         <Toggle on={s.light} onChange={(light) => dissolve(() => setPref({ light }))} label="Light mode" note="Koel is dark until you turn this on." />
       </Group>

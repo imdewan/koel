@@ -10,7 +10,7 @@ import { tagsOf } from "../src/lib/noted.ts";
 import { readTable, shown, unzip } from "../src/lib/office.ts";
 import { compile, remoteTerms } from "../src/lib/search.ts";
 import { session } from "../src/lib/session.ts";
-import { alone } from "../src/lib/ui.ts";
+import { alone, myName } from "../src/lib/ui.ts";
 
 /* Parts of the app that work without a browser */
 
@@ -49,6 +49,16 @@ test("with one profile, Koel goes by account", () => {
   const one = emptyVault();
   assert.equal(alone({ ...one, profiles: [{ id: "1" }] } as never), true);
   assert.equal(alone({ ...one, profiles: [{ id: "1" }, { id: "2" }] } as never), false);
+});
+
+test("the sidebar knows your name", () => {
+  const list = (...names: [string, string][]) => ({ ...emptyVault(), accounts: names.map(([email, name], order) => ({ email, name, order })) }) as never;
+  assert.equal(myName(list(["a@x.test", "Sam Ellis"], ["Me@x.test", "Alex Ellis"]), "me@x.test"), "Alex Ellis");
+  assert.equal(myName(list(["me@x.test", ""], ["b@x.test", "b@x.test"], ["c@x.test", "Sam Ellis"]), "me@x.test"), "Sam Ellis");
+  assert.equal(myName(list(), "me@x.test"), "me");
+  const own = emptyVault();
+  own.settings.name = " Al ";
+  assert.equal(myName(own, "me@x.test"), "Al");
 });
 
 test("a work address at Microsoft uses the servers for work", () => {
