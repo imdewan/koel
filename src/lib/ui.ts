@@ -1,3 +1,4 @@
+import type { Filter } from "../../shared/query.ts";
 import type { Shown } from "./files.ts";
 import type { Account, Vault } from "../../shared/types.ts";
 import { session, vault } from "./session.ts";
@@ -30,7 +31,8 @@ export type Overlay =
   | { kind: "files"; files: Shown[]; at: number }
   | { kind: "separate" }
   | { kind: "delete-profile"; id: string }
-  | { kind: "split"; id?: string }
+  | { kind: "split"; id?: string; query?: string; name?: string }
+  | { kind: "filter" }
   | { kind: "sign-out" }
   | { kind: "tag"; threads: string[] }
   | { kind: "ai-sort"; run: () => void }
@@ -39,13 +41,19 @@ export type Overlay =
 
 export type Toast = { id: number; text: string; undo?: () => void; until?: number; tone?: "error" };
 
+/** Why an account gets no new mail. `fix` is for what only a person can put right, like a changed password. Anything else Koel keeps trying by itself. */
+export type Trouble = { why: string; fix: boolean };
+export type Sync = "busy" | Trouble;
+export const troubleOf = (s: Sync | undefined): Trouble | null => (typeof s === "object" ? s : null);
+
 export type Ui = {
   /** null shows every profile together. */
   profileId: string | null;
   accountId: string | null;
   view: View;
   split: string;
-  filter: "all" | "unread" | "starred";
+  /** What the list is narrowed down to. Empty for all of it. */
+  filter: Filter;
   open: string | null;
   focus: string | null;
   selected: ReadonlySet<string>;
@@ -62,7 +70,7 @@ export type Ui = {
   update: (() => void) | null;
   /** Which desktop app this is, and the newer one once there is one. */
   version: KoelVersion | null;
-  syncing: Record<string, "busy" | string | undefined>;
+  syncing: Record<string, Sync | undefined>;
   firstSync: Record<string, boolean>;
 };
 
@@ -71,7 +79,7 @@ export const ui = createStore<Ui>({
   accountId: null,
   view: { kind: "inbox" },
   split: "important",
-  filter: "all",
+  filter: {},
   open: null,
   focus: null,
   selected: new Set(),
@@ -114,7 +122,7 @@ export function restoreUi(): void {
     const kept = JSON.parse(localStorage.getItem(KEEP) ?? "{}") as Partial<Ui>;
     const profiles = vault().profiles;
     const profileId = homeOf(profiles.some((p) => p.id === kept.profileId) ? kept.profileId! : kept.profileId === null ? null : (profiles[0]?.id ?? null));
-    ui.set({ profileId, sidebar: !narrow() && (wideSidebar = kept.sidebar ?? true), view: { kind: "inbox" }, split: firstTab(profileId), open: null, focus: null, selected: new Set(), accountId: alone() && vault().accounts.some((a) => a.id === kept.accountId) ? kept.accountId! : null, settings: null, overlay: null, filter: "all" });
+    ui.set({ profileId, sidebar: !narrow() && (wideSidebar = kept.sidebar ?? true), view: { kind: "inbox" }, split: firstTab(profileId), open: null, focus: null, selected: new Set(), accountId: alone() && vault().accounts.some((a) => a.id === kept.accountId) ? kept.accountId! : null, settings: null, overlay: null, filter: {} });
   } catch {
     ui.set({ profileId: homeOf(vault().profiles[0]?.id) });
   }
@@ -148,4 +156,4 @@ export function toast(text: string, options: { undo?: () => void; ms?: number; t
 export const dismiss = (id: number): void => ui.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
 
 export const go = (view: View, extra: Partial<Ui> = {}): void =>
-  ui.set({ view, open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all", ...(view.kind === "inbox" && ui.get().view.kind === "inbox" ? {} : { split: firstTab(ui.get().profileId) }), ...extra });
+  ui.set({ view, open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: {}, ...(view.kind === "inbox" && ui.get().view.kind === "inbox" ? {} : { split: firstTab(ui.get().profileId) }), ...extra });

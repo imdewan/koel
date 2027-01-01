@@ -3,15 +3,14 @@ import { aiShown, summarize, withAi } from "../lib/ai.ts";
 import { markAllRead, markDone, remind, returnToInbox, sortSender, spam, toggleRead, toggleStar, trash, unsubscribe } from "../lib/actions.ts";
 import { deleteTag, setTag } from "../lib/automate.ts";
 import { composeTo } from "../lib/boot.ts";
-import { act, answer, command, openThread, runCommand, sortedAccounts, sortedProfiles, switchAccount, switchProfile, titleOf, toggleSelect } from "../lib/commands.ts";
+import { act, answer, command, lookNow, mend, openThread, runCommand, sortedAccounts, sortedProfiles, switchAccount, switchProfile, titleOf, toggleSelect } from "../lib/commands.ts";
 import { saveFile, showFile } from "../lib/files.ts";
 import { allThreads, bodyNow, isMine, message, thread, type Thread } from "../lib/mailbox.ts";
 import { tagsOf } from "../lib/noted.ts";
 import { htmlToPlain, newMessage } from "../lib/outbox.ts";
 import { session, update, vault } from "../lib/session.ts";
 import { setup } from "../lib/setup.ts";
-import { syncAccount, syncAll } from "../lib/sync.ts";
-import { go, narrow, toast, ui } from "../lib/ui.ts";
+import { go, narrow, toast, troubleOf, ui } from "../lib/ui.ts";
 import { everyTab, firstTab, isOn, moveTab, placesFor, setTabs, showTab, tabName, tabsFor } from "../lib/tabs.ts";
 import { listing, unreadByAccount } from "../lib/view.ts";
 import { fullDate, presets } from "../lib/when.ts";
@@ -70,7 +69,7 @@ function threadMenu(id: string): MenuContent | null {
       { label: "Tag", icon: "tag", keys: key("tag"), ...(vault().tags.length ? { sub: [...vault().tags.map((g): MenuItem => { const on = all.every((x) => tagsOf(x).some((y) => y.id === g.id)); return { label: g.name, checked: on, run: () => setTag(ids, g.id, !on) }; }), null, { label: "New tag", icon: "plus", run: () => ui.set({ overlay: { kind: "tag", threads: ids } }) }] } : { run: () => ui.set({ overlay: { kind: "tag", threads: ids } }) }) } as MenuItem,
       { label: starred ? "Remove star" : "Star", icon: "star", keys: key("star"), run: () => toggleStar(ids) },
       { label: unread ? "Mark read" : "Mark unread", icon: "unread", keys: key("read"), run: () => { toggleRead(ids); if (!unread && reading) ui.set({ open: null }); } },
-      ...(reading ? [] : [{ label: s.selected.has(id) ? "Deselect" : "Select", icon: "list", keys: key("select"), run: () => toggleSelect(id) } as MenuItem]),
+      ...(reading ? [] : [{ label: s.selected.has(id) ? "Deselect" : "Select", icon: "list", keys: key("select"), run: () => toggleSelect(id) } as MenuItem, row("select-all", "list")]),
       null,
       ...(!many && sender ? [
         ...from(sender.name, sender.email),
@@ -142,23 +141,23 @@ const readAll = (test: (t: Thread) => boolean): MenuItem => {
   const ids = unreadWhere(test);
   return { label: "Mark all read", icon: "done", detail: ids.length ? String(ids.length) : undefined, run: () => markAllRead(ids) };
 };
-const check = (run: () => Promise<unknown>): MenuItem => ({ label: "Check for new mail", icon: "download", run: () => void run().then(() => toast("Up to date", { ms: 1800 })) });
+const check = (only?: string[], folders?: string[]): MenuItem => ({ label: "Check for new mail", icon: "download", run: () => void lookNow(only, folders) });
 
 function accountMenu(id: string): MenuContent | null {
   const a = vault().accounts.find((x) => x.id === id);
   if (!a) return null;
   const { accountId, syncing } = ui.get();
-  const state = syncing[id];
+  const trouble = troubleOf(syncing[id]);
   const profiles = sortedProfiles();
   const mine = profiles.find((p) => p.id === a.profileId);
   const settle = (profileId: string) => update((v) => { const x = v.accounts.find((y) => y.id === id); if (x) Object.assign(x, { profileId, t: Date.now() }); });
   return {
     title: a.email,
     items: [
-      ...(state && state !== "busy" ? [{ label: "Connect again", icon: "key", run: () => ui.set({ overlay: { kind: "add-account", accountId: id } }) } as MenuItem, null] : []),
+      ...(trouble ? [{ label: trouble.fix ? "Connect again" : "Try again", icon: trouble.fix ? "key" : "download", run: () => mend(id) } as MenuItem, null] : []),
       { label: "New message from here", icon: "draft", run: () => void newMessage({ accountId: id }) },
       accountId === id ? { label: "Show every account", icon: "eye", run: () => ui.set({ accountId: null, open: null, focus: null, selected: new Set(), settings: null }) } : { label: "Show only this account", icon: "eye", run: () => ui.set({ profileId: ui.get().profileId && a.profileId, accountId: id, open: null, focus: null, selected: new Set(), settings: null }) },
-      check(() => syncAccount(a, "full")),
+      ...(trouble && !trouble.fix ? [] : [check([id])]),
       readAll((t) => t.acc === id && t.roles.has("inbox")),
       null,
       ...(profiles.length > 1 ? [{
@@ -202,8 +201,8 @@ export function openAccounts(el: HTMLElement): void {
     items: [
       ...(many ? [{ label: "All accounts", faces: accounts.map((a) => a.email), detail: number(Object.values(unread).reduce((a, b) => a + b, 0)), checked: !accountId, keys: "ctrl+0", run: picked(() => switchAccount(null)) } as MenuItem] : []),
       ...accounts.map((a, i): MenuItem => {
-        const broken = !!syncing[a.id] && syncing[a.id] !== "busy";
-        return { label: a.email, faces: [a.email], detail: broken ? "Fix" : number(unread[a.id] ?? 0), checked: many ? accountId === a.id : undefined, keys: many && i < 9 ? `ctrl+${i + 1}` : undefined, run: picked(() => (broken ? ui.set({ settings: "accounts", overlay: null }) : switchAccount(many ? a.id : null))) };
+        const t = troubleOf(syncing[a.id]);
+        return { label: a.email, faces: [a.email], detail: number(unread[a.id] ?? 0), act: t ? { label: t.fix ? "Fix" : "Try again", title: t.why, run: picked(() => mend(a.id)) } : undefined, checked: many ? accountId === a.id : undefined, keys: many && i < 9 ? `ctrl+${i + 1}` : undefined, run: picked(() => switchAccount(many ? a.id : null)) };
       }),
       null,
       { ...row("add-account", "plus"), label: "Add an account" } as MenuItem,
@@ -248,7 +247,7 @@ export function openTabs(el: HTMLElement): void {
   const r = el.getBoundingClientRect();
   const flip = (id: string, name: string, on: boolean) => () => {
     showTab(id, !on);
-    if (!on) return ui.set({ split: id, open: null, focus: null, selected: new Set(), filter: "all" });
+    if (!on) return ui.set({ split: id, open: null, focus: null, selected: new Set(), filter: {} });
     toast(`${name} is hidden. Its mail is still in the inbox.`, { undo: () => showTab(id, true) });
   };
   const { profileId } = ui.get();
@@ -266,7 +265,7 @@ export function openTabs(el: HTMLElement): void {
 
 function tabMenu(id: string): MenuContent {
   const own = vault().splits.find((x) => x.id === id);
-  const ids = listing({ ...ui.get(), split: id, filter: "all" }).threads.filter((t) => t.unread).map((t) => t.id);
+  const ids = listing({ ...ui.get(), split: id, filter: {} }).threads.filter((t) => t.unread).map((t) => t.id);
   const { profileId } = ui.get();
   const here = tabsFor(vault(), profileId).map((t) => t.id);
   const at = here.indexOf(id);
@@ -306,7 +305,7 @@ function placeMenu(kind: string): MenuContent {
   return {
     items: [
       ...(readable ? [readAll((t) => accounts.has(t.acc) && (kind === "starred" ? t.starred : t.roles.has(kind as "inbox")))] : []),
-      check(() => syncAll("full")),
+      check(),
       null,
       row("compose", "draft"),
     ],
@@ -316,7 +315,7 @@ function placeMenu(kind: string): MenuContent {
 const folderMenu = (acc: string, path: string): MenuContent => ({
   items: [
     readAll((t) => t.acc === acc && t.msgs.some((m) => m.at[path] !== undefined)),
-    check(() => { const a = vault().accounts.find((x) => x.id === acc); return a ? syncAccount(a, "full", [path]) : Promise.resolve(); }),
+    check([acc], [path]),
   ],
 });
 
@@ -330,8 +329,8 @@ const tagMenu = (id: string): MenuContent => ({
 
 const appMenu = (): MenuContent => ({
   items: [
-    row("compose", "draft"), row("search", "search"), { ...check(() => syncAll("full")), keys: key("refresh") }, null,
-    ...(ui.get().open || ui.get().settings ? [] : [row("filter-unread", "filter"), row("select-all", "list")]), row("sidebar", "sidebar"), null,
+    row("compose", "draft"), row("search", "search"), { ...check(), keys: key("refresh") }, null,
+    ...(ui.get().open || ui.get().settings ? [] : [row("filter", "filter"), row("filter-unread", "unread"), row("select-all", "list")]), row("sidebar", "sidebar"), null,
     row("add-account", "plus"), row("light", "eye"), row("settings", "settings"),
   ],
 });

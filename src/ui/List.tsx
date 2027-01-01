@@ -8,10 +8,13 @@ import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { loadMore, searchServers, warm } from "../lib/sync.ts";
 import { alone, go, scope, ui, type View } from "../lib/ui.ts";
+import { filterQuery } from "../../shared/query.ts";
+import { filtering } from "../lib/filter.ts";
 import { tabsFor } from "../lib/tabs.ts";
 import { listing, viewTitle } from "../lib/view.ts";
 import { fullDate, shortDate } from "../lib/when.ts";
 import { Button, cx, Dots, Face, Tool, useMedia } from "./bits.tsx";
+import { Filtered } from "./Filter.tsx";
 import { openTabs } from "./menus.ts";
 import { type Look, ProfileFace } from "./Look.tsx";
 import type { RowStyle } from "../../shared/types.ts";
@@ -237,6 +240,7 @@ export function List({ covered }: { covered: boolean }) {
   return (
     <section className={cx("list", covered && "covered")} aria-hidden={covered} inert={covered}>
       <Header />
+      <Filtered />
       <div className="scroller" ref={box} onScroll={measure} role="listbox" aria-label={viewTitle(s.view)} aria-multiselectable="true" aria-activedescendant={s.focus ? `t-${s.focus}` : undefined} tabIndex={0}>
         {s.view.kind === "scheduled" ? <ScheduledList /> : (
           <div className="rows" key={key} style={{ height: threads.length * H }}>
@@ -287,7 +291,19 @@ function Empty() {
       </div>
     );
   }
-  if (s.filter !== "all") return <div className="empty"><h2>{s.filter === "unread" ? "Everything is read" : "Nothing starred here"}</h2><p>Press Esc to see all conversations.</p></div>;
+  if (filtering(s.filter)) {
+    const all = s.view.kind === "search" ? s.view.text : "";
+    return (
+      <div className="empty">
+        <h2>{filterQuery(s.filter) === "is:unread" ? "Everything is read" : "Nothing fits this filter"}</h2>
+        <p>{s.view.kind === "inbox" ? "This looked through one tab of your inbox." : "This looked through the list you had open."}</p>
+        <div className="empty-foot">
+          <Button onClick={() => ui.set({ filter: {} })}>Clear the filter</Button>
+          {!all && <Button onClick={() => go({ kind: "search", text: filterQuery(s.filter) })}>Search all mail</Button>}
+        </div>
+      </div>
+    );
+  }
   if (s.view.kind === "search") return s.view.text ? <div className="empty"><h2>No matches</h2><p>Try fewer words, or a filter such as from:maya or has:attachment.</p></div> : <SearchHelp />;
   if (s.view.kind !== "inbox") {
     const k = s.view.kind === "role" ? s.view.role : s.view.kind;
@@ -324,12 +340,13 @@ function Header() {
   return (
     <header className="bar drag">
       {!s.sidebar && <Tool id="sidebar" icon="sidebar" />}
-      <button type="button" className="tool menu-button" aria-label="Open menu" onClick={() => ui.set({ sidebar: !s.sidebar })}><Icon name="sidebar" /></button>
+      {s.view.kind === "search"
+        ? <button type="button" className="tool menu-button" aria-label="Back to the inbox" onClick={() => go({ kind: "inbox" })}><Icon name="back" /></button>
+        : <button type="button" className="tool menu-button" aria-label="Open menu" onClick={() => ui.set({ sidebar: !s.sidebar })}><Icon name="sidebar" /></button>}
       {s.view.kind === "search" ? <SearchBox text={s.view.text} /> : s.view.kind === "inbox" ? <Tabs /> : <h1 className="view-title">{viewTitle(s.view)}</h1>}
       <div className="bar-tools">
-        {s.filter !== "all" && <button type="button" className="chip" onClick={() => ui.set({ filter: "all" })}>{s.filter === "unread" ? "Unread" : "Starred"}<Icon name="close" size={12} /></button>}
         {s.view.kind !== "search" && <Tool id="search" icon="search" />}
-        <Tool id="filter-unread" icon="filter" active={s.filter === "unread"} />
+        {s.view.kind !== "scheduled" && <Tool id="filter" icon="filter" active={filtering(s.filter)} />}
         <Button kind="solid" size="s" icon="draft" className="compose" onMouseDown={(e) => e.preventDefault()} onClick={() => command("compose").when!() ? void newMessage() : runCommand("add-account")}>Write</Button>
       </div>
     </header>
@@ -365,7 +382,7 @@ function Tabs() {
       <div className="tabs" ref={box}>
         <div role="tablist" aria-label="Tabs">
           {tabs.map((t) => (
-            <button key={t.id} type="button" role="tab" data-menu="tab" data-id={t.id} aria-selected={s.split === t.id} onMouseDown={(e) => e.preventDefault()} onClick={() => ui.set({ split: t.id, open: null, focus: null, selected: new Set(), filter: "all" })}>
+            <button key={t.id} type="button" role="tab" data-menu="tab" data-id={t.id} aria-selected={s.split === t.id} onMouseDown={(e) => e.preventDefault()} onClick={() => ui.set({ split: t.id, open: null, focus: null, selected: new Set(), filter: {} })}>
               {t.name}
               {t.id !== "all" && counts[t.id] ? <span className="n">{counts[t.id]}</span> : null}
             </button>
@@ -427,9 +444,12 @@ function SearchBox({ text }: { text: string }) {
 
 function SelectionBar() {
   const n = useStore(ui, (x) => x.selected.size);
+  useStore(mailbox, (x) => x.version);
+  const all = n ? listing().threads.length : 0;
   return (
     <div className={cx("selection", n > 0 && "on")} role="toolbar" aria-label="Selected conversations" inert={!n}>
-      <span className="count">{n || 1} selected</span>
+      <span className="count">{n > 1 && n >= all ? `All ${n}` : n || 1} selected</span>
+      {n < all && <button type="button" className="all" onMouseDown={(e) => e.preventDefault()} onClick={() => runCommand("select-all")}>Select all {all}</button>}
       <Tool id="done" icon="done" tip="above" />
       <Tool id="remind" icon="clock" tip="above" />
       <Tool id="star" icon="star" tip="above" />

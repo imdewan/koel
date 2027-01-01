@@ -1,7 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import type { Endpoint } from "../../shared/types.ts";
-import { MailError } from "./errors.ts";
+import { MailError, toMailError } from "./errors.ts";
 
 /** Ranges that must never be reachable through a public server: this machine, its network, metadata services. */
 const blocked4 = new BlockList();
@@ -56,8 +56,8 @@ export async function resolveTarget(ep: Endpoint, turn = 0): Promise<Target> {
   let addresses: { address: string }[];
   try {
     addresses = isIP(name) ? [{ address: name }] : await lookup(name, { all: true, verbatim: false });
-  } catch {
-    throw new MailError("connect", `Could not find ${name}. Check the server name.`);
+  } catch (err) {
+    throw toMailError(Object.assign(new Error(), { code: (err as { code?: string }).code === "EAI_AGAIN" ? "EAI_AGAIN" : "ENOTFOUND" }), name);
   }
   if (!addresses.length || !addresses.every((a) => isPublicAddress(a.address))) {
     throw new MailError("blocked", `${name} is not a public mail server.`);

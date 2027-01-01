@@ -11,6 +11,8 @@ import { setOAuthClients } from "../server/mail/oauth-token.ts";
 type Mood = "gone" | "in" | "not connected" | "late" | "refused";
 let moods: Mood[] = [];
 let sends = true;
+/** What Microsoft's sign-in answers first, before it is well again. */
+let tokenTrouble: number[] = [];
 let visits = 0;
 let tokens = 0;
 let n = 0;
@@ -68,6 +70,8 @@ before(async () => {
   }));
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!String(input).startsWith("https://login.microsoftonline.com/")) return realFetch(input as string, init);
+    const trouble = tokenTrouble.shift();
+    if (trouble) return Response.json({ error: trouble === 400 ? "invalid_grant" : "busy" }, { status: trouble });
     tokens++;
     return Response.json({ access_token: `t${tokens}`, expires_in: 3600 });
   }) as typeof fetch;
@@ -83,7 +87,7 @@ after(() => {
   smtp.close();
   setTimeout(() => process.exit(), 200).unref();
 });
-beforeEach(() => { moods = []; sends = true; visits = tokens = 0; });
+beforeEach(() => { moods = []; sends = true; tokenTrouble = []; visits = tokens = 0; });
 
 const probe = async () => {
   const at = (s: Server) => ({ host: "127.0.0.1", port: (s.address() as AddressInfo).port, security: "none" });
@@ -122,6 +126,24 @@ test("a refused sign-in is tried once more with a new token, and then told", asy
   moods = ["refused", "refused", "refused"];
   const [status, got] = await probe();
   assert.deepEqual([status, got.code, got.said, visits], [401, "auth", "AUTHENTICATE failed.", 2]);
+});
+
+test("a server that cannot be reached for a moment gets two more tries, and is then called unreachable, not wrong", async () => {
+  moods = ["gone", "gone"];
+  assert.deepEqual([(await probe())[0], visits >= 3], [200, true]);
+  visits = 0;
+  moods = ["gone", "gone", "gone"];
+  const [status, got] = await probe();
+  assert.deepEqual([status, got.code, visits], [502, "connect", 3]);
+});
+
+test("a bad moment of Microsoft's sign-in is not the end of it", async () => {
+  tokenTrouble = [503, 429];
+  assert.equal((await probe())[0], 200);
+  tokenTrouble = [503, 503, 503];
+  assert.deepEqual([(await probe())].map(([s, b]) => [s, b.code]), [[502, "connect"]]);
+  tokenTrouble = [400];
+  assert.deepEqual([(await probe())].map(([s, b]) => [s, b.code]), [[401, "auth"]]);
 });
 
 test("a mailbox that cannot send can still be read", async () => {

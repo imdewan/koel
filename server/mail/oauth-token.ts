@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Credentials } from "../../shared/types.ts";
-import { MailError } from "./errors.ts";
+import { MailError, passing } from "./errors.ts";
 
 type OAuth = Extract<Credentials, { type: "oauth" }>;
 
@@ -40,9 +40,12 @@ export async function exchange(provider: "google" | "microsoft", params: Record<
   const client = clients[provider];
   if (!client) throw new MailError("auth", `Sign in with ${provider === "google" ? "Google" : "Microsoft"} is not set up on this server.`);
   const body = new URLSearchParams({ client_id: client.id, ...(client.secret ? { client_secret: client.secret } : {}), ...params });
-  const res = await fetch(OAUTH[provider].token, { method: "POST", body, signal: AbortSignal.timeout(12_000) });
+  const name = provider === "google" ? "Google" : "Microsoft";
+  const res = await fetch(OAUTH[provider].token, { method: "POST", body, signal: AbortSignal.timeout(12_000) }).catch(() => null);
+  // Their bad moment says nothing about this sign-in.
+  if (!res || res.status === 429 || res.status >= 500) throw passing(new MailError("connect", `${name}'s sign-in did not answer.`));
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok) throw new MailError("auth", `${provider === "google" ? "Google" : "Microsoft"} ended this sign-in. Connect the account again.`);
+  if (!res.ok) throw new MailError("auth", `${name} ended this sign-in. Connect the account again.`);
   return json;
 }
 
@@ -55,7 +58,7 @@ export async function accessTokenFor(auth: OAuth): Promise<string> {
   let job = pending.get(key);
   if (!job) {
     job = (async () => {
-      const json = await exchange(auth.provider, { grant_type: "refresh_token", refresh_token: auth.refresh, scope: OAUTH[auth.provider].scope });
+      const json = await renew(auth);
       const token = {
         access: String(json.access_token),
         expires: Date.now() + Number(json.expires_in ?? 3600) * 1000,
@@ -68,6 +71,19 @@ export async function accessTokenFor(auth: OAuth): Promise<string> {
     pending.set(key, job);
   }
   return (await job).access;
+}
+
+/** Asks up to three times while their sign-in has a bad moment. After that it is told, and not tried again on top. */
+async function renew(auth: OAuth): Promise<Record<string, unknown>> {
+  for (let turn = 1; ; turn++) {
+    try {
+      return await exchange(auth.provider, { grant_type: "refresh_token", refresh_token: auth.refresh, scope: OAUTH[auth.provider].scope });
+    } catch (err) {
+      if (!(err instanceof MailError) || !err.passing) throw err;
+      if (turn === 3) throw new MailError(err.code, err.message);
+      await new Promise((done) => setTimeout(done, 200 * turn));
+    }
+  }
 }
 
 /** An access token can end early, after a changed password for one. Ask for a new one the next time. */

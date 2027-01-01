@@ -8,13 +8,13 @@ import { aiHasKey, aiWho, useAi } from "../lib/ai.ts";
 import { api } from "../lib/api.ts";
 import { ROW_STYLES, rowStyle } from "../lib/rows.ts";
 import { HomeMark, Sender } from "./List.tsx";
-import { HELP, getUpdate, lookForUpdate, sortedAccounts } from "../lib/commands.ts";
+import { HELP, getUpdate, lookForUpdate, mend, sortedAccounts } from "../lib/commands.ts";
 import { goToGoogle } from "../lib/google.ts";
 import { dissolve, hashSeed } from "../lib/dither.ts";
 import { messageCount } from "../lib/mailbox.ts";
 import { changePassword, deleteLogin, lock, newSecret, session, update, vault, wrapForAgent } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
-import { alone, homeOf, nameFrom, toast, ui, type Ui } from "../lib/ui.ts";
+import { alone, homeOf, nameFrom, toast, troubleOf, ui, type Ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
 import { Button, Choice, CopyButton, cx, Face, Field, Keys, PasswordField, Tile, Toggle, Tool } from "./bits.tsx";
 import { Automations } from "./Automations.tsx";
@@ -253,16 +253,16 @@ function Accounts() {
       <div className="cards">
         {v.accounts.map((a) => {
           const state = syncing[a.id];
-          const broken = state && state !== "busy" ? state : null;
+          const trouble = troubleOf(state);
           return (
             <article key={a.id} data-menu="account" data-id={a.id} className={cx("card", open === a.id && "open")}>
               <div className="card-top">
               <button type="button" className="card-head" aria-expanded={open === a.id} onClick={() => setOpen(open === a.id ? null : a.id)}>
                 <Face email={a.email} size={28} />
-                <span><b>{a.email}</b><small className={broken ? "error" : undefined}>{broken ?? (alone(v) ? (state === "busy" ? "Syncing" : "Connected") : `${v.profiles.find((p) => p.id === a.profileId)?.name ?? ""}, ${state === "busy" ? "syncing" : "connected"}`)}</small></span>
+                <span><b>{a.email}</b><small className={trouble ? "error" : undefined}>{trouble ? (trouble.fix ? trouble.why : `${trouble.why} Koel keeps trying.`) : (alone(v) ? (state === "busy" ? "Syncing" : "Connected") : `${v.profiles.find((p) => p.id === a.profileId)?.name ?? ""}, ${state === "busy" ? "syncing" : "connected"}`)}</small></span>
                 <Icon name="down" size={12} />
               </button>
-              {broken && <Button size="s" kind="solid" onClick={() => ui.set({ overlay: { kind: "add-account", accountId: a.id } })}>Connect again</Button>}
+              {trouble && <Button size="s" kind="solid" onClick={() => mend(a.id)}>{trouble.fix ? "Connect again" : "Try again"}</Button>}
               </div>
               <div className={cx("unfold", open === a.id && "open")}>
                 <div>

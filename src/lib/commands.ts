@@ -8,8 +8,9 @@ import { allThreads, index, message, thread, type Thread } from "./mailbox.ts";
 import { compose, newMessage, openDraft, reply, undoSend } from "./outbox.ts";
 import { lock, session, update, vault } from "./session.ts";
 import { setup } from "./setup.ts";
-import { syncAll, warm } from "./sync.ts";
-import { alone, go, homeOf, scope, toast, ui } from "./ui.ts";
+import { filtering, narrowTo } from "./filter.ts";
+import { lookAgain, warm } from "./sync.ts";
+import { alone, go, homeOf, scope, toast, troubleOf, ui } from "./ui.ts";
 import { keepListed, listing } from "./view.ts";
 
 /** Everything Koel can do, in one list. The palette, the keyboard and the buttons all read from here. */
@@ -31,6 +32,20 @@ export type Command = {
 
 /** Who runs Koel and how to reach them. */
 export const HELP = "https://koel.email/about#help";
+/** Checks for new mail because somebody asked, and says how it went. */
+export async function lookNow(only?: string[], folders: string[] = []): Promise<void> {
+  const bad = await lookAgain(vault().accounts.filter((x) => !only || only.includes(x.id)), folders);
+  if (!ui.get().online) return void toast("You are offline. What was loaded before is still here.");
+  const [first] = bad;
+  if (!first) return void toast("Up to date", { ms: 1800 });
+  if (bad.length > 1) return void toast(`${bad.length} accounts could not be checked. They are marked in the sidebar.`, { tone: "error" });
+  toast(`${first.email}: ${first.why} ${first.fix ? "Connect it again." : "Koel keeps trying."}`, { tone: "error" });
+}
+/** What the mark next to an account does when pressed. */
+export const mend = (id: string): void => {
+  if (troubleOf(ui.get().syncing[id])?.fix) ui.set({ overlay: { kind: "add-account", accountId: id } });
+  else void lookNow([id]);
+};
 export const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 /* What the keys act on */
@@ -127,12 +142,12 @@ const tab = (step: number): void => {
   if (s.view.kind !== "inbox") return go({ kind: "inbox" });
   const tabs = tabsFor(vault(), s.profileId);
   const i = tabs.findIndex((t) => t.id === s.split);
-  ui.set({ split: tabs[(i + step + tabs.length) % tabs.length].id, open: null, focus: null, selected: new Set(), filter: "all" });
+  ui.set({ split: tabs[(i + step + tabs.length) % tabs.length].id, open: null, focus: null, selected: new Set(), filter: {} });
 };
 
 export function switchProfile(id: string | null): void {
   if (ui.get().profileId === id && !ui.get().settings) return;
-  dissolve(() => ui.set({ profileId: id, accountId: null, view: { kind: "inbox" }, split: firstTab(id), open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all" }));
+  dissolve(() => ui.set({ profileId: id, accountId: null, view: { kind: "inbox" }, split: firstTab(id), open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: {} }));
 }
 export const sortedProfiles = () => [...vault().profiles].sort((a, b) => a.order - b.order);
 export const sortedAccounts = () => [...vault().accounts].sort((a, b) => a.order - b.order);
@@ -142,7 +157,7 @@ export function switchAccount(id: string | null): void {
   const s = ui.get();
   if (s.accountId === id && !s.settings && s.view.kind === "inbox") return;
   const home = homeOf(vault().profiles[0]?.id);
-  dissolve(() => ui.set({ profileId: home, accountId: id, view: { kind: "inbox" }, split: firstTab(home), open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all" }));
+  dissolve(() => ui.set({ profileId: home, accountId: id, view: { kind: "inbox" }, split: firstTab(home), open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: {} }));
 }
 /** What the number keys switch between. */
 const places = (): { id: string }[] => (alone() ? sortedAccounts() : sortedProfiles());
@@ -185,11 +200,11 @@ export function back(): void {
   if (s.settings) return ui.set({ settings: null });
   if (s.selected.size) return ui.set({ selected: new Set() });
   if (s.open) return ui.set({ open: null });
-  if (s.filter !== "all") return ui.set({ filter: "all" });
+  if (filtering(s.filter)) return ui.set({ filter: {} });
   if (s.view.kind !== "inbox") return go({ kind: "inbox" });
 }
 
-const filter = (f: "unread" | "starred") => ui.set((s) => ({ filter: s.filter === f ? "all" : f, focus: null, open: null, selected: new Set() }));
+const only = (f: "unread" | "starred") => { const now = ui.get().filter; narrowTo(f === "unread" ? { ...now, read: now.read === "unread" ? undefined : "unread" } : { ...now, starred: !now.starred || undefined }); };
 /** Answer a conversation, opening it first when it is not on screen. */
 export function answer(id: string, mode: "reply" | "replyAll" | "forward", messageId?: string): void {
   if (ui.get().open !== id) openThread(id);
@@ -258,12 +273,12 @@ const BASE: Command[] = [
     id: `sort-${cat}`, title: () => `Always send ${sender() ?? "this sender"} to ${tabName(cat)}`, group: "Conversation", words: "sort sender rule split category", when: () => hasTab(vault(), cat) && !!sender() && current()!.cat !== cat, run: () => act(() => sortSender(sender()!, cat)),
   })),
   { id: "select", title: "Select", group: "View", keys: ["x"], when: () => !!ui.get().focus && !reading(), run: () => toggleSelect(ui.get().focus!) },
-  { id: "select-from", title: "Select from here down", group: "View", keys: ["mod+a"], when: () => !reading(), run: () => {
+  { id: "select-from", title: "Select from here down", group: "View", keys: ["mod+shift+a"], when: () => !reading(), run: () => {
     const list = listing().threads;
     const i = Math.max(0, list.findIndex((t) => t.id === ui.get().focus));
     ui.set({ selected: new Set(list.slice(i).map((t) => t.id)) });
   } },
-  { id: "select-all", title: "Select all", group: "View", keys: ["mod+shift+a"], when: () => !reading(), run: () => ui.set({ selected: new Set(listing().threads.map((t) => t.id)) }) },
+  { id: "select-all", title: "Select all", group: "View", keys: ["mod+a"], when: () => !reading(), run: () => ui.set({ selected: new Set(listing().threads.map((t) => t.id)) }) },
 
   { id: "compose", title: "New message", group: "Write", keys: ["c"], words: "compose write email", when: canWrite, run: () => void newMessage() },
   { id: "resume", title: "Go back to your last draft", group: "Write", when: () => Object.keys(compose.get().drafts).length > 0 && !compose.get().active, run: () => {
@@ -289,8 +304,9 @@ const BASE: Command[] = [
   { id: "bottom", title: "Jump to bottom", group: "View", keys: ["mod+arrowdown", "end"], hidden: true, when: () => !reading(), run: () => moveFocus(1e9) },
   { id: "next-tab", title: "Next tab", group: "View", keys: ["tab"], run: () => tab(1) },
   { id: "prev-tab", title: "Previous tab", group: "View", keys: ["shift+tab"], run: () => tab(-1) },
-  { id: "filter-unread", title: () => (ui.get().filter === "unread" ? "Show all" : "Show unread only"), group: "View", keys: ["shift+u"], run: () => filter("unread") },
-  { id: "filter-starred", title: () => (ui.get().filter === "starred" ? "Show all" : "Show starred only"), group: "View", keys: ["shift+s"], run: () => filter("starred") },
+  { id: "filter", title: "Filter", group: "View", keys: ["shift+f"], words: "filter date sender attachment files account tag narrow advanced", when: () => ui.get().view.kind !== "scheduled" && !reading(), run: () => ui.set({ overlay: { kind: "filter" } }) },
+  { id: "filter-unread", title: () => (ui.get().filter.read === "unread" ? "Show read mail too" : "Show unread only"), group: "View", keys: ["shift+u"], run: () => only("unread") },
+  { id: "filter-starred", title: () => (ui.get().filter.starred ? "Show mail without a star too" : "Show starred only"), group: "View", keys: ["shift+s"], run: () => only("starred") },
   { id: "sidebar", title: () => (ui.get().sidebar ? "Hide sidebar" : "Show sidebar"), group: "View", keys: ["mod+\\", "["], run: () => ui.set((s) => ({ sidebar: !s.sidebar })) },
   { id: "back", title: "Back", group: "View", keys: ["escape"], hidden: true, run: back },
 
@@ -326,7 +342,7 @@ const BASE: Command[] = [
   { id: "palette", title: "Command palette", group: "App", keys: ["mod+k"], typing: true, hidden: true, run: () => ui.set((s) => ({ overlay: s.overlay?.kind === "palette" ? null : { kind: "palette" } })) },
   { id: "shortcuts", title: "Keyboard shortcuts", group: "App", keys: ["?"], words: "help keys", run: () => ui.set({ overlay: { kind: "shortcuts" } }) },
   { id: "help", title: "Help and contact", group: "App", words: "support about question problem bug write email", run: () => void window.open(HELP, "_blank", "noopener") },
-  { id: "refresh", title: "Check for new mail", group: "App", keys: ["mod+r"], words: "sync refresh", when: () => !!window.koel || !ui.get().overlay, run: () => void syncAll("full").then(() => toast(ui.get().online ? "Up to date" : "You are offline. What was loaded before is still here.")) },
+  { id: "refresh", title: "Check for new mail", group: "App", keys: ["mod+r"], words: "sync refresh", when: () => !!window.koel || !ui.get().overlay, run: () => void lookNow() },
   { id: "updates", title: "Check for updates", group: "App", words: "new version upgrade", when: () => !!window.koel, run: () => void lookForUpdate() },
   { id: "settings", title: "Settings", group: "App", keys: ["mod+,"], typing: true, run: () => ui.set({ settings: "general", overlay: null }) },
   { id: "automations", title: "Tags and automations", group: "App", words: "rules filters labels ai sort", run: () => ui.set({ settings: "automations", overlay: null }) },

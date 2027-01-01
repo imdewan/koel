@@ -40,18 +40,25 @@ export function accessKey(access: MailAccess): string {
 /** Outlook now and then turns a good sign-in away. It depends on which of its servers answers, so the next one may not. */
 const TURNS = 6;
 const PATIENCE = 12_000;
+/** A server that could not be reached gets this many more tries, each at another of its addresses. */
+const MORE = 2;
 
 export async function createClient(access: MailAccess, opts: { autoIdle?: boolean } = {}): Promise<ImapFlow> {
   const until = Date.now() + PATIENCE;
   let renewed = false;
   /** Why the mailbox stayed shut. A later try that fails on the way there says less than this. */
   let shut: MailError | null = null;
+  let more = MORE;
   for (let turn = 0; ; turn++) {
     try {
       return await connect(access, opts, turn);
     } catch (err) {
       const e = err as MailError;
       if (e.code === "closed") shut = e;
+      if (e.passing && !shut && more-- > 0 && Date.now() < until) {
+        await new Promise((done) => setTimeout(done, 200));
+        continue;
+      }
       if (access.auth.type !== "oauth" || Date.now() > until) throw shut ?? err;
       if (shut && turn + 1 < TURNS) await new Promise((done) => setTimeout(done, 150 * (turn + 1)));
       else if (e.code === "auth" && e.said && !renewed) {

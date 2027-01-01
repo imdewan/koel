@@ -84,7 +84,7 @@ main > section.demo { margin-top: clamp(40px, 6vw, 88px); }
 .screen-start:hover .btn { background: var(--solid-hover); }
 .screen-start:focus-visible { outline-offset: -4px; border-radius: 14px; }
 .screen.live .screen-start { visibility: hidden; }
-.only-small { display: none; }
+.only-small, .by-hand { display: none; }
 
 /* Mail services, and their mail on its way */
 .works { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 18px 32px; font-size: 16px; margin-top: clamp(20px, 3vw, 40px); }
@@ -342,7 +342,9 @@ details p { padding: 0 40px 22px 0; color: var(--soft); }
   .two, .vault-text { grid-template-columns: minmax(0, 1fr); }
   .two figure + figure { border-left: 0; border-top: 1px solid var(--line); }
   .two pre { font-size: 12px; min-height: 0; }
-  .screen { aspect-ratio: 4 / 5; }
+  .screen { aspect-ratio: 780 / 1120; max-width: 420px; }
+  .by-key { display: none; }
+  .by-hand { display: inline; }
   .screen-start { display: none; }
   .only-small { display: flex; margin-top: 16px; }
   .guide-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

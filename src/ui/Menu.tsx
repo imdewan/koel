@@ -5,7 +5,7 @@ import { Icon, type IconName } from "./icons.tsx";
 
 /** The app's own right-click menus: what they look like and how they behave. What they say is in menus.ts. */
 
-export type MenuItem = { label: string; icon?: IconName; keys?: string; detail?: string; checked?: boolean; /** An account, or several, shown by their pictures. */ faces?: string[]; run?: () => void; sub?: MenuEntry[] };
+export type MenuItem = { label: string; icon?: IconName; keys?: string; detail?: string; checked?: boolean; /** An account, or several, shown by their pictures. */ faces?: string[]; /** A button at the end of the row, for something else than the row itself. */ act?: { label: string; title?: string; run: () => void }; run?: () => void; sub?: MenuEntry[] };
 /** null draws a line. */
 export type MenuEntry = MenuItem | null;
 export type MenuContent = { title?: string; items: MenuEntry[]; /** At least as wide as what it hangs from. */ width?: number };
@@ -135,7 +135,7 @@ function Panel({ content, x, y, root, beside, keyboard, onBack, onEnter }: Panel
     else if (k === "Home") setAt(first);
     else if (k === "End") setAt(items.findLastIndex(Boolean));
     else if (k === "Enter" || k === " ") { if (at >= 0) enter(at, true); }
-    else if (k === "ArrowRight") { if (items[at]?.sub) enter(at, true); }
+    else if (k === "ArrowRight") { const on = items[at]; if (on?.sub) enter(at, true); else if (on?.act) { closeMenu(); on.act.run(); } }
     else if (k === "ArrowLeft") { if (!root) onBack(); }
     else if (k === "Escape" || k === "Tab") closeMenu();
     else if (k.length === 1 && !e.metaKey && !e.ctrlKey) {
@@ -163,7 +163,8 @@ function Panel({ content, x, y, root, beside, keyboard, onBack, onEnter }: Panel
         onKeyDown={onKey} onMouseEnter={onEnter} onMouseLeave={() => { if (!sub) setAt(-1); }}
         onMouseDown={(e) => e.preventDefault()}
       >
-        {title && <p className="menu-title" title={title}>{title}</p>}
+        {!root && <button type="button" tabIndex={-1} className="menu-back" onClick={onBack}><Icon name="back" size={14} />{title}</button>}
+        {root && title && <p className="menu-title" title={title}>{title}</p>}
         {items.map((item, i) => item ? (
           <div
             key={i} id={`menu-${root ? "a" : "b"}-${i}`} data-i={i} role={item.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={item.checked} aria-haspopup={item.sub ? "menu" : undefined} aria-expanded={item.sub ? sub?.i === i : undefined}
@@ -172,12 +173,13 @@ function Panel({ content, x, y, root, beside, keyboard, onBack, onEnter }: Panel
             {item.faces ? <Faces of={item.faces} /> : item.checked !== undefined ? <span className="menu-check">{item.checked && <Icon name="done" size={14} />}</span> : item.icon && <Icon name={item.icon} size={14} />}
             <span className="menu-label">{item.label}</span>
             {item.detail && <span className="menu-detail">{item.detail}</span>}
+            {item.act && <button type="button" tabIndex={-1} className="warn" title={item.act.title} onClick={(e) => { e.stopPropagation(); closeMenu(); item.act!.run(); }}>{item.act.label}</button>}
             {item.faces && item.checked ? <Icon name="done" size={14} /> : item.keys && <Keys keys={item.keys} />}
             {item.sub && <Icon name="next" size={11} />}
           </div>
         ) : <hr key={i} />)}
       </div>
-      {inner?.sub && <Panel key={sub!.i} content={{ items: inner.sub }} x={0} y={sub!.rect.top - 5} beside={sub!.rect} keyboard={sub!.keyboard} onEnter={() => { clearTimeout(timer.current); setAt(sub!.i); }} onBack={() => { setSub(null); box.current?.focus({ preventScroll: true }); }} />}
+      {inner?.sub && <Panel key={sub!.i} content={{ title: inner.label, items: inner.sub }} x={0} y={sub!.rect.top - 5} beside={sub!.rect} keyboard={sub!.keyboard} onEnter={() => { clearTimeout(timer.current); setAt(sub!.i); }} onBack={() => { setSub(null); box.current?.focus({ preventScroll: true }); }} />}
     </>
   );
 }

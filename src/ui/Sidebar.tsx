@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { command, getUpdate, runCommand, sortedAccounts, switchProfile } from "../lib/commands.ts";
+import { command, getUpdate, lookNow, mend, runCommand, sortedAccounts, switchProfile } from "../lib/commands.ts";
 import { index, mailbox } from "../lib/mailbox.ts";
 import { waiting } from "../lib/actions.ts";
 import { aiOff, aiShown } from "../lib/ai.ts";
 import { tagCounts } from "../lib/noted.ts";
 import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
-import { alone, go, myName, narrow, scope, ui, type View } from "../lib/ui.ts";
+import { alone, go, myName, narrow, scope, type Trouble, troubleOf, ui, type View } from "../lib/ui.ts";
 import { listing, unreadByProfile } from "../lib/view.ts";
 import { Button, cx, Dots, Face, Faces, Keys, Tool } from "./bits.tsx";
 import { Edge } from "./Edge.tsx";
@@ -96,16 +96,19 @@ export function Sidebar() {
             </div>
             {accounts.map((a) => {
               const state = s.syncing[a.id];
-              const broken = state && state !== "busy" ? state : null;
+              const trouble = troubleOf(state);
               return (
-                <button
-                  key={a.id} type="button" data-menu="account" data-id={a.id} className={cx("nav account", s.accountId === a.id && "on")} aria-pressed={s.accountId === a.id} title={broken ?? a.email}
-                  onClick={() => (broken ? ui.set({ settings: "accounts", overlay: null }) : ui.set({ accountId: s.accountId === a.id ? null : a.id, open: null, focus: null, selected: new Set(), settings: null }))}
-                >
-                  <Face email={a.email} size={16} />
-                  <span className="mail">{a.email}</span>
-                  {state === "busy" ? <Dots /> : broken ? <span className="warn">Fix</span> : null}
-                </button>
+                <div key={a.id} className="nav-row">
+                  <button
+                    type="button" data-menu="account" data-id={a.id} className={cx("nav account", s.accountId === a.id && "on")} aria-pressed={s.accountId === a.id} title={trouble?.why ?? a.email}
+                    onClick={() => ui.set({ accountId: s.accountId === a.id ? null : a.id, open: null, focus: null, selected: new Set(), settings: null })}
+                  >
+                    <Face email={a.email} size={16} />
+                    <span className="mail">{a.email}</span>
+                    {state === "busy" && <Dots />}
+                  </button>
+                  {trouble && <Mend trouble={trouble} of={a.email} run={() => mend(a.id)} />}
+                </div>
               );
             })}
           </div>}
@@ -140,6 +143,11 @@ const closeOnPhone = () => {
   if (narrow()) ui.set({ sidebar: false });
 };
 
+/** Something is wrong with an account, and this is the way out of it. */
+const Mend = ({ trouble, of, run }: { trouble: Trouble; of: string; run: () => void }) => (
+  <button type="button" className={cx("warn", trouble.fix && "fix")} aria-label={`${trouble.fix ? "Fix" : "Try again"}: ${of}`} title={trouble.fix ? trouble.why : `${trouble.why} Koel keeps trying.`} onClick={run}>{trouble.fix ? "Fix" : "Try again"}</button>
+);
+
 /** Without profiles, the accounts are what there is to switch between: one row that says which, and opens to all of them. */
 function Inboxes() {
   const s = useStore(ui, (x) => x);
@@ -149,15 +157,18 @@ function Inboxes() {
   if (!accounts.length) return <div className="navs who"><button type="button" className="nav account" onClick={() => runCommand("add-account")}><Icon name="plus" /><span>Add an account</span></button></div>;
   const on = accounts.length === 1 ? accounts[0] : accounts.find((a) => a.id === s.accountId);
   const shown = on ? [on] : accounts;
-  const broken = accounts.find((a) => s.syncing[a.id] && s.syncing[a.id] !== "busy");
+  // What waits for a person comes first. The others can all be asked again with one press.
+  const bad = accounts.filter((a) => troubleOf(s.syncing[a.id])).sort((a, b) => Number(troubleOf(s.syncing[b.id])!.fix) - Number(troubleOf(s.syncing[a.id])!.fix));
+  const trouble = bad[0] && troubleOf(s.syncing[bad[0].id]);
   return (
-    <div className="navs who">
-      <button type="button" className="nav account" data-menu={on ? "account" : undefined} data-id={on?.id} aria-haspopup="menu" aria-label={`Account: ${on?.email ?? "all accounts"}`} title={broken ? `${broken.email}: ${s.syncing[broken.id]}` : on?.email} onMouseDown={(e) => e.preventDefault()} onClick={(e) => openAccounts(e.currentTarget)}>
+    <div className="navs who nav-row">
+      <button type="button" className="nav account" data-menu={on ? "account" : undefined} data-id={on?.id} aria-haspopup="menu" aria-label={`Account: ${on?.email ?? "all accounts"}`} title={trouble ? `${bad[0].email}: ${trouble.why}` : on?.email} onMouseDown={(e) => e.preventDefault()} onClick={(e) => openAccounts(e.currentTarget)}>
         <Faces of={shown.map((a) => a.email)} />
         <span className="mail">{on?.email ?? "All accounts"}</span>
-        {broken ? <span className="warn">Fix</span> : shown.some((a) => s.syncing[a.id] === "busy") ? <Dots /> : null}
+        {!trouble && shown.some((a) => s.syncing[a.id] === "busy") && <Dots />}
         <Icon name="updown" size={13} />
       </button>
+      {trouble && <Mend trouble={trouble} of={bad.map((a) => a.email).join(", ")} run={() => (trouble.fix ? mend(bad[0].id) : void lookNow(bad.map((a) => a.id)))} />}
     </div>
   );
 }

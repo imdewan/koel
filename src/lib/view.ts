@@ -1,3 +1,4 @@
+import { filterQuery } from "../../shared/query.ts";
 import type { Split, Vault } from "../../shared/types.ts";
 import { allThreads, mailbox, type Thread } from "./mailbox.ts";
 import { tagsOf } from "./noted.ts";
@@ -6,9 +7,11 @@ import { session, vault } from "./session.ts";
 import { firstTab, splitsFor, tabsFor } from "./tabs.ts";
 import { scope, type Ui, ui, type View } from "./ui.ts";
 
+const arrived = (t: Thread): number => t.inbound?.date ?? t.date;
+
 /** Which tab an inbox conversation belongs to. The person's own splits win over the automatic ones. */
 function tabOf(t: Thread, splits: Split[]): string {
-  for (const s of splits) if (compile(s.query)(t)) return s.id;
+  for (const s of splits) if (compile(s.query, arrived)(t)) return s.id;
   return t.cat;
 }
 
@@ -27,7 +30,7 @@ let sticky = { key: "", ids: new Set<string>() };
 const stickyKey = (s: Ui) => JSON.stringify([s.profileId, s.accountId, s.view, s.split, s.filter]);
 export function keepListed(id: string): void {
   const s = ui.get();
-  if (s.filter === "all") return;
+  if (!filterQuery(s.filter)) return;
   if (sticky.key !== stickyKey(s)) sticky = { key: stickyKey(s), ids: new Set() };
   sticky.ids.add(id);
 }
@@ -35,7 +38,7 @@ export function keepListed(id: string): void {
 let memo: { key: string; vault: Vault; value: Listing } | null = null;
 
 const sortKey = (t: Thread, view: View): number => {
-  if (view.kind === "inbox") return t.inbound?.date ?? t.date;
+  if (view.kind === "inbox") return arrived(t);
   if (view.kind === "role" && view.role === "sent") {
     for (let i = t.msgs.length - 1; i >= 0; i--) if (t.msgs[i] !== t.inbound && !t.msgs[i].draft) return t.msgs[i].date;
   }
@@ -56,6 +59,8 @@ export function listing(state: Ui = ui.get()): Listing {
   const totals: Record<string, number> = {};
   const out: Thread[] = [];
   const test = view.kind === "search" ? compile(view.text) : null;
+  const narrow = filterQuery(state.filter);
+  const fits = narrow ? compile(narrow, (t) => sortKey(t, view)) : null;
 
   for (const t of allThreads()) {
     if (!accs.has(t.acc)) continue;
@@ -81,7 +86,7 @@ export function listing(state: Ui = ui.get()): Listing {
       case "tag": show = !t.roles.has("trash") && !t.roles.has("junk") && tagsOf(t).some((x) => x.id === view.id); break;
       case "search": show = test!(t); break;
     }
-    if (show && (state.filter === "all" || (state.filter === "unread" ? t.unread : t.starred) || kept?.has(t.id))) out.push(t);
+    if (show && (!fits || fits(t) || kept?.has(t.id))) out.push(t);
   }
   if (view.kind === "reminders") {
     const due = (t: Thread) => Math.min(...t.msgs.map((m) => waiting.get(m.id)?.until ?? Infinity));

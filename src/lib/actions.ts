@@ -68,6 +68,10 @@ function enqueue(job: Job): void {
   void drain(job.acc);
 }
 
+/** So many messages go into one change, and so many changes into one request. The server turns a longer list down. */
+const PART = 500;
+const AT_ONCE = 4;
+
 function toOps(job: Job): { op: MailOp; ids: string[] }[] {
   const byPath = new Map<string, { uids: number[]; ids: string[] }>();
   for (const id of job.ids) {
@@ -85,7 +89,8 @@ function toOps(job: Job): { op: MailOp; ids: string[] }[] {
       if (job.kind === "flag") break;
     }
   }
-  return [...byPath].map(([path, { uids, ids }]) => ({
+  const parts = [...byPath].flatMap(([path, g]) => Array.from({ length: Math.ceil(g.ids.length / PART) }, (_, i) => [path, { uids: g.uids.slice(i * PART, (i + 1) * PART), ids: g.ids.slice(i * PART, (i + 1) * PART) }] as const));
+  return parts.map(([path, { uids, ids }]) => ({
     ids,
     op: job.kind === "move" ? { op: "move", path, uids, to: job.to } : { op: "flag", path, uids, ...(job.on ? { add: [FLAG[job.flag]] } : { remove: [FLAG[job.flag]] }) },
   }));
@@ -103,7 +108,8 @@ async function drain(acc: string): Promise<void> {
       // Nothing to go by. Better to show what the server has than to pretend.
       if (!work.length && job.kind === "move") nudge(acc, job.from);
       try {
-        const results = work.length ? await api.mail.ops(account, work.map((w) => w.op)) : [];
+        const results: Awaited<ReturnType<typeof api.mail.ops>> = [];
+        for (let i = 0; i < work.length; i += AT_ONCE) results.push(...(await api.mail.ops(account, work.slice(i, i + AT_ONCE).map((w) => w.op))));
         results.forEach((r, i) => {
           if (!r.ok) throw new ApiError(r.error ?? "The mail server refused that change.", 400);
           if (job.kind === "move" && r.to) {

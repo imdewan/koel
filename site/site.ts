@@ -202,7 +202,7 @@ if (screen && innerWidth >= 720) {
     focus();
   }, 350));
   start.addEventListener("click", () => {
-    if (!frame.isConnected) $("img", screen)!.after(frame);
+    if (!frame.isConnected) $("picture", screen)!.after(frame);
     screen.classList.add("live");
     focus();
   });

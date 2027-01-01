@@ -137,7 +137,8 @@ const placeName = (): string => {
 function matching(query: string, everywhere = false): Thread[] {
   const accs = new Set(accountsHere().map((a) => a.id));
   const named = /\bin:/i.test(query);
-  const fits = query.trim() ? compile(query) : () => true;
+  // Looking finds a conversation by any of its messages. Doing something goes by its newest, so "older than a month" leaves out what was answered today.
+  const fits = query.trim() ? compile(query, everywhere ? undefined : (t) => t.inbound?.date ?? t.date) : () => true;
   const out: Thread[] = [];
   for (const t of allThreads()) {
     if (!accs.has(t.acc)) continue;

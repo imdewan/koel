@@ -9,7 +9,7 @@ import { runOutbox, runScheduled } from "./outbox.ts";
 import { warmPictures } from "./pictures.ts";
 import { pull, session, vault, unsaved } from "./session.ts";
 import { remoteTerms } from "./search.ts";
-import { homeOf, scope, ui } from "./ui.ts";
+import { homeOf, scope, type Sync, type Trouble, troubleOf, ui } from "./ui.ts";
 import { listing, tabFor } from "./view.ts";
 
 /**
@@ -26,15 +26,19 @@ const MAX_LOCAL = 20_000;
 
 const running = new Map<string, Promise<void>>();
 const again = new Map<string, Set<string>>();
-/** How often in a row a mailbox stayed shut although the sign-in is fine. Outlook does that now and then, and opens a moment later. */
-const shut = new Map<string, number>();
-const SHUT_FOR = [5, 15, 30, 60, 120, 240];
+/** What went wrong with an account last time, and with which version of its login. */
+const failed = new Map<string, Trouble & { login: number }>();
+/** Accounts whose server did not answer: how often in a row, since when, and when it is asked again. Most are back within seconds. */
+const waiting = new Map<string, { times: number; since: number; timer?: ReturnType<typeof setTimeout> }>();
+const WAIT = [5, 15, 30, 60, 120, 240];
+/** What is over by then stays between Koel and the server. Nobody has to know about a hiccup. */
+const QUIET = 15_000;
 let generation = 0;
 /** What looks at new mail before anybody is told about it. */
 let whenFresh: (a: Account, fresh: Msg[]) => void = () => {};
 export const onFresh = (fn: typeof whenFresh): void => void (whenFresh = fn);
 
-const status = (acc: string, value: "busy" | string | undefined) => ui.set((s) => ({ syncing: { ...s.syncing, [acc]: value } }));
+const status = (acc: string, value: Sync | undefined) => ui.set((s) => ({ syncing: { ...s.syncing, [acc]: value } }));
 
 function requests(acc: string, roles: readonly Role[], extra: string[] = []): SyncRequest[] {
   const idx = index(acc);
@@ -80,10 +84,14 @@ export function syncAccount(a: Account, depth: "quick" | "full" = "quick", extra
     return busy;
   }
   const mine = generation;
+  const wait = waiting.get(a.id);
+  clearTimeout(wait?.timer);
+  if (wait) wait.timer = undefined;
   const job = (async () => {
     const idx = index(a.id);
     const first = !Object.keys(idx.states).length;
-    if (first || depth === "full") status(a.id, "busy");
+    // What is known to be wrong stays on screen while Koel tries again by itself.
+    if ((first || depth === "full") && !troubleOf(ui.get().syncing[a.id])) status(a.id, "busy");
     try {
       if (!idx.folders.length || Date.now() - idx.listed > 3600_000) setFolders(a.id, await api.mail.folders(a));
       if (mine !== generation) return;
@@ -100,7 +108,8 @@ export function syncAccount(a: Account, depth: "quick" | "full" = "quick", extra
       }
       // Folders of their own too, once they have been opened here.
       if (depth === "full" || first) await pass(a, REST, Object.keys(index(a.id).states).filter((p) => index(a.id).folders.some((f) => f.path === p && !f.role)).slice(0, 15));
-      shut.delete(a.id);
+      waiting.delete(a.id);
+      failed.delete(a.id);
       status(a.id, undefined);
       if (!ui.get().online) ui.set({ online: true });
       void prefetch();
@@ -110,16 +119,33 @@ export function syncAccount(a: Account, depth: "quick" | "full" = "quick", extra
       if (mine !== generation) return;
       ui.set((s) => ({ firstSync: { ...s.firstSync, [a.id]: false } }));
       const e = err as ApiError;
-      const times = shut.get(a.id) ?? 0;
-      if (e.code === "closed" && times < SHUT_FOR.length) {
-        // Not worth a word yet, and "Connect again" would not help: the sign-in works.
-        shut.set(a.id, times + 1);
-        if (!first) status(a.id, undefined);
-        setTimeout(() => { if (mine === generation && vault().accounts.some((x) => x.id === a.id)) void syncAccount(a, depth, extra); }, SHUT_FOR[times]! * 1000);
-      } else if (e.status === 0) {
-        ui.set({ online: false });
+      if (e.status === 0 || e.code === "session") {
+        // Not about this account: there is no connection, or nobody is signed in to Koel any more.
+        if (e.status === 0) ui.set({ online: false });
         status(a.id, undefined);
-      } else status(a.id, e.message);
+        return;
+      }
+      // After too many wrong passwords the server asks to wait. The password is still what is wrong.
+      const before = failed.get(a.id);
+      const now = e.status === 429 && before?.fix ? before : { why: e.message, fix: e.code === "auth" || e.code === "blocked", login: a.t };
+      failed.set(a.id, now);
+      if (now.fix) {
+        waiting.delete(a.id);
+        return status(a.id, { why: now.why, fix: true });
+      }
+      const { times, since } = waiting.get(a.id) ?? { times: 0, since: Date.now() };
+      // What was asked for meanwhile would only fail the same way. It goes along with the next try.
+      const more = [...(again.get(a.id) ?? [])];
+      again.delete(a.id);
+      waiting.set(a.id, {
+        times: times + 1,
+        since,
+        timer: setTimeout(() => {
+          const still = vault().accounts.find((x) => x.id === a.id);
+          if (mine === generation && still) void syncAccount(still, more.includes("*") ? "full" : depth, [...extra, ...more.filter((p) => p !== "*")]);
+        }, WAIT[Math.min(times, WAIT.length - 1)]! * 1000),
+      });
+      status(a.id, Date.now() - since < QUIET ? (first ? "busy" : undefined) : { why: now.why, fix: false });
     }
   })().finally(() => {
     running.delete(a.id);
@@ -131,8 +157,20 @@ export function syncAccount(a: Account, depth: "quick" | "full" = "quick", extra
   return job;
 }
 
-export function syncAll(depth: "quick" | "full" = "quick"): Promise<void[]> {
-  return Promise.all(vault().accounts.map((a) => syncAccount(a, depth)));
+/** A quick look leaves out accounts that wait for a person, or for their own next try. `back` is for when somebody returns to Koel: then it is worth asking at once. */
+export function syncAll(depth: "quick" | "full" = "quick", back = false): Promise<void[]> {
+  const due = (a: Account) => depth === "full" || (!(failed.get(a.id)?.fix && failed.get(a.id)?.login === a.t) && (back || !waiting.get(a.id)?.timer));
+  return Promise.all(vault().accounts.filter(due).map((a) => syncAccount(a, depth)));
+}
+
+/** Somebody asked for it, so they see that it happens, and hear about it at once when it does not work. */
+export async function lookAgain(accounts: Account[], extra: string[] = []): Promise<(Trouble & { email: string })[]> {
+  for (const a of accounts) {
+    waiting.set(a.id, { times: 1, ...waiting.get(a.id), since: 0 });
+    status(a.id, "busy");
+  }
+  await Promise.all(accounts.map((a) => syncAccount(a, "full", extra)));
+  return accounts.flatMap((a) => { const f = failed.get(a.id); return f ? [{ why: f.why, fix: f.fix, email: a.email }] : []; });
 }
 
 /** Something changed in a folder: look again soon. */
@@ -422,7 +460,7 @@ const wake = () => {
   const now = Date.now();
   if (now - lastQuick > 8000) {
     lastQuick = now;
-    void syncAll("quick");
+    void syncAll("quick", true);
     settings();
   }
 };
@@ -459,7 +497,9 @@ export function stopSync(): void {
   timers = [];
   running.clear();
   again.clear();
-  shut.clear();
+  for (const w of waiting.values()) clearTimeout(w.timer);
+  waiting.clear();
+  failed.clear();
   fetching.clear();
   filling.clear();
   forgetFiles();

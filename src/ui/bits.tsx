@@ -170,7 +170,7 @@ export function Choice<T extends string>({ value, options, onChange, label }: { 
 }
 
 /** A sheet over the app. Keeps focus inside, and gives it back when it closes. */
-export function Sheet({ children, onClose, label, className, top }: { children: ReactNode; onClose: () => void; label: string; className?: string; top?: boolean }) {
+export function Sheet({ children, onClose, label, className, top, style }: { children: ReactNode; onClose: () => void; label: string; className?: string; top?: boolean; style?: React.CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -181,7 +181,7 @@ export function Sheet({ children, onClose, label, className, top }: { children: 
   return (
     <div className={cx("scrim", top && "top")} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
-        ref={ref} className={cx("sheet", className)} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
+        ref={ref} style={style} className={cx("sheet", className)} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
         onKeyDown={(e) => {
           if (e.key !== "Tab") return;
           const all = [...ref.current!.querySelectorAll<HTMLElement>("a[href], button:not([disabled]):not([tabindex='-1']), input:not([disabled]), textarea, select, [tabindex='0']")].filter((x) => x.offsetParent);

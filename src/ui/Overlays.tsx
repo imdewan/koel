@@ -18,6 +18,7 @@ import { dismiss, go, toast, ui, type Toast } from "../lib/ui.ts";
 import { parseWhen, presets, fullDate } from "../lib/when.ts";
 import { AddAccount } from "./AddAccount.tsx";
 import { Button, Choice, cx, Face, Field, Keys, Sheet, Toggle } from "./bits.tsx";
+import { FilterSheet } from "./Filter.tsx";
 import { Dot } from "./Tags.tsx";
 import { type Look, LookPicker, newSeed, ProfileButton } from "./Look.tsx";
 import { AiConsent, SortConsent } from "./Assist.tsx";
@@ -43,7 +44,8 @@ export function Overlays() {
     case "files": return <Suspense><Preview files={o.files} at={o.at} /></Suspense>;
     case "separate": return <SeparateSheet />;
     case "delete-profile": return <DeleteProfile id={o.id} />;
-    case "split": return <SplitSheet id={o.id} />;
+    case "split": return <SplitSheet id={o.id} like={o} />;
+    case "filter": return <FilterSheet onClose={close} />;
     case "sign-out": return <SignOut />;
     case "tag": return <TagSheet threads={o.threads} />;
     case "ai-sort": return <SortConsent run={o.run} />;
@@ -393,11 +395,11 @@ function SeparateSheet() {
 /* Tabs */
 
 const IDEAS: [string, string][] = [["GitHub", "from:github.com"], ["Calendar", "subject:invitation"], ["Files", "has:attachment"], ["Receipts", "subject:receipt"], ["My team", "from:@company.com"]];
-function SplitSheet({ id }: { id?: string }) {
+function SplitSheet({ id, like }: { id?: string; like?: { query?: string; name?: string } }) {
   const own = vault().splits.find((x) => x.id === id);
   const named = !!id && !own;
-  const [name, setName] = useState(id ? tabName(id) : "");
-  const [query, setQuery] = useState(own?.query ?? "");
+  const [name, setName] = useState(id ? tabName(id) : (like?.name ?? ""));
+  const [query, setQuery] = useState(own?.query ?? like?.query ?? "");
   const [error, setError] = useState<{ name?: string; query?: string }>({});
   const { profileId } = ui.get();
   const save = () => {
@@ -416,7 +418,7 @@ function SplitSheet({ id }: { id?: string }) {
         {!named && <p className="lead">Mail that matches gets its own tab at the top of the inbox.</p>}
         <Field label="Name" value={name} onChange={(v) => { setName(v); setError({}); }} placeholder={named ? usualName(id) : "GitHub"} maxLength={24} autoFocus error={error.name} hint={named ? `Leave it empty to call it ${usualName(id)} again.` : undefined} />
         {!named && <Field label="Matches" value={query} onChange={(v) => { setQuery(v); setError({}); }} placeholder="from:github.com" spellCheck={false} autoCapitalize="off" error={error.query} hint="Uses the same words as search: from:, subject:, has:attachment, OR." />}
-        {!id && <div className="ideas">{IDEAS.map(([n, q]) => <button key={n} type="button" className="chip" onClick={() => { setName(n); setQuery(q); setError({}); }}>{n}</button>)}</div>}
+        {!id && !like?.query && <div className="ideas">{IDEAS.map(([n, q]) => <button key={n} type="button" className="chip" onClick={() => { setName(n); setQuery(q); setError({}); }}>{n}</button>)}</div>}
         <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit">{id ? "Save" : "Add tab"}</Button></div>
       </form>
     </Sheet>

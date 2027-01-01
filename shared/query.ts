@@ -120,3 +120,46 @@ export function alternatives(text: string): string[] {
   const said = ways.filter((terms) => terms.length).map((terms) => terms.join(" "));
   return said.length ? [...new Set(said)] : [text];
 }
+
+/* The filter menu, as a search */
+
+/** What a list is narrowed down to. Everything chosen has to hold. Several accounts or tags mean any one of them. */
+export type Filter = {
+  read?: "unread" | "read";
+  starred?: boolean;
+  files?: boolean;
+  sender?: string;
+  words?: string;
+  /** Within this time, or with a minus, longer ago than it. */
+  when?: "1d" | "7d" | "30d" | "-30d" | "-1y";
+  /** Days as they are written in a date field, both included. */
+  after?: string;
+  before?: string;
+  accounts?: string[];
+  tags?: string[];
+};
+
+const quoted = (key: string, value: string) => `${key}:"${value.replace(/"/g, "")}"`;
+const anyOf = (key: string, values: string[] = []) => (values.length > 1 ? `(${values.map((x) => quoted(key, x)).join(" OR ")})` : values.length ? quoted(key, values[0]) : "");
+function dayAfter(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  const next = new Date(y, m - 1, d + 1);
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`;
+}
+
+/** The same thing in the words of the search box, so a filter can also be searched everywhere, or kept as a tab. */
+export function filterQuery(f: Filter): string {
+  const words = f.words?.trim() ?? "";
+  return [
+    f.read && `is:${f.read}`,
+    f.starred && "is:starred",
+    f.files && "has:attachment",
+    f.sender?.trim() && quoted("from", f.sender.trim()),
+    f.when && (f.when.startsWith("-") ? `older:${f.when.slice(1)}` : `newer:${f.when}`),
+    f.after && `after:${f.after}`,
+    f.before && `before:${dayAfter(f.before)}`,
+    anyOf("account", f.accounts),
+    anyOf("tag", f.tags),
+    /\b(OR|AND)\b|\|/.test(words) ? `(${words})` : words,
+  ].filter(Boolean).join(" ");
+}

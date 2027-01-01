@@ -25,7 +25,7 @@
       <section class="demo" aria-labelledby="demo-title">
         <div class="demo-head">
           <h2 id="demo-title">This is the app. Try it.</h2>
-          <p>The mail is made up, everything else is real. <kbd>J</kbd> <kbd>K</kbd> to move, <kbd>E</kbd> when you are done with one, <kbd>⌘</kbd><kbd>K</kbd> for everything else.</p>
+          <p>The mail is made up, everything else is real. <span class="by-key"><kbd>J</kbd> <kbd>K</kbd> to move, <kbd>E</kbd> when you are done with one, <kbd>⌘</kbd><kbd>K</kbd> for everything else.</span><span class="by-hand">Push a mail to the left when you are done with it, or to the right to be reminded.</span></p>
         </div>
         <ul class="works" aria-label="Works with">
           <li><!-- brand:gmail -->Gmail</li>
@@ -38,7 +38,10 @@
         </ul>
         <canvas class="dots streams" aria-hidden="true"></canvas>
         <div class="screen" id="screen">
-          <img src="/shot.png" width="2560" height="1600" alt="Koel's inbox: profiles on the left, a list of conversations on the right" loading="lazy" decoding="async" />
+          <picture>
+            <source media="(max-width: 719px)" srcset="/shot-phone.png" width="780" height="1120" />
+            <img src="/shot.png" width="2560" height="1600" alt="Koel's inbox with a list of conversations" loading="lazy" decoding="async" />
+          </picture>
           <button type="button" class="screen-start"><span class="btn solid l">Use it here</span></button>
         </div>
         <a class="btn line l only-small" href="/app?demo">Open the demo</a>

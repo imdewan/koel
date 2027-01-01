@@ -32,12 +32,16 @@ function matches(m: Msg, q: Query): boolean {
 
 const cache = new Map<string, (t: Thread) => boolean>();
 
-/** Compile a query into a test. Used for the search box and for custom split tabs alike. */
-export function compile(text: string): (t: Thread) => boolean {
+/**
+ * Compile a query into a test. Used for the search box and for custom split tabs alike.
+ * A search finds a conversation by any of its messages. A list goes by the date it shows, `dateOf`: otherwise "older than a year"
+ * would take in a conversation that started long ago and was answered today.
+ */
+export function compile(text: string, dateOf?: (t: Thread) => number): (t: Thread) => boolean {
   const hit = cache.get(text);
   if (hit) return hit;
   const ways = alternatives(text);
-  const tests = ways.map(plain);
+  const tests = ways.map((w) => plain(w, dateOf));
   const test = tests.length === 1 ? tests[0] : (t: Thread) => tests.some((x) => x(t));
   if (cache.size > 40) cache.clear();
   if (!/\b(account|after|since|newer|before|older):/i.test(text)) cache.set(text, test);
@@ -45,12 +49,14 @@ export function compile(text: string): (t: Thread) => boolean {
 }
 
 /** One search without OR. */
-function plain(text: string): (t: Thread) => boolean {
-  const q = parseQuery(text);
-  const not = q.not.filter((n) => WHOLE.test(n)).map((n) => plain(/\s/.test(n) ? `${n.slice(0, n.indexOf(":") + 1)}"${n.slice(n.indexOf(":") + 1)}"` : n));
+function plain(text: string, dateOf?: (t: Thread) => number): (t: Thread) => boolean {
+  const all = parseQuery(text);
+  const q = dateOf ? { ...all, after: undefined, before: undefined } : all;
+  const not = q.not.filter((n) => WHOLE.test(n)).map((n) => plain(/\s/.test(n) ? `${n.slice(0, n.indexOf(":") + 1)}"${n.slice(n.indexOf(":") + 1)}"` : n, dateOf));
   const accounts = q.account.length ? new Set(vault().accounts.filter((a) => q.account.some((x) => a.email.toLowerCase().includes(x))).map((a) => a.id)) : null;
   return (t: Thread): boolean => {
     if (accounts && !accounts.has(t.acc)) return false;
+    if (dateOf && ((all.after && dateOf(t) < all.after) || (all.before && dateOf(t) >= all.before))) return false;
     if (q.unread !== undefined && t.unread !== q.unread) return false;
     if (q.starred && !t.starred) return false;
     if (q.cat && t.cat !== q.cat && t.kind !== q.cat) return false;

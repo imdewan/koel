@@ -97,12 +97,14 @@ function Conversation({ t }: { t: Thread }) {
       <header className="bar drag">
         <Tool icon="back" label="Back" onClick={() => ui.set({ open: null })} />
         <span className="sep" />
-        {inInbox ? <Tool id="done" icon="done" /> : <Tool id="not-done" icon="inbox" />}
-        <Tool id="remind" icon="clock" />
-        <Tool id="star" icon="star" active={t.starred} />
-        <Tool id="read" icon="unread" />
-        <Tool id="move" icon="folder" />
-        <Tool id="trash" icon="trash" />
+        <div className="acts">
+          {inInbox ? <Tool id="done" icon="done" /> : <Tool id="not-done" icon="inbox" />}
+          <Tool id="remind" icon="clock" />
+          <Tool id="star" icon="star" active={t.starred} />
+          <Tool id="read" icon="unread" />
+          <Tool id="move" icon="folder" />
+          <Tool id="trash" icon="trash" />
+        </div>
         <div className="bar-tools">
           {aiShown() && <Tool id="summarize" icon="brief" />}
           {aiShown() && <Tool id="ask" icon="ask" />}
