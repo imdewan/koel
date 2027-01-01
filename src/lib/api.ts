@@ -144,7 +144,7 @@ export const api = {
     return api.config;
   },
   discover: (email: string) => post<Discovery>("/api/mail/discover", { email }),
-  probe: (access: MailAccess) => post<{ folders: Folder[] }>("/api/mail/probe", { access: accessOf(access) }),
+  probe: (access: MailAccess) => post<{ folders: Folder[]; /** Why this mailbox can be read but not sent from. */ mute?: string }>("/api/mail/probe", { access: accessOf(access) }),
   params: async (email: string) => (await post<{ kdf: Kdf }>("/api/auth/params", { email })).kdf,
   /** Emails a code to this address. `over` is for erasing the login that is there. */
   sendCode: (email: string, over: boolean) => post("/api/auth/code", { email, over }),

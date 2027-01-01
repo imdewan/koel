@@ -36,9 +36,9 @@ export type Target = { host: string; port: number; servername: string; local: bo
 
 /**
  * Resolve a host once, check every address, and connect to the checked address. Resolving again at
- * connect time would let a hostile DNS server swap in a private one.
+ * connect time would let a hostile DNS server swap in a private one. `turn` picks another of its addresses.
  */
-export async function resolveTarget(ep: Endpoint): Promise<Target> {
+export async function resolveTarget(ep: Endpoint, turn = 0): Promise<Target> {
   const name = ep.host.trim().toLowerCase().replace(/\.$/, "");
   if (!name || !/^[a-z0-9.:_-]+$/.test(name)) throw new MailError("connect", "That server name is not valid.");
   if (allowPrivate) {
@@ -56,7 +56,7 @@ export async function resolveTarget(ep: Endpoint): Promise<Target> {
   if (!addresses.length || !addresses.every((a) => isPublicAddress(a.address))) {
     throw new MailError("blocked", `${name} is not a public mail server.`);
   }
-  return { host: addresses[0].address, port: ep.port, servername: isIP(name) ? "" : name, local: false };
+  return { host: addresses[turn % addresses.length].address, port: ep.port, servername: isIP(name) ? "" : name, local: false };
 }
 
 /** Fetch for URLs that came out of an email. Same rules, HTTPS only, no redirects followed. */

@@ -91,8 +91,8 @@ export function createApp(options: AppOptions): Hono {
 
   app.onError((err, c) => {
     if (err instanceof MailError) {
-      const status = { auth: 401, blocked: 403, missing: 404, refused: 400, timeout: 504, connect: 502, server: 502, unsure: 502 }[err.code] as 400;
-      return c.json({ error: err.message, code: err.code }, status);
+      const status = { auth: 401, blocked: 403, closed: 403, missing: 404, refused: 400, timeout: 504, connect: 502, server: 502, unsure: 502 }[err.code] as 400;
+      return c.json({ error: err.message, code: err.code, ...(err.said ? { said: err.said } : {}) }, status);
     }
     // Never log the request: it can hold account passwords. A failed query's message lists its values, so only its code is kept.
     const why = err.message.startsWith("Failed query") ? `database ${(err.cause as { code?: string } | undefined)?.code ?? ""}` : err.message.slice(0, 200);
@@ -213,8 +213,10 @@ export function createApp(options: AppOptions): Hono {
   mail.post("/probe", async (c) => {
     const access = accessOf(await body(c));
     if (hosted && db && !(await allow(db, `probe:${c.get("user")}`, 40, 900_000))) return c.json({ error: "Too many tries. Wait a few minutes and try again." }, 429);
-    const [folders] = await Promise.all([listFolders(access, "live"), verifySmtp(access)]);
-    return reply(c, access, { folders });
+    // A mailbox that may be read but not sent from is still worth having. The person decides.
+    const sends = verifySmtp(access).then(() => "", (err) => { if ((err as MailError).code === "closed") return (err as MailError).said || "closed"; throw err; });
+    const [folders, mute] = await Promise.all([listFolders(access, "live"), sends]);
+    return reply(c, access, { folders, ...(mute ? { mute } : {}) });
   });
 
   mail.post("/folders", async (c) => {

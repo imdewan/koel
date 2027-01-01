@@ -70,6 +70,9 @@ export async function accessTokenFor(auth: OAuth): Promise<string> {
   return (await job).access;
 }
 
+/** An access token can end early, after a changed password for one. Ask for a new one the next time. */
+export const forgetToken = (auth: OAuth): void => void cache.delete(keyOf(auth.refresh));
+
 /** Microsoft hands out a new refresh token each time. The app must keep the latest one. */
 export function renewedRefresh(auth: Credentials): string | undefined {
   if (auth.type !== "oauth") return undefined;

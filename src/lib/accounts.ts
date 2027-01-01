@@ -8,7 +8,7 @@ import { ui } from "./ui.ts";
 
 /** Adding, repairing and removing mail accounts. */
 
-export type Setup = { email: string; name: string; provider: Provider | null; label: string; imap: Endpoint; smtp: Endpoint; user: string; sure: boolean; alt?: Pick<MailAccess, "imap" | "smtp">[]; picture?: string };
+export type Setup = { email: string; name: string; provider: Provider | null; label: string; imap: Endpoint; smtp: Endpoint; user: string; sure: boolean; alt?: Pick<MailAccess, "imap" | "smtp">[]; picture?: string; /** Why it can be read but not sent from, in the server's words. */ mute?: string };
 
 /** Work out where an address keeps its mail: known providers at once, everyone else by asking the server. */
 export async function findSetup(email: string): Promise<Setup> {
@@ -30,8 +30,8 @@ export async function tryLogin(s: Setup, auth: Credentials): Promise<Setup> {
   let first: unknown;
   for (const servers of [{ imap: s.imap, smtp: s.smtp }, ...(s.alt ?? [])]) {
     try {
-      await api.probe({ ...servers, auth });
-      return { ...s, ...servers };
+      const { mute } = await api.probe({ ...servers, auth });
+      return { ...s, ...servers, ...(mute ? { mute } : {}) };
     } catch (err) {
       first ??= err;
       if ((err as ApiError).code !== "auth" && (err as ApiError).code !== "connect") throw err;

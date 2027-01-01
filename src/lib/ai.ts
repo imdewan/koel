@@ -210,13 +210,13 @@ export function ranges(now = new Date()): string {
 export type Found = { answer: string; sources: Msg[]; model?: string };
 
 /** Answers a question from the mail in these accounts. `show` says what it is doing. */
-export async function answerFrom(question: string, accs: Set<string>, before: string, signal: AbortSignal, show: (step: string) => void): Promise<Found> {
+export async function answerFrom(question: string, accs: Set<string>, before: string, signal: AbortSignal, show: (step: string) => void, style = ""): Promise<Found> {
   show("Looking through your mail");
   const read = async (msgs: Msg[]) => {
     show(msgs.length === 1 ? "Reading 1 message" : `Reading ${msgs.length} messages`);
     await settle(msgs, 6000);
     const each = msgs.length > 14 ? 1800 : 4000;
-    const r = await ask<AiAnswer>("answer", { question, before, mails: msgs.map((m) => mailFor(m, each)) }, signal);
+    const r = await ask<AiAnswer>("answer", { question, before, style, mails: msgs.map((m) => mailFor(m, each)) }, signal);
     return { ...r, sources: r.data.sources.map((n) => msgs[n - 1]).filter(Boolean) };
   };
   const recent = LATELY.test(question) || !wordsOf(question).length;

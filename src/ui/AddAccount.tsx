@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { providerById, type Provider, settingsFor } from "../../shared/providers.ts";
+import { providerById, providerForDomain, type Provider, settingsFor } from "../../shared/providers.ts";
 import type { Account, Credentials, Endpoint } from "../../shared/types.ts";
 import { MARKS } from "../brand/providers.ts";
 import { findSetup, oauthSignIn, passwordFor, saveAccount, type Setup, setupFor, tryLogin } from "../lib/accounts.ts";
@@ -42,7 +42,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ on: "email" | "pass" | "form"; text: string } | null>(null);
   /** A sign-in that went through at Microsoft, for a mailbox that did not open. Kept, so that trying again needs no second one. */
-  const [held, setHeld] = useState<{ provider: Provider; got: Grant; sending: boolean; again: number } | null>(null);
+  const [held, setHeld] = useState<{ provider: Provider; got: Grant; sending: boolean; again: number; said: string; /** Opens, but cannot send. */ reads?: { setup: Setup; auth: Credentials } } | null>(null);
   const box = useRef<HTMLFormElement>(null);
   const signing = useRef<AbortController | null>(null);
   useEffect(() => () => signing.current?.abort(), []);
@@ -101,14 +101,16 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       const auth: Credentials = { type: "oauth", provider: provider.oauth!, user: address, refresh: got.refresh, client: got.client };
       const at = got.personal ? provider : settingsFor(provider, address.split("@")[1] ?? "");
       const works = await tryLogin({ ...setupFor(at, address), name: got.name, picture: got.picture }, auth);
-      if (!stop.signal.aborted) finish(works, auth);
+      if (stop.signal.aborted) return;
+      if (works.mute) setHeld((h) => ({ provider, got: got!, sending: true, again: h ? h.again + 1 : 0, said: works.mute!, reads: { setup: works, auth } }));
+      else finish(works, auth);
     } catch (err) {
       if (stop.signal.aborted) return;
       const e = err as ApiError;
-      if (got && provider.oauth === "microsoft" && e.code === "auth") {
+      if (got && provider.oauth === "microsoft" && (e.code === "auth" || e.code === "closed")) {
         if (!had) setEmail(got.email || email);
         const kept = got;
-        setHeld((h) => ({ provider, got: kept, sending: /^smtp/i.test(e.message), again: h ? h.again + 1 : 0 }));
+        setHeld((h) => ({ provider, got: kept, sending: /^smtp/i.test(e.message), again: h ? h.again + 1 : 0, said: (e.data as { said?: string } | undefined)?.said ?? "" }));
       } else setError({ on: "form", text: e.message });
     } finally {
       if (signing.current === stop) setBusy(false);
@@ -195,6 +197,9 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   // Everyone else's page is a guess, so that guide waits until the normal password was turned down.
   const guide = p ? GUIDES[p.id] : error?.on === "pass" && setup ? GUIDES.other : undefined;
   const service = p?.oauth === "google" ? "Google" : "Microsoft";
+  /** Microsoft lets people sign in with any address. Its mail may well be somewhere else. */
+  const elsewhere = held?.got.personal && !held.sending && email.trim().toLowerCase() === held.got.email.toLowerCase() ? providerForDomain(held.got.email.toLowerCase().split("@")[1] ?? "") : undefined;
+  const away = elsewhere && elsewhere.id !== "outlook" ? elsewhere : null;
   const withWindow = () => { setWay("window"); void oauth(p!); };
   const withPassword = () => { drop(); setWay("password"); focus(email ? "input[type=password]" : "input[type=email]"); };
   const address = (
@@ -253,15 +258,27 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       )}
       {held && (
         <>
-          <p className="note error" role="alert" key={held.again}>{held.sending ? "Your mail opens, but Outlook does not let Koel send from this address." : `Microsoft let you in, but the mailbox of ${email || "this address"} ${held.again ? "still does" : "did"} not open.`}</p>
-          {held.got.personal ? (
+          <p className="note error" role="alert" key={held.again}>{held.reads ? "Your mail opens, but Microsoft does not let other apps send from this mailbox." : held.sending ? "Your mail opens, but Outlook does not let Koel send from this address."
+            : away ? `You sign in to Microsoft with ${held.got.email}, but the mail of that address is at ${NAMES[away.id] ?? away.name}.` : `Microsoft let you in, but the mailbox of ${email || "this address"} ${held.again ? "still does" : "did"} not open.`}</p>
+          {held.reads ? (
+            <div className="help">
+              <p>{held.got.personal ? "It is like that for many newer Outlook.com addresses, and there is no switch for it. You can add it to read and sort your mail, and write from another account." : "Whoever runs your mail can turn on authenticated SMTP for you. Until then you can add it to read and sort your mail."}</p>
+              <div className="sheet-foot start"><Button onClick={() => finish(held.reads!.setup, held.reads!.auth)}>Add it for reading</Button></div>
+            </div>
+          ) : away ? (
+            <div className="help">
+              <p>Add it there instead. If this Microsoft account has an Outlook mailbox too, type its address below.</p>
+              <div className="sheet-foot start"><Button onClick={() => { const to = held.got.email; drop(); setEmail(to); setSetup(null); choose(away.id); }}>Add it with {NAMES[away.id] ?? away.name}</Button></div>
+            </div>
+          ) : held.got.personal ? (
             <div className="help">
               <b>{GUIDES.outlook.title}</b>
               <p>Outlook keeps it off until you turn it on. That is the usual reason.</p>
               <Walk steps={GUIDES.outlook.steps} />
             </div>
           ) : <div className="help"><b>Your organization decides this</b><p>Work and school mailboxes only open to other apps when whoever runs them allows it. Ask them to turn on IMAP and authenticated SMTP for your mailbox.</p></div>}
-          <Field label="Your Outlook address" type="email" value={email} onChange={setEmail} placeholder="name@outlook.com" autoCapitalize="off" spellCheck={false} hint="If you sign in to Microsoft with another address, such as a Gmail one, type the address of the mailbox itself." />
+          {held.said && !away && <p className="note">Microsoft's answer: "{held.said}"</p>}
+          {!held.reads && <Field label="Your Outlook address" type="email" value={email} onChange={setEmail} placeholder="name@outlook.com" autoCapitalize="off" spellCheck={false} hint="If you sign in to Microsoft with another address, such as a Gmail one, type the address of the mailbox itself." />}
         </>
       )}
       {!stuck && useOauth && !held && (

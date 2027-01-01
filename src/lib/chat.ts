@@ -37,6 +37,8 @@ let running: AbortController | null = null;
 /** The mail of the step before, for "mark those read". */
 let last: string[] = [];
 let lastAnswer = "";
+/** How the reader asked Koel to talk, for as long as this conversation lasts. */
+let style = "";
 
 const show = (step: string | null) => chat.set({ step });
 function add(part: Part): void {
@@ -61,7 +63,7 @@ export function stopChat(): void {
 export function newChat(): void {
   stopChat();
   last = [];
-  lastAnswer = "";
+  lastAnswer = style = "";
   after = null;
   chat.set({ turns: [] });
 }
@@ -202,7 +204,7 @@ async function digest(s: AiStep, signal: AbortSignal): Promise<void> {
       const msgs = part.map(latest);
       try {
         await settle(msgs, 8000);
-        const r = await ask<AiDigest>("digest", { mails: msgs.map((m) => mailFor(m, 1100)) }, signal);
+        const r = await ask<AiDigest>("digest", { style, mails: msgs.map((m) => mailFor(m, 1100)) }, signal);
         model = r.model;
         for (const x of r.data.items) if (part[x.n - 1]) lines.set(part[x.n - 1].id, { tid: part[x.n - 1].id, line: x.line, need: x.need });
       } catch (err) {
@@ -318,9 +320,10 @@ export async function say(words: string): Promise<void> {
     for (const t of unread()) counts.set(t.acc, (counts.get(t.acc) ?? 0) + 1);
     const v = vault();
     const { data } = await ask<AiPlan>("plan", {
-      say: text, before: history(), scope: placeName(), ranges: ranges(), tags: v.tags.map((t) => ({ name: t.name })),
+      say: text, before: history(), style, scope: placeName(), ranges: ranges(), tags: v.tags.map((t) => ({ name: t.name })),
       accounts: accountsHere().map((a) => ({ email: a.email, unread: counts.get(a.id) ?? 0, ...(v.profiles.length > 1 ? { profile: v.profiles.find((p) => p.id === a.profileId)?.name } : {}) })),
     }, signal);
+    style = data.style;
     if (!data.steps.length) return add({ kind: "text", text: "I did not get that. Say it another way?" });
     await through(data.steps, text, signal);
   });
@@ -349,7 +352,7 @@ async function take(s: AiStep, text: string, signal: AbortSignal): Promise<void>
     case "talk": return add({ kind: "text", text: s.say || "All right." });
     case "digest": return digest(s, signal);
     case "answer": {
-      const r = await answerFrom(s.say || text, new Set(accountsHere().map((a) => a.id)), lastAnswer, signal, show);
+      const r = await answerFrom(s.say || text, new Set(accountsHere().map((a) => a.id)), lastAnswer, signal, show, style);
       lastAnswer = r.answer;
       if (r.sources.length) last = [...new Set(r.sources.map((m) => m.tid))];
       return add(r.sources.length ? { kind: "mails", text: r.answer, ids: last, model: r.model } : { kind: "text", text: r.answer, model: r.model });

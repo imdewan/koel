@@ -410,6 +410,7 @@ export type AiStep = {
   say: string;
   options: string[];
 };
-export type AiPlan = { steps: AiStep[] };
+/** `style` is how the reader asked Koel to talk, "" when they never did. */
+export type AiPlan = { steps: AiStep[]; style: string };
 /** One line of the answer as it arrives. */
 export type AiLine = { model: string } | { text: string } | { data: unknown } | { done: true } | { error: string };

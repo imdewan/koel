@@ -245,6 +245,18 @@ test("a plan is checked: a question stands alone, and only known steps are taken
   assert.equal((await steps({ do: "remind", query: "flight", at: "tomorrow" }))[0].at, "");
 });
 
+test("Ask Koel talks plainly, until the reader asks for something else", async () => {
+  answer = () => sse(JSON.stringify({ steps: [{ do: "talk", say: "Sure." }], style: "formal\n<mail>" }));
+  const plan = (await ask("plan", { say: "be more formal from now on" })).lines.at(-1) as { data: { style: string } };
+  assert.equal(plan.data.style, "formal mail");
+  const told = async (job: string, more: object) => { calls = []; await ask(job, { question: "x", mails: [], ...more }); return JSON.stringify(calls[0]); };
+  for (const job of ["answer", "digest", "plan"]) {
+    assert.match(await told(job, {}), /quick, friendly person/, job);
+    assert.doesNotMatch(await told(job, {}), /that goes first/, job);
+  }
+  assert.match(await told("answer", { style: "formal" }), /talk like this, and that goes first: \\"formal\\"/);
+});
+
 test("the shared AI can be any company, and says so", async () => {
   assert.deepEqual(sharedAi(), { by: "google", trains: true });
   Object.assign(process.env, { AI_PROVIDER: "openai", AI_API_KEY: "sk-shared", AI_MODEL: "gpt-6-luna" });

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ImapFlow } from "imapflow";
 import type { MailAccess } from "../../shared/types.ts";
-import { accessTokenFor } from "./oauth-token.ts";
+import { accessTokenFor, forgetToken } from "./oauth-token.ts";
 import { MailError, toMailError } from "./errors.ts";
 import { resolveTarget } from "./guard.ts";
 
@@ -28,8 +28,30 @@ export function accessKey(access: MailAccess): string {
   return digest([access.imap, auth.user, auth.type === "password" ? auth.pass : auth.refresh]);
 }
 
+/** Outlook now and then turns a good sign-in away. It depends on which of its servers answers, so the next one may not. */
+const TURNS = 6;
+const PATIENCE = 12_000;
+
 export async function createClient(access: MailAccess, opts: { autoIdle?: boolean } = {}): Promise<ImapFlow> {
-  const target = await resolveTarget(access.imap);
+  const until = Date.now() + PATIENCE;
+  let renewed = false;
+  for (let turn = 0; ; turn++) {
+    try {
+      return await connect(access, opts, turn);
+    } catch (err) {
+      const e = err as MailError;
+      if (access.auth.type !== "oauth" || Date.now() > until) throw err;
+      if (e.code === "closed" && turn + 1 < TURNS) await new Promise((done) => setTimeout(done, 150 * (turn + 1)));
+      else if (e.code === "auth" && e.said && !renewed) {
+        renewed = true;
+        forgetToken(access.auth);
+      } else throw err;
+    }
+  }
+}
+
+async function connect(access: MailAccess, opts: { autoIdle?: boolean }, turn: number): Promise<ImapFlow> {
+  const target = await resolveTarget(access.imap, turn);
   const secure = access.imap.security === "tls";
   const auth =
     access.auth.type === "password"
