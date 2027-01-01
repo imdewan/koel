@@ -48,10 +48,11 @@ export async function getMany<T>(store: StoreName, keys: string[]): Promise<(T |
   return Promise.all(keys.map((k) => result(os.get(k)) as Promise<T | undefined>));
 }
 
-export async function entries<T>(store: StoreName): Promise<[string, T][]> {
+/** Hands over everything in a store, piece by piece, so that a lot of it does not arrive as one lump. All of it is from the same moment. */
+export async function each<T>(store: StoreName, take: (key: string, value: T) => Promise<void>): Promise<void> {
   const os = (await database()).transaction(store).objectStore(store);
-  const [keys, values] = await Promise.all([result(os.getAllKeys()), result(os.getAll())]);
-  return keys.map((k, i) => [String(k), values[i] as T]);
+  const all = await result(os.getAllKeys());
+  await Promise.all(all.map(async (k) => take(String(k), (await result(os.get(k))) as T)));
 }
 
 /** Write several records together: either all of them land or none do. */
@@ -67,6 +68,13 @@ export async function putMany(store: StoreName, items: [string, unknown][]): Pro
 
 export const put = (store: StoreName, key: string, value: unknown): Promise<void> => putMany(store, [[key, value]]);
 export const del = (store: StoreName, key: string): Promise<void> => putMany(store, [[key, undefined]]);
+
+/** Which of these are there. Asks for nothing else, however much is stored. */
+export async function among(store: StoreName, wanted: string[]): Promise<string[]> {
+  const os = (await database()).transaction(store).objectStore(store);
+  const found = await Promise.all(wanted.map((k) => result(os.getKey(k))));
+  return wanted.filter((_, i) => found[i] !== undefined);
+}
 
 export async function keys(store: StoreName): Promise<string[]> {
   return (await result((await database()).transaction(store).objectStore(store).getAllKeys())).map(String);

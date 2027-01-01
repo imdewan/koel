@@ -75,7 +75,7 @@ const cleanPath = (v: unknown): string => {
   return v;
 };
 
-const folderRequests = (v: unknown): SyncRequest[] => (Array.isArray(v) ? v : []).slice(0, 30).map((f: SyncRequest) => ({ path: cleanPath(f.path), state: f.state, limit: Math.min(500, Number(f.limit) || 100) }));
+const folderRequests = (v: unknown): SyncRequest[] => (Array.isArray(v) ? v : []).slice(0, 30).map((f: SyncRequest) => ({ path: cleanPath(f.path), state: f.state, limit: Math.min(500, Number(f.limit) || 100), quick: f.quick === true }));
 const statusOf = (err: MailError): number => ({ auth: 401, blocked: 403, closed: 403, missing: 404, refused: 400, timeout: 504, connect: 502, server: 502, unsure: 502 })[err.code];
 
 /** A plain page for a browser tab that has done its part. */

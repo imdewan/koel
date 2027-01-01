@@ -249,7 +249,7 @@ function moveMessages(msgs: Msg[], from: (m: Msg) => string | null, to: Role | s
   return () => undo.reverse().forEach((fn) => fn());
 }
 
-const messagesOf = (ids: string[]): Msg[] => ids.flatMap((id) => thread(id)?.msgs ?? []);
+const messagesOf = (ids: string[]): Msg[] => [...new Set(ids.flatMap((id) => thread(id)?.msgs ?? []))];
 const some = (n: number, one: string) => (n === 1 ? one : `${n} conversations ${one.toLowerCase()}`);
 
 /** The folder a conversation is being taken out of: the inbox when it is there, else wherever it is. */

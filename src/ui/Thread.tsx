@@ -27,11 +27,15 @@ import { menuFrom } from "./menus.ts";
 export function ThreadView({ id }: { id: string }) {
   useStore(mailbox, (s) => s.version);
   const t = thread(id);
-  // Merged or moved away while open: step back to the list instead of showing nothing.
+  // Gone while open: step back to the list instead of showing nothing.
+  const now = t?.id ?? null;
   useEffect(() => {
-    if (!t) ui.set({ open: null });
-  }, [t]);
-  return t ? <Conversation key={id} t={t} /> : null;
+    if (now !== id) ui.set((s) => ({ open: now, focus: now && s.focus === id ? now : s.focus }));
+  }, [now, id]);
+  // It can get another name when more of it comes in. What somebody is reading or writing there stays as it is.
+  const key = useRef(id);
+  if (thread(key.current) !== t) key.current = id;
+  return t ? <Conversation key={key.current} t={t} /> : null;
 }
 
 function Conversation({ t }: { t: Thread }) {
@@ -53,7 +57,7 @@ function Conversation({ t }: { t: Thread }) {
     if (!n.delete(id)) n.add(id);
     return n;
   }), []);
-  const mine = Object.values(drafts).find((d) => d.threadId === t.id && d.id === active);
+  const mine = Object.values(drafts).find((d) => d.id === active && !!d.threadId && thread(d.threadId) === t);
 
   useEffect(() => {
     const step = (by: number) => {

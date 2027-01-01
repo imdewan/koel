@@ -118,7 +118,7 @@ export function reply(threadId: string, mode: "reply" | "replyAll" | "forward", 
   const t = thread(threadId);
   if (!t) return null;
   const m = (messageId ? message(messageId) : null) ?? t.msgs.findLast((x) => !x.draft) ?? t.last;
-  const open = Object.values(compose.get().drafts).find((d) => d.threadId === threadId && d.sourceId === m.id && d.mode === mode);
+  const open = Object.values(compose.get().drafts).find((d) => !!d.threadId && thread(d.threadId) === t && d.sourceId === m.id && d.mode === mode);
   if (open) {
     compose.set({ active: open.id });
     return open;

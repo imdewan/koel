@@ -61,10 +61,10 @@ ui.subscribe(() => {
   if (now && session.get().status === "open" && !session.get().demo) for (const a of scope()) for (const path of onScreen(a.id)) nudge(a.id, path);
 });
 
-async function pass(a: Account, roles: readonly Role[], extra: string[] = []): Promise<Msg[]> {
+async function pass(a: Account, roles: readonly Role[], extra: string[] = [], quick = false): Promise<Msg[]> {
   const inbox = folderByRole(a.id, "inbox")?.path;
   const wasEmpty = !index(a.id).states[inbox ?? ""];
-  const results = await api.mail.sync(a, requests(a.id, roles, extra));
+  const results = await api.mail.sync(a, requests(a.id, roles, extra).map((r) => (quick ? { ...r, quick } : r)));
   const fresh: Msg[] = [];
   for (const r of results) {
     const added = applySync(a.id, r);
@@ -100,7 +100,8 @@ export function syncAccount(a: Account, depth: "quick" | "full" = "quick", extra
         await pass(a, FAST);
         ui.set((s) => ({ firstSync: { ...s.firstSync, [a.id]: false } }));
       }
-      const fresh = await pass(a, depth === "full" || first ? COMMON : FAST, [...extra, ...onScreen(a.id)]);
+      const whole = depth === "full" || first;
+      const fresh = await pass(a, whole ? COMMON : FAST, [...extra, ...onScreen(a.id)], !whole);
       if (mine !== generation) return;
       if (fresh.length) {
         whenFresh(a, fresh);

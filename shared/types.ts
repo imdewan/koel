@@ -276,7 +276,13 @@ export type FolderState = {
   count: number;
 };
 
-export type SyncRequest = { path: string; state?: FolderState; limit: number };
+export type SyncRequest = {
+  path: string;
+  state?: FolderState;
+  limit: number;
+  /** A glance between two thorough looks: on a server that cannot say what changed, only the newest mail is compared. */
+  quick?: boolean;
+};
 
 export type SyncResult = {
   path: string;

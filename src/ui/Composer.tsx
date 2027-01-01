@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Account, Address } from "../../shared/types.ts";
 import { combo } from "../lib/commands.ts";
 import { showFiles } from "../lib/files.ts";
-import { people } from "../lib/mailbox.ts";
+import { people, thread } from "../lib/mailbox.ts";
 import { addFiles, closeDraft, compose, discardDraft, type Draft, htmlToPlain, patchDraft, send } from "../lib/outbox.ts";
 import { cleanCompose, cleanFragment, withoutRemoteImages } from "../lib/sanitize.ts";
 import { session } from "../lib/session.ts";
@@ -21,7 +21,8 @@ export function ComposeSheet() {
   const draft = useStore(compose, (s) => (s.active ? s.drafts[s.active] : undefined));
   const open = useStore(ui, (s) => s.open);
   // Replies are written inside their conversation. Everything else gets the sheet.
-  if (!draft || (draft.threadId && draft.threadId === open)) return null;
+  const at = draft?.threadId ? thread(draft.threadId) : undefined;
+  if (!draft || (at && open && at === thread(open))) return null;
   return (
     <div className="compose-scrim" onMouseDown={(e) => e.target === e.currentTarget && closeDraft(draft.id)}>
       <Composer key={draft.id} draft={draft} />

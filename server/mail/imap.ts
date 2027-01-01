@@ -211,6 +211,8 @@ async function fetchHeaders(c: ImapFlow, range: string | number[], uid: boolean,
 /* Sync */
 
 const TOO_MANY_NEW = 1000;
+/** How far back a quick look compares flags on a server that cannot say what changed. The thorough look, every few minutes, compares everything. */
+const GLANCE = 500;
 
 async function syncOne(c: ImapFlow, req: SyncRequest): Promise<SyncResult> {
   const warm = c.mailbox && c.mailbox.path === req.path;
@@ -236,9 +238,9 @@ async function syncOne(c: ImapFlow, req: SyncRequest): Promise<SyncResult> {
 
     const added = top > state.hi ? (await fetchHeaders(c, `${state.hi + 1}:*`, true)).filter((h) => h.uid > state.hi) : [];
     const flags: SyncResult["flags"] = [];
-    const window = `${state.lo}:${state.hi}`;
     if (state.hi >= state.lo) {
       const canDiff = !!modseq && !!state.modseq && !box.noModseq;
+      const window = `${req.quick && !modseq ? Math.max(state.lo, state.hi - GLANCE + 1) : state.lo}:${state.hi}`;
       if (!canDiff || modseq !== state.modseq) {
         const options = canDiff ? { uid: true, changedSince: BigInt(state.modseq!) } : { uid: true };
         for await (const m of c.fetch(window, { uid: true, flags: true }, options)) {
@@ -290,8 +292,15 @@ export function olderHeaders(access: MailAccess, path: string, before: number, l
     const lock = await c.getMailboxLock(path);
     try {
       if (before <= 1) return { headers: [], done: true };
-      const uids = ((await c.search({ uid: `1:${before - 1}` }, { uid: true })) || []).sort((a, b) => a - b);
-      const page = uids.slice(-limit);
+      // Looks a stretch back at a time. Asking for everything older would list a whole large mailbox again for every page.
+      let uids: number[] = [];
+      let from = before;
+      for (let reach = limit * 4; from > 1 && uids.length <= limit; reach *= 8) {
+        const to = from - 1;
+        from = Math.max(1, to - reach + 1);
+        uids = [...((await c.search({ uid: `${from}:${to}` }, { uid: true })) || []), ...uids];
+      }
+      const page = uids.sort((a, b) => a - b).slice(-limit);
       return { headers: await fetchHeaders(c, page, true), done: uids.length <= limit };
     } finally {
       lock.release();

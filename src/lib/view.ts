@@ -64,7 +64,7 @@ export function listing(state: Ui = ui.get()): Listing {
 
   for (const t of allThreads()) {
     if (!accs.has(t.acc)) continue;
-    const inbox = t.roles.has("inbox");
+    const { inbox } = t;
     let tab = "";
     if (inbox) {
       tab = tabOf(t, splits);

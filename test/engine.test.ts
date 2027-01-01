@@ -57,6 +57,47 @@ test("first sync, then new mail, flag changes and removals", async () => {
   assert.deepEqual(next.present, [[3, 3], [5, 6]]);
 });
 
+test("older pages find everything once, also where most numbers are gone", async () => {
+  const me = user("sparse");
+  const a = access(me);
+  const c = await raw(me);
+  const add = async (n: number) => { for (let i = 0; i < n; i++) await c.append("INBOX", PLAIN(`s${Math.random().toString(36).slice(2)}`, "Old").replace(/\n/g, "\r\n")); };
+  await add(12);
+  await c.mailboxOpen("INBOX");
+  // Two at the very start, then a long stretch of nothing, as in an inbox somebody keeps empty.
+  await add(68);
+  await c.messageDelete("3:72", { uid: true });
+  await c.logout();
+  const [first] = await syncFolders(a, [{ path: "INBOX", limit: 3 }]);
+  const got = first.added.map((h) => h.uid);
+  let before = first.state.lo;
+  let pages = 0;
+  for (let done = false; !done; pages++) {
+    const page = await olderHeaders(a, "INBOX", before, 3);
+    got.push(...page.headers.map((h) => h.uid));
+    before = Math.min(before, ...page.headers.map((h) => h.uid));
+    done = page.done;
+    assert.ok(done || page.headers.length === 3, "a page is full as long as there is more");
+  }
+  assert.deepEqual(got.sort((x, y) => x - y), [1, 2, 73, 74, 75, 76, 77, 78, 79, 80]);
+  assert.equal(pages, 3);
+});
+
+test("a quick look hears about a change anywhere, and about nothing else", async () => {
+  const me = user("glance");
+  const a = access(me);
+  const c = await raw(me);
+  for (let i = 0; i < 6; i++) await c.append("INBOX", PLAIN(`g${i}`, `Mail ${i}`).replace(/\n/g, "\r\n"));
+  await c.logout();
+  const [{ state }] = await syncFolders(a, [{ path: "INBOX", limit: 10 }]);
+  // With a server that keeps count of changes, a glance misses nothing and repeats nothing.
+  const [same] = await syncFolders(a, [{ path: "INBOX", limit: 10, state, quick: true }]);
+  assert.deepEqual(same.flags, []);
+  await performOps(a, [{ op: "flag", path: "INBOX", uids: [1], add: ["\\Seen"] }]);
+  const [changed] = await syncFolders(a, [{ path: "INBOX", limit: 10, state, quick: true }]);
+  assert.deepEqual(changed.flags.map(([uid, seen]) => [uid, seen]), [[1, 1]]);
+});
+
 test("bodies: encodings, charsets, inline images and attachments", async () => {
   const me = user("body");
   const a = access(me);
