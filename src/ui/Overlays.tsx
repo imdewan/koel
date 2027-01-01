@@ -13,6 +13,7 @@ import { index, people, thread } from "../lib/mailbox.ts";
 import { compose, newMessage, outboxCount, patchDraft, sendLater } from "../lib/outbox.ts";
 import { lock, session, signOut, update, vault } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
+import { nameTab, tabName, usualName } from "../lib/tabs.ts";
 import { dismiss, go, toast, ui, type Toast } from "../lib/ui.ts";
 import { parseWhen, presets, fullDate } from "../lib/when.ts";
 import { AddAccount } from "./AddAccount.tsx";
@@ -42,7 +43,7 @@ export function Overlays() {
     case "files": return <Suspense><Preview files={o.files} at={o.at} /></Suspense>;
     case "separate": return <SeparateSheet />;
     case "delete-profile": return <DeleteProfile id={o.id} />;
-    case "split": return <SplitSheet />;
+    case "split": return <SplitSheet id={o.id} />;
     case "sign-out": return <SignOut />;
     case "tag": return <TagSheet threads={o.threads} />;
     case "ai-sort": return <SortConsent run={o.run} />;
@@ -392,26 +393,31 @@ function SeparateSheet() {
 /* Tabs */
 
 const IDEAS: [string, string][] = [["GitHub", "from:github.com"], ["Calendar", "subject:invitation"], ["Files", "has:attachment"], ["Receipts", "subject:receipt"], ["My team", "from:@company.com"]];
-function SplitSheet() {
-  const [name, setName] = useState("");
-  const [query, setQuery] = useState("");
+function SplitSheet({ id }: { id?: string }) {
+  const own = vault().splits.find((x) => x.id === id);
+  const named = !!id && !own;
+  const [name, setName] = useState(id ? tabName(id) : "");
+  const [query, setQuery] = useState(own?.query ?? "");
   const [error, setError] = useState<{ name?: string; query?: string }>({});
   const { profileId } = ui.get();
   const save = () => {
+    if (named) { nameTab(id, name); return close(); }
     if (!name.trim() || !query.trim()) return setError(name.trim() ? { query: "Say which mail belongs here." } : { name: "Give the tab a name." });
-    const id = newId("sp");
-    update((v) => v.splits.push({ id, profileId, name: name.trim(), query: query.trim(), order: v.splits.length, t: Date.now() }));
-    go({ kind: "inbox" }, { split: id });
+    if (own) { update((v) => { const x = v.splits.find((y) => y.id === id); if (x) Object.assign(x, { name: name.trim(), query: query.trim(), t: Date.now() }); }); return close(); }
+    const made = newId("sp");
+    update((v) => v.splits.push({ id: made, profileId, name: name.trim(), query: query.trim(), order: v.splits.length, t: Date.now() }));
+    go({ kind: "inbox" }, { split: made });
   };
+  const title = named ? "Rename tab" : own ? "Edit tab" : "Add a tab";
   return (
-    <Sheet label="Add a tab" className="small" onClose={close}>
+    <Sheet label={title} className="small" onClose={close}>
       <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <h2>Add a tab</h2>
-        <p className="lead">Mail that matches gets its own tab at the top of the inbox.</p>
-        <Field label="Name" value={name} onChange={(v) => { setName(v); setError({}); }} placeholder="GitHub" maxLength={24} autoFocus error={error.name} />
-        <Field label="Matches" value={query} onChange={(v) => { setQuery(v); setError({}); }} placeholder="from:github.com" spellCheck={false} autoCapitalize="off" error={error.query} hint="Uses the same words as search: from:, subject:, has:attachment, OR." />
-        <div className="ideas">{IDEAS.map(([n, q]) => <button key={n} type="button" className="chip" onClick={() => { setName(n); setQuery(q); setError({}); }}>{n}</button>)}</div>
-        <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit">Add tab</Button></div>
+        <h2>{title}</h2>
+        {!named && <p className="lead">Mail that matches gets its own tab at the top of the inbox.</p>}
+        <Field label="Name" value={name} onChange={(v) => { setName(v); setError({}); }} placeholder={named ? usualName(id) : "GitHub"} maxLength={24} autoFocus error={error.name} hint={named ? `Leave it empty to call it ${usualName(id)} again.` : undefined} />
+        {!named && <Field label="Matches" value={query} onChange={(v) => { setQuery(v); setError({}); }} placeholder="from:github.com" spellCheck={false} autoCapitalize="off" error={error.query} hint="Uses the same words as search: from:, subject:, has:attachment, OR." />}
+        {!id && <div className="ideas">{IDEAS.map(([n, q]) => <button key={n} type="button" className="chip" onClick={() => { setName(n); setQuery(q); setError({}); }}>{n}</button>)}</div>}
+        <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit">{id ? "Save" : "Add tab"}</Button></div>
       </form>
     </Sheet>
   );

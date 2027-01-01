@@ -1,10 +1,11 @@
-import { tabOf, machineAddress } from "../../shared/classify.ts";
+import { landing, tabOf, machineAddress } from "../../shared/classify.ts";
 import { openBytes, sealBytes } from "../../shared/crypto.ts";
 import type { Body, Category, Folder, FolderState, Header, Role, SyncResult } from "../../shared/types.ts";
 import * as idb from "./idb.ts";
 import { cacheKey, session, vault } from "./session.ts";
 import { noted } from "./noted.ts";
 import { createStore } from "./store.ts";
+import { hasTab } from "./tabs.ts";
 
 /**
  * Every message this device knows about, in memory, so that nothing the person does waits for a
@@ -26,10 +27,12 @@ export type Thread = {
   starred: boolean;
   files: number;
   cat: Category;
+  /** What it is, when the tab for that is turned off and `cat` is the next best. */
+  kind: Category;
   roles: Set<string>;
 };
 
-type AccountIndex = { folders: Folder[]; states: Record<string, FolderState>; done: Record<string, boolean>; listed: number };
+type AccountIndex = { folders: Folder[]; states: Record<string, FolderState>; done: Record<string, boolean>; listed: number; /** Mail without a preview was asked about again, from today back to here. */ looked?: number };
 
 const byId = new Map<string, Msg>();
 const byUid = new Map<string, Map<number, Msg>>();
@@ -115,7 +118,7 @@ const own = new Map<string, Set<string>>();
 export const wroteIt = (m: Pick<Msg, "acc" | "from">): boolean => own.get(m.acc)?.has(m.from.email.toLowerCase()) ?? false;
 
 let rules = new Map<string, Category>();
-let promos = true;
+let has = (_: Category): boolean => true;
 
 function categorise(msgs: Msg[], inbound: Msg | null): Category {
   if (!inbound) return "important";
@@ -123,10 +126,11 @@ function categorise(msgs: Msg[], inbound: Msg | null): Category {
   const rule = rules.get(email) ?? rules.get(email.slice(email.indexOf("@")));
   if (rule) return rule;
   const sorted = noted(inbound)?.c;
-  if (sorted) return sorted === "promo" && !promos ? "news" : sorted;
-  if (known.has(email) || msgs.some((m) => mine.has(m.from.email.toLowerCase()) && !m.draft)) return "important";
+  if (sorted) return sorted;
+  if (msgs.some((m) => mine.has(m.from.email.toLowerCase()) && !m.draft)) return "important";
   const tab = tabOf(inbound);
-  return tab === "promo" && !promos ? "news" : tab;
+  // A shop that got a question once still sends its receipts and offers.
+  return known.has(email) && tab !== "money" && tab !== "promo" ? "important" : tab;
 }
 
 /** Rebuild only the conversations that changed. */
@@ -154,7 +158,8 @@ function settle(): void {
       if (!m.draft) last = m;
       if (!m.draft && !wroteIt(m)) inbound = m;
     }
-    threads.set(tid, { id: tid, acc: last.acc, msgs, last, inbound, date: last.date, unread, starred, files, cat: categorise(msgs, inbound), roles });
+    const kind = categorise(msgs, inbound);
+    threads.set(tid, { id: tid, acc: last.acc, msgs, last, inbound, date: last.date, unread, starred, files, kind, cat: inbound ? landing(kind, inbound.subject, has) : kind, roles });
   }
   stale.clear();
 }
@@ -167,8 +172,11 @@ export function refreshRules(): void {
     mine.add(a.auth.user.toLowerCase());
     own.set(a.id, new Set([a.email.toLowerCase(), a.auth.user.toLowerCase()]));
   }
-  promos = vault().settings.promos !== false;
-  rules = new Map(vault().rules.map((r) => [r.id, r.promo && promos ? "promo" : r.cat]));
+  const v = vault();
+  const on = new Set((["important", "other", "news", "promo", "money", "social"] as Category[]).filter((c) => hasTab(v, c)));
+  // Important and Other always take mail, even for somebody who only looks at All.
+  has = (c) => c === "important" || on.has(c) || (c === "other" && hasTab(v, "all"));
+  rules = new Map(v.rules.map((r) => [r.id, r.tab ?? (r.promo ? "promo" : r.cat)]));
   for (const tid of threadMsgs.keys()) stale.add(tid);
   bump();
 }
@@ -190,6 +198,9 @@ function mark(acc: string, mid?: string): void {
   if (mid !== undefined) set.add(bucketOf(mid));
   schedulePersist();
 }
+
+/** Something in an account's index changed. */
+export const touch = (acc: string): void => mark(acc);
 
 const uidKey = (acc: string, path: string) => `${acc}|${path}`;
 
@@ -235,12 +246,17 @@ function insert(acc: string, h: Header, at: Record<string, number>): Msg {
 
 /** Mail this old is mail whose date got lost. */
 const LOST = Date.UTC(1985, 0);
+/** A preview line full of tags, from before Koel saw through senders who call a page plain text. */
+const CODED = /^\s*<(!doctype html|html|head|body|meta|style|table|div|p|br|center|span|font)\b/i;
+type Spot = { m: Msg; path: string; uid: number };
+const spots = (acc: string, test: (m: Msg) => boolean): Spot[] => [...byId.values()].flatMap((m) => {
+  const at = m.acc === acc && test(m) ? Object.entries(m.at).find(([, uid]) => uid) : undefined;
+  return at ? [{ m, path: at[0], uid: at[1] }] : [];
+});
 /** Messages without a proper date, and where they are. */
-export function undated(acc: string): { m: Msg; path: string; uid: number }[] {
-  const out: { m: Msg; path: string; uid: number }[] = [];
-  for (const m of byId.values()) if (m.acc === acc && m.date < LOST) { const at = Object.entries(m.at).find(([, uid]) => uid); if (at) out.push({ m, path: at[0], uid: at[1] }); }
-  return out;
-}
+export const undated = (acc: string): Spot[] => spots(acc, (m) => m.date < LOST);
+/** Messages without a preview line, newest first. Some were loaded before Koel knew to look further down for it. */
+export const unpreviewed = (acc: string): Spot[] => spots(acc, (m) => (!m.snippet || CODED.test(m.snippet)) && !m.draft && m.date < (index(acc).looked ?? Infinity)).sort((a, b) => b.m.date - a.m.date);
 
 export function upsert(acc: string, path: string, headers: Header[]): Msg[] {
   const fresh: Msg[] = [];
@@ -253,7 +269,7 @@ export function upsert(acc: string, path: string, headers: Header[]): Msg[] {
         have.starred = h.starred;
         have.answered = h.answered;
       }
-      if (!have.snippet) have.snippet = h.snippet;
+      if (!have.snippet || CODED.test(have.snippet)) have.snippet = h.snippet;
       // It came without a date once. Now there is one.
       if (have.date < LOST && h.date > LOST) have.date = h.date;
       stale.add(have.tid);

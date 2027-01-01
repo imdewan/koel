@@ -99,9 +99,12 @@ export function htmlToText(html: string, links = true): string {
     .trim();
 }
 
+/** A page, although the sender calls it plain text. */
+const CODED = /^\s*<(!doctype html|!--|html|head|body|meta|style|table|div|p|br|center|span|font|b|strong)\b[^>]*>/i;
+
 /** One line for the list: no quoted history, no markup, no invisible padding newsletters add. */
 export function makeSnippet(raw: string, isHtml: boolean): string {
-  let text = isHtml ? htmlToText(raw, false) : decodeEntities(raw);
+  let text = isHtml || CODED.test(raw) ? htmlToText(raw, false) : decodeEntities(raw);
   text = text
     .replace(/^>.*$/gm, "")
     .replace(/^On .{8,120} wrote:\s*$/gm, "")
@@ -110,6 +113,8 @@ export function makeSnippet(raw: string, isHtml: boolean): string {
     .replace(/[-_=*~]{4,}/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+  // What senders leave in the plain version when they only care about the other one.
+  if (!isHtml && text.length < 220 && /^default email text body$|\b(requires?|needs?|enable|does not support|doesn'?t support|cannot display|unable to (view|display)|(view|read|see|open) (this|the)( \w+)? ?(e-?mail|message|newsletter)?( \w+){0,3}) (an? )?html\b/i.test(text)) return "";
   return text.slice(0, 180);
 }
 

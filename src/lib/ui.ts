@@ -2,6 +2,7 @@ import type { Shown } from "./files.ts";
 import type { Account, Vault } from "../../shared/types.ts";
 import { session, vault } from "./session.ts";
 import { createStore } from "./store.ts";
+import { firstTab } from "./tabs.ts";
 
 /** What is on screen. Nothing here is saved except the few things listed in `KEEP`. */
 
@@ -29,7 +30,7 @@ export type Overlay =
   | { kind: "files"; files: Shown[]; at: number }
   | { kind: "separate" }
   | { kind: "delete-profile"; id: string }
-  | { kind: "split" }
+  | { kind: "split"; id?: string }
   | { kind: "sign-out" }
   | { kind: "tag"; threads: string[] }
   | { kind: "ai-sort"; run: () => void }
@@ -91,7 +92,9 @@ export const ui = createStore<Ui>({
  * With a single profile there is nothing to keep apart. Koel then goes by account: profiles are not
  * mentioned anywhere, and the accounts take their place in the sidebar, the menus and on the keys.
  */
-export const alone = (v = vault()): boolean => v.profiles.length < 2;
+export const alone = (v = vault()): boolean => v.profiles.length < 2 || !!v.settings.byAccount;
+/** The profile to be in for something that belongs to `id`. Nobody is in one while accounts stand in for them. */
+export const homeOf = (id: string | null | undefined, v = vault()): string | null => (v.profiles.length < 2 ? (v.profiles[0]?.id ?? null) : v.settings.byAccount ? null : (id ?? null));
 
 /** The name behind an address: of its own account, or else of the first account that has one. */
 export const nameFrom = (accounts: Account[], email: string): string => {
@@ -110,10 +113,10 @@ export function restoreUi(): void {
   try {
     const kept = JSON.parse(localStorage.getItem(KEEP) ?? "{}") as Partial<Ui>;
     const profiles = vault().profiles;
-    const profileId = profiles.some((p) => p.id === kept.profileId) ? kept.profileId! : profiles.length === 1 ? profiles[0].id : kept.profileId === null ? null : (profiles[0]?.id ?? null);
-    ui.set({ profileId, sidebar: !narrow() && (wideSidebar = kept.sidebar ?? true), view: { kind: "inbox" }, split: "important", open: null, focus: null, selected: new Set(), accountId: alone() && vault().accounts.some((a) => a.id === kept.accountId) ? kept.accountId! : null, settings: null, overlay: null, filter: "all" });
+    const profileId = homeOf(profiles.some((p) => p.id === kept.profileId) ? kept.profileId! : kept.profileId === null ? null : (profiles[0]?.id ?? null));
+    ui.set({ profileId, sidebar: !narrow() && (wideSidebar = kept.sidebar ?? true), view: { kind: "inbox" }, split: firstTab(profileId), open: null, focus: null, selected: new Set(), accountId: alone() && vault().accounts.some((a) => a.id === kept.accountId) ? kept.accountId! : null, settings: null, overlay: null, filter: "all" });
   } catch {
-    ui.set({ profileId: vault().profiles[0]?.id ?? null });
+    ui.set({ profileId: homeOf(vault().profiles[0]?.id) });
   }
 }
 ui.subscribe(() => {
@@ -145,4 +148,4 @@ export function toast(text: string, options: { undo?: () => void; ms?: number; t
 export const dismiss = (id: number): void => ui.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
 
 export const go = (view: View, extra: Partial<Ui> = {}): void =>
-  ui.set({ view, open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all", ...(view.kind === "inbox" ? {} : { split: "important" }), ...extra });
+  ui.set({ view, open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all", ...(view.kind === "inbox" && ui.get().view.kind === "inbox" ? {} : { split: firstTab(ui.get().profileId) }), ...extra });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { machineAddress } from "../shared/classify.ts";
 import { escapeHtml, markdownToHtml } from "../shared/markdown.ts";
+import { makeSnippet } from "../server/mail/text.ts";
 import { parseQuery } from "../shared/query.ts";
 import { emptyVault, type Vault } from "../shared/types.ts";
 import { CLAIM_LIFE, mergeVaults, normaliseVault } from "../shared/vault.ts";
@@ -103,4 +104,12 @@ test("text from agents and snippets cannot carry code", () => {
 test("addresses nobody writes to are not suggested, people's are", () => {
   for (const a of ["1axdpe765855-maya=example.com@bounce.shop.com", "no-reply@shop.com", "bounces+123@list.org", "account.noreply@shop.com", "mailer-daemon@example.com", `${"x".repeat(41)}@shop.com`]) assert.equal(machineAddress(a), true, a);
   for (const a of ["maya.okafor@example.com", "theo+work@example.com", "support@koel.email", "reply.all.fan@example.com"]) assert.equal(machineAddress(a), false, a);
+});
+
+test("the preview line never shows code or a sender's stand-in text", () => {
+  const page = "<html> <head></head> <body> <p>Dear Member,</p> <p>Your statement for October is ready.</p></body></html>";
+  assert.equal(makeSnippet(page, false), "Dear Member, Your statement for October is ready.", "a page sent as plain text");
+  assert.equal(makeSnippet(page, true), "Dear Member, Your statement for October is ready.");
+  assert.equal(makeSnippet("Your email client does not support HTML.", false), "");
+  assert.equal(makeSnippet("Use <b> for bold, and a < b holds.", false), "Use <b> for bold, and a < b holds.", "talk about code stays as it was written");
 });

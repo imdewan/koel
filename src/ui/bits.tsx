@@ -74,6 +74,11 @@ export function Face({ email, size = 20, look = true, auth }: { email: string; s
   );
 }
 
+/** One account, or the first few of several on one small tile. */
+export function Faces({ of }: { of: string[] }) {
+  return of.length === 1 ? <Face email={of[0]} size={16} /> : <span className="all-face small">{of.slice(0, 4).map((e) => <Face key={e} email={e} size={7} look={false} />)}</span>;
+}
+
 /** The check mark next to a sender who has proven who they are. It says why when pointed at or pressed. */
 export function Verified({ email, auth, size = 15 }: { email: string; auth?: "pass" | "fail"; size?: number }) {
   const proof = proofOf(email, auth, usePicture(email));

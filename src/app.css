@@ -149,7 +149,10 @@ kbd { font: 500 10.5px/1 "Geist Mono", ui-monospace, monospace; min-width: 17px;
 .all-face { width: 22px; height: 22px; display: grid; grid-template-columns: 10px 10px; gap: 2px; align-content: center; justify-content: center; }
 .all-face .tile { border-radius: 2px; }
 .all-face.small { flex: none; width: 16px; height: 16px; grid-template-columns: 7px 7px; }
-.navs.accounts.first { margin: -4px 0 14px; }
+.navs.who { padding: 0 0 14px; }
+.who .nav { height: 34px; box-shadow: inset 0 0 0 1px var(--line); color: var(--text); }
+.who .nav[data-held] { background: var(--active); }
+.who .warn + .icon, .who .dots + .icon { margin-left: 0; }
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
 .sorting { display: grid; gap: 4px; }
 .sorting li { display: flex; align-items: center; gap: 10px; min-height: 36px; }
@@ -225,7 +228,11 @@ button.nav-head { padding-right: 8px; }
 .row:hover .pick i, .picked .pick i { width: 15px; height: 15px; border-radius: 4px; background: var(--bg); box-shadow: inset 0 0 0 1.3px var(--line-strong); }
 .picked .pick i { background: var(--solid) !important; color: var(--solid-text); box-shadow: none; }
 .from { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 14px; }
-.from .tile { border-radius: 3px; }
+.from .tile, .from .face-pic > img { border-radius: 4px; }
+/* Which inbox a mail is in. Round and small, so that nobody takes it for the sender. */
+.kept { display: inline-flex; opacity: .75; }
+.kept .face-pic > *, .kept .tile { border-radius: 50% !important; }
+.row:hover .kept { opacity: 1; }
 .names { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .what { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; overflow: hidden; font-size: 14px; }
 .subject { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
@@ -566,6 +573,10 @@ textarea { width: 100%; padding: 10px 12px; border: 0; border-radius: 9px; box-s
 .row-setting > span:first-child { display: grid; gap: 1px; min-width: 0; }
 .row-setting b { font-weight: 500; }
 .row-setting small { overflow-wrap: anywhere; }
+.tab-row.hidden b { color: var(--soft); font-weight: 450; }
+.tab-row .tools { gap: 2px; align-items: center; }
+.cards + .row-setting { margin-top: 12px; border-top: 0; }
+.tab-row .switch-only { margin-left: 8px; }
 .row-setting input[role="switch"], .rule-line input[role="switch"], .switch-only input { position: absolute; opacity: 0; pointer-events: none; }
 .switch { flex: none; width: 34px; height: 20px; border-radius: 10px; background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--faint); position: relative; transition: background .16s, box-shadow .16s; display: block; }
 .switch::after { content: ""; position: absolute; left: 4px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--faint); transition: transform .2s var(--out), background .16s; }
@@ -776,6 +787,7 @@ input[type="time"] { height: 30px; padding: 0 8px; border: 0; border-radius: 7px
 .menu-title { padding: 5px 9px 6px; color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-item { display: flex; align-items: center; gap: 9px; height: 29px; padding: 0 8px 0 9px; border-radius: 7px; color: var(--text); font-size: 13px; white-space: nowrap; }
 .menu-item > .icon { color: var(--faint); }
+.menu:has(.face-pic) .menu-item > .icon:first-child { margin: 0 1px; }
 .menu-item.on { background: var(--active); }
 .menu-item.on > .icon { color: var(--text); }
 .menu-item.on kbd { background: var(--line-strong); }

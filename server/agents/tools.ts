@@ -76,7 +76,7 @@ const toAddress = (s: string): Address => {
   return m ? { name: m[1].trim(), email: m[2] } : { name: "", email: s.trim() };
 };
 
-const category = (h: Header): string => { const tab = tabOf(h); return tab === "promo" ? "promotions" : tab; };
+const category = (h: Header): string => { const tab = tabOf(h); return tab === "promo" ? "promotions" : tab === "money" ? "transactions" : tab; };
 function brief(a: Account, path: string, h: Header) {
   return {
     id: makeId(a, path, h.uid),
@@ -249,7 +249,7 @@ export const TOOLS: Tool[] = [
       properties: {
         folder: { type: "string", enum: ["inbox", "sent", "drafts", "archive", "trash", "junk"], default: "inbox" },
         unread_only: { type: "boolean" },
-        category: { type: "string", enum: ["important", "other", "news", "promotions"], description: "important: written by people. other: automated. news: newsletters and lists. promotions: offers and marketing." },
+        category: { type: "string", enum: ["important", "other", "news", "promotions", "transactions", "social"], description: "important: written by people, or waiting for an answer. transactions: receipts, orders, bills and the bank. social: social networks. news: newsletters and lists. promotions: offers and marketing. other: the remaining automated mail." },
         limit: { type: "integer", minimum: 1, maximum: 100, default: 25 },
         ...WHERE,
       },

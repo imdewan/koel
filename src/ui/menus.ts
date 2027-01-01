@@ -1,9 +1,9 @@
-import type { AttachmentInfo, Profile, Category } from "../../shared/types.ts";
+import type { AttachmentInfo, Profile } from "../../shared/types.ts";
 import { aiShown, summarize, withAi } from "../lib/ai.ts";
 import { markAllRead, markDone, remind, returnToInbox, sortSender, spam, toggleRead, toggleStar, trash, unsubscribe } from "../lib/actions.ts";
 import { deleteTag, setTag } from "../lib/automate.ts";
 import { composeTo } from "../lib/boot.ts";
-import { act, answer, command, openThread, runCommand, sortedProfiles, switchProfile, titleOf, toggleSelect } from "../lib/commands.ts";
+import { act, answer, command, openThread, runCommand, sortedAccounts, sortedProfiles, switchAccount, switchProfile, titleOf, toggleSelect } from "../lib/commands.ts";
 import { saveFile, showFile } from "../lib/files.ts";
 import { allThreads, bodyNow, isMine, message, thread, type Thread } from "../lib/mailbox.ts";
 import { tagsOf } from "../lib/noted.ts";
@@ -11,8 +11,9 @@ import { htmlToPlain, newMessage } from "../lib/outbox.ts";
 import { session, update, vault } from "../lib/session.ts";
 import { setup } from "../lib/setup.ts";
 import { syncAccount, syncAll } from "../lib/sync.ts";
-import { go, toast, ui } from "../lib/ui.ts";
-import { builtIn, listing } from "../lib/view.ts";
+import { go, narrow, toast, ui } from "../lib/ui.ts";
+import { firstTab, isOn, moveTab, placesFor, setTabs, showTab, tabName, tabsFor } from "../lib/tabs.ts";
+import { listing, unreadByAccount } from "../lib/view.ts";
 import { fullDate, presets } from "../lib/when.ts";
 import type { IconName } from "./icons.tsx";
 import { type MenuContent, type MenuEntry, type MenuItem, openMenu } from "./Menu.tsx";
@@ -51,7 +52,7 @@ function threadMenu(id: string): MenuContent | null {
   const crowd = new Set([t.last.from, ...t.last.to, ...t.last.cc].filter((a) => !isMine(a.email)).map((a) => a.email.toLowerCase())).size > 1;
   const starred = all.every((x) => x.starred);
   const unread = all.some((x) => x.unread);
-  const tabs = builtIn(vault()).map((b): MenuItem => ({ label: b.name, checked: t.cat === b.id, run: () => sortSender(sender!.email, b.id as Category) }));
+  const tabs = placesFor(vault()).map((b): MenuItem => ({ label: b.name, checked: t.cat === b.id, run: () => sortSender(sender!.email, b.id) }));
   return {
     title: many ? `${ids.length} conversations` : undefined,
     items: [
@@ -187,6 +188,30 @@ export const openLogin = (el: HTMLElement): void => {
   openMenu(loginMenu(), r.left, r.top - 4, el);
 };
 
+/** Every account, how much is unread in each, and the way to add one. */
+export function openAccounts(el: HTMLElement): void {
+  const { accountId, syncing } = ui.get();
+  const accounts = sortedAccounts();
+  const unread = unreadByAccount(true);
+  const many = accounts.length > 1;
+  const picked = (run: () => void) => () => { run(); if (narrow()) ui.set({ sidebar: false }); };
+  const number = (n: number) => (n ? n.toLocaleString() : undefined);
+  const r = el.getBoundingClientRect();
+  openMenu({
+    width: r.width,
+    items: [
+      ...(many ? [{ label: "All accounts", faces: accounts.map((a) => a.email), detail: number(Object.values(unread).reduce((a, b) => a + b, 0)), checked: !accountId, keys: "ctrl+0", run: picked(() => switchAccount(null)) } as MenuItem] : []),
+      ...accounts.map((a, i): MenuItem => {
+        const broken = !!syncing[a.id] && syncing[a.id] !== "busy";
+        return { label: a.email, faces: [a.email], detail: broken ? "Fix" : number(unread[a.id] ?? 0), checked: many ? accountId === a.id : undefined, keys: many && i < 9 ? `ctrl+${i + 1}` : undefined, run: picked(() => (broken ? ui.set({ settings: "accounts", overlay: null }) : switchAccount(many ? a.id : null))) };
+      }),
+      null,
+      { ...row("add-account", "plus"), label: "Add an account" } as MenuItem,
+      { label: "Account settings", icon: "settings", run: picked(() => ui.set({ settings: "accounts", overlay: null })) },
+    ],
+  }, r.left, r.bottom + 4, el);
+}
+
 function profileMenu(id: string): MenuContent {
   const p = vault().profiles.find((x) => x.id === id);
   const accounts = new Set(vault().accounts.filter((a) => !p || a.profileId === p.id).map((a) => a.id));
@@ -220,17 +245,32 @@ function profileMenu(id: string): MenuContent {
 function tabMenu(id: string): MenuContent {
   const own = vault().splits.find((x) => x.id === id);
   const ids = listing({ ...ui.get(), split: id, filter: "all" }).threads.filter((t) => t.unread).map((t) => t.id);
+  const { profileId } = ui.get();
+  const here = tabsFor(vault(), profileId).map((t) => t.id);
+  const at = here.indexOf(id);
+  const hide = () => {
+    const name = tabName(id);
+    showTab(id, false);
+    toast(`${name} is hidden. Its mail is still in the inbox.`, { undo: () => showTab(id, true) });
+  };
   const drop = () => {
     const kept = structuredClone(own!);
     update((v) => { v.gone[id] = Date.now(); v.splits = v.splits.filter((x) => x.id !== id); });
-    if (ui.get().split === id) ui.set({ split: "important" });
+    if (ui.get().split === id) ui.set({ split: firstTab(ui.get().profileId) });
     toast(`${kept.name} is removed. Its mail is still here.`, { undo: () => update((v) => { delete v.gone[id]; v.splits.push({ ...kept, t: Date.now() }); }) });
   };
   return {
     items: [
       { label: "Mark all read", icon: "done", detail: ids.length ? String(ids.length) : undefined, run: () => markAllRead(ids) },
       null,
+      { label: "Open this tab first", checked: firstTab(profileId) === id, run: () => setTabs({ first: id }) },
+      { label: own ? "Edit tab" : "Rename", icon: "draft", run: () => ui.set({ overlay: { kind: "split", id } }) },
+      ...(at > 0 ? [{ label: "Move left", icon: "back", run: () => moveTab(id, -1, here) } as MenuItem] : []),
+      ...(at < here.length - 1 ? [{ label: "Move right", icon: "next", run: () => moveTab(id, 1, here) } as MenuItem] : []),
+      ...(here.length > 1 && (id !== "important" || isOn(vault(), "all")) ? [{ label: "Hide tab", icon: "eye", run: hide } as MenuItem] : []),
+      null,
       row("new-split", "plus"),
+      { label: "Tab settings", icon: "settings", run: () => ui.set({ settings: "profiles", overlay: null }) },
       ...(own ? [{ label: "Remove tab", icon: "trash", run: drop } as MenuItem] : []),
     ],
   };

@@ -67,6 +67,8 @@ export type Profile = {
 export type Snippet = { id: Id; name: string; subject?: string; body: string; t: number };
 
 /** A custom tab across the top of the inbox. `query` uses the search syntax. */
+/** Koel's own tabs go by their category, or "all". Tabs somebody made go by their id. */
+export type TabSettings = { first?: Id; order?: Id[]; show?: Record<string, boolean>; names?: Record<string, string> };
 export type Split = { id: Id; profileId: Id | null; name: string; query: string; order: number; t: number };
 
 export type Reminder = {
@@ -115,7 +117,7 @@ export type Scheduled = {
  * Always sort a sender into one tab. Promotions are kept as news with a mark on top, so that a copy of Koel
  * from before there were promotions still shows their mail somewhere.
  */
-export type SenderRule = { id: string; cat: Sorted; promo?: true; t: number };
+export type SenderRule = { id: string; cat: Sorted; promo?: true; tab?: "money" | "social"; t: number };
 
 /** A word on a conversation. `what` says in plain words which mail belongs, and then AI can look for it. */
 export type Tag = {
@@ -184,8 +186,12 @@ export type Settings = {
   /** Koel is dark unless someone turns this on. The system setting is not followed. */
   light: boolean;
   t: number;
-  /** Offers and marketing get a tab of their own. Left out means yes. */
+  /** Offers and marketing get a tab of their own. Left out means yes. Asked only when `tabs` does not say. */
   promos?: boolean;
+  /** How the tabs of the inbox look. Whatever is left out is as Koel made it. */
+  tabs?: TabSettings;
+  /** Go by account in the sidebar and on the keys, although there are profiles. */
+  byAccount?: boolean;
   /** Look up pictures for the people who write. */
   pictures: boolean;
   /** AI help sends the text of a message to Google's Gemini, so it waits for a yes. */
@@ -224,8 +230,8 @@ export type Vault = {
 export type Role = "inbox" | "archive" | "all" | "sent" | "drafts" | "trash" | "junk";
 /** How the server sorts a message on arrival. */
 export type Sorted = "important" | "other" | "news";
-/** The tab it ends up in. Promotions are picked out on the device. */
-export type Category = Sorted | "promo";
+/** The tab it ends up in, worked out on the device. Money is called Transactions. */
+export type Category = Sorted | "promo" | "money" | "social";
 
 export type Folder = { path: string; name: string; role?: Role };
 

@@ -8,6 +8,7 @@ import { jot, type Jot, noted } from "./noted.ts";
 import { draftReply } from "./outbox.ts";
 import { commit, pull, session, update, vault } from "./session.ts";
 import { createStore } from "./store.ts";
+import { placesFor } from "./tabs.ts";
 import { ui } from "./ui.ts";
 
 /**
@@ -50,7 +51,7 @@ export async function judge(msgs: Msg[], labels: Pick<Label, "name" | "what" | "
   for (let i = 0; i < msgs.length; i += BATCH) {
     const part = msgs.slice(i, i + BATCH);
     await settle(part, 5000);
-    const { data } = await ask<AiSorted>("sort", { mails: part.map(asMail), labels: labels.map(({ name, what, yes, no }) => ({ name, what, yes, no })), tabs }, signal);
+    const { data } = await ask<AiSorted>("sort", { mails: part.map(asMail), labels: labels.map(({ name, what, yes, no }) => ({ name, what, yes, no })), tabs: tabs && placesFor(vault()).map((t) => t.id) }, signal);
     for (const v of data.mails) out[i + v.n - 1] = v;
   }
   return out;

@@ -1,7 +1,7 @@
 import { ACTS, type Sketch } from "../../shared/automations.ts";
 import type { Account, AiDigest, AiPlan, AiStep, Automation, Category, Settings } from "../../shared/types.ts";
 import { newId } from "../../shared/types.ts";
-import { markAllRead, markDone, moveTo, remind, returnToInbox, setStar, setUnread, sortSender, spam, TAB, trash, undoable, unsubscribe } from "./actions.ts";
+import { markAllRead, markDone, moveTo, remind, returnToInbox, setStar, setUnread, sortSender, spam, trash, undoable, unsubscribe } from "./actions.ts";
 import { aiReady, answerFrom, ask, mailFor, ranges, rewrite, said, settle, sumUp, write } from "./ai.ts";
 import { building, deleteRule, deleteTag, judge, ruleFrom, saveRule, setTag, tagNamed, withSorting } from "./automate.ts";
 import { caps, commands, folderCommands, runCommand, titleOf } from "./commands.ts";
@@ -11,6 +11,7 @@ import { compose, type Draft, htmlToPlain, newMessage, patchDraft, reply, send, 
 import { compile } from "./search.ts";
 import { session, update, vault } from "./session.ts";
 import { createStore } from "./store.ts";
+import { placesFor } from "./tabs.ts";
 import { narrow, ui } from "./ui.ts";
 import { asHtml } from "./words.ts";
 import { fullDate } from "./when.ts";
@@ -534,12 +535,12 @@ function sendersLike(name: string): { name: string; email: string }[] {
   return [...out.values()].slice(0, 20);
 }
 function sorting(s: AiStep, r: Run): void {
-  const tab = (Object.entries(TAB) as [Category, string][]).find(([id, name]) => s.what && (name.toLowerCase().startsWith(s.what.toLowerCase().replace(/\s*tab$/, "").slice(0, 5)) || id === s.what.toLowerCase()));
+  const tab = placesFor(vault()).map(({ id, name }) => [id, name] as [Category, string]).find(([id, name]) => s.what && (name.toLowerCase().startsWith(s.what.toLowerCase().replace(/\s*tab$/, "").slice(0, 5)) || id === s.what.toLowerCase()));
   const who = s.to ? sendersLike(s.to) : threadsOf(s.here ? onScreen() : s.same ? last : []).flatMap((t) => (t.inbound ? [t.inbound.from] : []));
   if (!who.length) return add(r, { kind: "text", text: s.to ? `I can't find any mail from ${s.to}.` : "Whose mail? Open one, or tell me the name." });
   const all = [...new Map(who.map((w) => [w.email.toLowerCase(), w])).values()];
   const label = all.length === 1 ? all[0].name || all[0].email : s.to || `${all.length} senders`;
-  if (!tab) return add(r, { kind: "ask", question: `Where should mail from ${label} go?`, options: Object.values(TAB).map((what) => ({ label: what, run: () => again(r.turn, { ...s, what }) })) });
+  if (!tab) return add(r, { kind: "ask", question: `Where should mail from ${label} go?`, options: placesFor(vault()).map(({ name: what }) => ({ label: what, run: () => again(r.turn, { ...s, what }) })) });
   careful(r, `Always put mail from ${label} in ${tab[1]}?`, "Always", false, () => ({ text: `Mail from ${label} goes to ${tab[1]} from now on.`, ...(all.length > 1 ? { note: `${all.length} addresses` } : {}), undo: undoable(() => all.forEach((w) => sortSender(w.email, tab[0]))) }));
 }
 
@@ -652,7 +653,7 @@ async function plan(text: string, r: Run): Promise<void> {
   const all = places();
   const { data } = await ask<AiPlan>("plan", {
     say: text, before: history(r.turn), style, scope: placeName(), ranges: ranges(), tags: v.tags.map((t) => ({ name: t.name })), here: onScreen().length,
-    rules: v.automations.map((a) => ({ name: a.name, on: a.on })), places: all.map(({ id, name }) => ({ id, name })), tabs: Object.values(TAB).map((name) => ({ name })),
+    rules: v.automations.map((a) => ({ name: a.name, on: a.on })), places: all.map(({ id, name }) => ({ id, name })), tabs: placesFor(v).map(({ name }) => ({ name })),
     accounts: accountsHere().map((a) => ({ email: a.email, unread: counts.get(a.id) ?? 0, ...(v.profiles.length > 1 ? { profile: v.profiles.find((p) => p.id === a.profileId)?.name } : {}) })),
   }, r.signal);
   style = data.style;

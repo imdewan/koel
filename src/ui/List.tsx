@@ -8,7 +8,8 @@ import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { loadMore, searchServers, warm } from "../lib/sync.ts";
 import { alone, go, scope, ui, type View } from "../lib/ui.ts";
-import { listing, tabsFor, viewTitle } from "../lib/view.ts";
+import { tabsFor } from "../lib/tabs.ts";
+import { listing, viewTitle } from "../lib/view.ts";
 import { fullDate, shortDate } from "../lib/when.ts";
 import { Button, cx, Dots, Face, Tool, useMedia } from "./bits.tsx";
 import { type Look, ProfileFace } from "./Look.tsx";
@@ -55,7 +56,7 @@ const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, 
           <i>{selected && <Icon name="done" size={12} />}</i>
         </button>
         <span className="from">
-          {typeof mark === "string" ? <Face email={mark} size={14} /> : mark && <ProfileFace of={mark} size={14} />}
+          <Face email={(sent ? t.last.to[0]?.email : lead.from.email) ?? ""} size={18} auth={sent ? undefined : lead.auth} />
           <span className="names">{who(t, sent)}</span>
           {t.msgs.length > 1 && <span className="n">{t.msgs.length}</span>}
         </span>
@@ -68,6 +69,7 @@ const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, 
           <TagChips t={t} />
           {t.starred && <Icon name="star" size={13} fill />}
           {t.files > 0 && <Icon name="attach" size={13} />}
+          {mark && <span className="kept" title={`In ${typeof mark === "string" ? mark : mark.name}`}>{typeof mark === "string" ? <Face email={mark} size={14} /> : <ProfileFace of={mark} size={14} />}</span>}
           {due ? <span className="due"><Icon name="clock" size={12} />{shortDate(due)}</span> : <time dateTime={new Date(lead.date).toISOString()}>{shortDate(lead.date)}</time>}
         </span>
         <span className="quick" onClick={(e) => e.stopPropagation()}>
@@ -339,7 +341,7 @@ function Tabs() {
       {tabs.map((t) => (
         <button key={t.id} type="button" role="tab" data-menu="tab" data-id={t.id} aria-selected={s.split === t.id} onMouseDown={(e) => e.preventDefault()} onClick={() => ui.set({ split: t.id, open: null, focus: null, selected: new Set(), filter: "all" })}>
           {t.name}
-          {counts[t.id] ? <span className="n">{counts[t.id]}</span> : null}
+          {t.id !== "all" && counts[t.id] ? <span className="n">{counts[t.id]}</span> : null}
         </button>
       ))}
       {line.on && <i className="tab-line" style={{ transform: `translateX(${line.x}px) scaleX(${line.w})` }} />}

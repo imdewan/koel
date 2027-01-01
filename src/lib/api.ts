@@ -72,7 +72,7 @@ export type RemoteTerms = { text?: string; from?: string; to?: string; subject?:
 export type MailApi = {
   folders(a: Account): Promise<Folder[]>;
   sync(a: Account, folders: SyncRequest[]): Promise<SyncResult[]>;
-  older(a: Account, path: string, before: number, limit: number): Promise<{ headers: Header[]; done: boolean }>;
+  older(a: Account, path: string, before: number, limit: number, uids?: number[]): Promise<{ headers: Header[]; done: boolean }>;
   bodies(a: Account, path: string, uids: number[], ahead?: boolean): Promise<Body[]>;
   part(a: Account, path: string, uid: number, part: string): Promise<Blob>;
   ops(a: Account, ops: MailOp[]): Promise<MailOpResult[]>;
@@ -116,7 +116,7 @@ async function uploadLarge(message: Outgoing): Promise<Outgoing> {
 const live: MailApi = {
   folders: async (a) => (await mail<{ folders: Folder[] }>(a, "folders", {})).folders,
   sync: async (a, folders) => (await mail<{ results: SyncResult[] }>(a, "sync", { folders })).results,
-  older: (a, path, before, limit) => mail(a, "older", { path, before, limit }),
+  older: (a, path, before, limit, uids) => mail(a, "older", { path, before, limit, uids }),
   bodies: async (a, path, uids, ahead) => (await mail<{ bodies: Body[] }>(a, "bodies", { path, uids, ahead })).bodies,
   part: async (a, path, uid, part) => (await request("POST", "/api/mail/part", { access: accessOf(a), path, uid, part })).blob(),
   ops: async (a, ops) => (await mail<{ results: MailOpResult[] }>(a, "ops", { ops })).results,

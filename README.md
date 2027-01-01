@@ -51,7 +51,8 @@
 - **Attachments open in Koel.** PDF, Word, Excel, PowerPoint, pictures, sound, video and text, all on your device.
 - **Keyboard first.** <kbd>⌘</kbd> <kbd>K</kbd> does everything, <kbd>?</kbd> lists the rest, and undo works on every action, even Send.
 - **Fast.** Mail is kept encrypted on your device, so nothing waits for a server.
-- **The rest.** Tabs for important mail, other mail, news and promotions, search with `OR`, snippets, one-press unsubscribe, right-click menus, offline use, dark and light.
+- **Sorted tabs.** Important, Other, News and Promotions, plus All. Transactions and Social are there if you want them. Hide, rename and reorder them, and choose which one opens first.
+- **The rest.** Search with `OR`, snippets, one-press unsubscribe, right-click menus, offline use, dark and light.
 
 | With 20,000 messages | Time |
 | --- | --- |

@@ -3,23 +3,21 @@ import { allThreads, mailbox, type Thread } from "./mailbox.ts";
 import { tagsOf } from "./noted.ts";
 import { compile } from "./search.ts";
 import { session, vault } from "./session.ts";
+import { firstTab, splitsFor, tabsFor } from "./tabs.ts";
 import { scope, type Ui, ui, type View } from "./ui.ts";
-
-export type Tab = { id: string; name: string };
-const BUILT_IN: Tab[] = [{ id: "important", name: "Important" }, { id: "other", name: "Other" }, { id: "news", name: "News" }, { id: "promo", name: "Promotions" }];
-/** The tabs everybody has. Promotions can be turned off, and then that mail stays in News and Other. */
-export const builtIn = (v: Vault): Tab[] => (v.settings.promos === false ? BUILT_IN.slice(0, 3) : BUILT_IN);
-
-export function splitsFor(v: Vault, profileId: string | null): Split[] {
-  return v.splits.filter((s) => !s.profileId || !profileId || s.profileId === profileId);
-}
-
-export const tabsFor = (v: Vault, profileId: string | null): Tab[] => [BUILT_IN[0], ...splitsFor(v, profileId), ...builtIn(v).slice(1)];
 
 /** Which tab an inbox conversation belongs to. The person's own splits win over the automatic ones. */
 function tabOf(t: Thread, splits: Split[]): string {
   for (const s of splits) if (compile(s.query)(t)) return s.id;
   return t.cat;
+}
+
+/** The tab to open to see this conversation: its own, or All when that one is hidden. */
+export function tabFor(t: Thread, profileId: string | null): string {
+  const v = vault();
+  const id = tabOf(t, splitsFor(v, profileId));
+  const tabs = tabsFor(v, profileId);
+  return tabs.some((x) => x.id === id) ? id : tabs.some((x) => x.id === "all") ? "all" : firstTab(profileId, v);
 }
 
 export type Listing = { threads: Thread[]; counts: Record<string, number>; totals: Record<string, number> };
@@ -66,11 +64,12 @@ export function listing(state: Ui = ui.get()): Listing {
     if (inbox) {
       tab = tabOf(t, splits);
       totals[tab] = (totals[tab] ?? 0) + 1;
+      totals.all = (totals.all ?? 0) + 1;
       if (t.unread) counts[tab] = (counts[tab] ?? 0) + 1;
     }
     let show = false;
     switch (view.kind) {
-      case "inbox": show = inbox && tab === state.split; break;
+      case "inbox": show = inbox && (state.split === "all" || tab === state.split); break;
       case "starred": show = t.starred && !t.roles.has("trash"); break;
       case "reminders": show = waiting.size > 0 && t.msgs.some((m) => waiting.has(m.id)); break;
       case "scheduled": break;

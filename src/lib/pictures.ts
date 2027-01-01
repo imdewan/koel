@@ -100,6 +100,8 @@ export function proofOf(email: string, auth: "pass" | "fail" | undefined, pic: P
   return null;
 }
 
+/** Our own mail needs nobody to look up our logo. */
+const OURS: Picture = { src: "/icon-192.png" };
 /** `look` false shows a picture that is already here, without asking for one. */
 export function usePicture(email: string, look = true): Picture | null {
   const id = email.toLowerCase();
@@ -110,5 +112,6 @@ export function usePicture(email: string, look = true): Picture | null {
     if (on && look && !own && id.includes("@") && !known.has(id)) want(id);
   }, [id, on, look, own]);
   if (own) return { src: own };
+  if (id.endsWith("@koel.email")) return OURS;
   return (on && known.get(id)?.pic) || null;
 }

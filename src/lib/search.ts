@@ -53,7 +53,7 @@ function plain(text: string): (t: Thread) => boolean {
     if (accounts && !accounts.has(t.acc)) return false;
     if (q.unread !== undefined && t.unread !== q.unread) return false;
     if (q.starred && !t.starred) return false;
-    if (q.cat && t.cat !== q.cat) return false;
+    if (q.cat && t.cat !== q.cat && t.kind !== q.cat) return false;
     if (q.tag.length) {
       const on = tagsOf(t).map((x) => x.name.toLowerCase());
       if (!q.tag.every((w) => on.some((n) => n === w || n.replace(/\s+/g, "-") === w))) return false;

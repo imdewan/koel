@@ -18,7 +18,7 @@ import { createLogin } from "./login.ts";
 import { discover } from "./mail/discover.ts";
 import { MailError } from "./mail/errors.ts";
 import { allowsPrivate } from "./mail/guard.ts";
-import { fetchBodies, fetchPart, listFolders, olderHeaders, performOps, searchMail, syncFolders } from "./mail/imap.ts";
+import { fetchBodies, fetchPart, headersByUid, listFolders, olderHeaders, performOps, searchMail, syncFolders } from "./mail/imap.ts";
 import { onceIn } from "./mail/once.ts";
 import { exchange, OAUTH, oauthClients, renewedRefresh } from "./mail/oauth-token.ts";
 import { saveDraft, sendMail, verifySmtp } from "./mail/smtp.ts";
@@ -234,6 +234,8 @@ export function createApp(options: AppOptions): Hono {
   mail.post("/older", async (c) => {
     const b = await body(c);
     const access = accessOf(b);
+    const uids = (Array.isArray(b.uids) ? b.uids : []).filter((u: unknown) => Number.isInteger(u) && (u as number) > 0).slice(0, 100);
+    if (uids.length) return reply(c, access, { headers: await headersByUid(access, cleanPath(b.path), uids, "sync"), done: false });
     return reply(c, access, await olderHeaders(access, cleanPath(b.path), Number(b.before) || 0, Math.min(500, Number(b.limit) || 200)));
   });
 

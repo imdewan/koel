@@ -3,16 +3,16 @@ import { AI_PROVIDERS, AI_SOURCES, type AiProvider, isModel } from "../../shared
 import { MIN_PASSWORD, sha256 } from "../../shared/crypto.ts";
 import { newId, type Agent, type AgentEvent, type AgentScope, type Profile, type Settings as Prefs, type Snippet } from "../../shared/types.ts";
 import { removeAccount } from "../lib/accounts.ts";
-import { TAB } from "../lib/actions.ts";
+import { everyTab, firstTab, isOn, moveTab, noteOf, setTabs, showTab, tabName } from "../lib/tabs.ts";
 import { aiHasKey, aiWho, useAi } from "../lib/ai.ts";
 import { api } from "../lib/api.ts";
 import { getUpdate, lookForUpdate } from "../lib/commands.ts";
 import { goToGoogle } from "../lib/google.ts";
 import { dissolve, hashSeed } from "../lib/dither.ts";
 import { messageCount } from "../lib/mailbox.ts";
-import { changePassword, deleteLogin, lock, newSecret, session, update, wrapForAgent } from "../lib/session.ts";
+import { changePassword, deleteLogin, lock, newSecret, session, update, vault, wrapForAgent } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
-import { alone, nameFrom, toast, ui, type Ui } from "../lib/ui.ts";
+import { alone, homeOf, nameFrom, toast, ui, type Ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
 import { Button, Choice, CopyButton, cx, Face, Field, Keys, PasswordField, Tile, Toggle, Tool } from "./bits.tsx";
 import { Automations } from "./Automations.tsx";
@@ -28,7 +28,7 @@ const PAGES: { id: Page; name: string; /** What it is called for someone without
 ];
 
 export function Settings({ page }: { page: Page }) {
-  const single = useStore(session, (s) => alone(s.vault));
+  const single = useStore(session, (s) => s.vault.profiles.length < 2);
   const off = useStore(session, (s) => s.vault.settings.ai === "off");
   const nav = useRef<HTMLElement>(null);
   // On a phone the pages are a row that scrolls sideways.
@@ -253,7 +253,13 @@ const fromTime = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5
 function Profiles() {
   const v = useStore(session, (x) => x.vault);
   const edit = (id: string, change: object) => update((x) => { const p = x.profiles.find((y) => y.id === id); if (p) Object.assign(p, change, { t: Date.now() }); });
-  const single = alone(v);
+  const single = v.profiles.length < 2;
+  const first = firstTab(null, v);
+  const byAccount = (on: boolean) => {
+    setPref({ byAccount: on });
+    const profileId = homeOf(vault().profiles[0]?.id);
+    ui.set({ profileId, accountId: null, split: firstTab(profileId), open: null, focus: null, selected: new Set() });
+  };
   const quiet = (p: Profile) => (
     <div className="quiet-hours">
       <Toggle on={!!p.quiet} onChange={(on) => edit(p.id, { quiet: on ? { from: 18 * 60, to: 9 * 60, weekends: true } : undefined })} label="Quiet hours" note={single ? "No notifications between these times." : "No notifications from this profile."} />
@@ -286,15 +292,27 @@ function Profiles() {
             );
           })}
         </div>
+        <Toggle on={!!v.settings.byAccount} onChange={byAccount} label="Go by account instead" note="The sidebar lists your accounts, as if there were no profiles. Your profiles keep their tabs and quiet hours." />
         <Button icon="plus" onClick={() => ui.set({ overlay: { kind: "profile", id: null } })}>New profile</Button>
       </Group>}
-      <Group title="Tabs" note="Koel sorts your inbox by itself. Add tabs of your own for anything else.">
-        <Toggle on={v.settings.promos !== false} onChange={(on) => { setPref({ promos: on }); if (!on && ui.get().split === "promo") ui.set({ split: "important" }); }} label="Promotions" note="Offers and marketing get a tab of their own. Turned off, they stay in News and Other." />
-        {v.splits.map((s) => (
-          <Row key={s.id} label={s.name} note={single ? s.query : `${s.query}, in ${v.profiles.find((p) => p.id === s.profileId)?.name ?? "every profile"}`}>
-            <Tool icon="trash" label="Remove tab" onClick={() => { update((x) => { x.gone[s.id] = Date.now(); x.splits = x.splits.filter((y) => y.id !== s.id); }); if (ui.get().split === s.id) ui.set({ split: "important" }); }} />
-          </Row>
-        ))}
+      <Group title="Tabs" note="Koel sorts your inbox into tabs by itself. Keep the ones you like, in the order you like. A tab you hide loses no mail.">
+        <Row label="Open first" note="The tab you see when you open the inbox."><span className="select"><select aria-label="Open first" value={first} onChange={(e) => setTabs({ first: e.target.value })}>{everyTab(v).filter((t) => t.on).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select><Icon name="down" size={10} /></span></Row>
+        {everyTab(v).map((t, i, all) => {
+          const fixed = t.id === "important" && !isOn(v, "all");
+          const place = t.own && !single ? `, in ${v.profiles.find((p) => p.id === t.own!.profileId)?.name ?? "every profile"}` : "";
+          return (
+            <div key={t.id} className={cx("row-setting tab-row", !t.on && "hidden")}>
+              <span><b>{t.name}</b><small>{t.own ? t.own.query + place : fixed ? "Always here while All is hidden." : noteOf(t.id)}</small></span>
+              <span className="tools">
+                <Tool icon="up" label={`Move ${t.name} up`} disabled={!i} onClick={() => moveTab(t.id, -1)} />
+                <Tool icon="down" label={`Move ${t.name} down`} disabled={i === all.length - 1} onClick={() => moveTab(t.id, 1)} />
+                <Tool icon="draft" label={t.own ? "Edit" : "Rename"} onClick={() => ui.set({ overlay: { kind: "split", id: t.id } })} />
+                {t.own && <Tool icon="trash" label="Remove tab" onClick={() => update((x) => { x.gone[t.id] = Date.now(); x.splits = x.splits.filter((y) => y.id !== t.id); })} />}
+                <label className="switch-only"><input type="checkbox" role="switch" aria-label={`Show ${t.name}`} checked={t.on} disabled={fixed} onChange={(e) => showTab(t.id, e.target.checked)} /><i className="switch" aria-hidden="true" /></label>
+              </span>
+            </div>
+          );
+        })}
         <Button icon="plus" onClick={() => ui.set({ overlay: { kind: "split" } })}>Add a tab</Button>
       </Group>
       {single && (
@@ -304,7 +322,7 @@ function Profiles() {
       )}
       {v.rules.length > 0 && (
         <Group title="Sorted senders" note="Mail from these addresses always goes where you said.">
-          {v.rules.map((r) => <Row key={r.id} label={r.id} note={`Always ${TAB[r.promo ? "promo" : r.cat]}`}><Tool icon="close" label="Forget this" onClick={() => update((x) => { x.gone[r.id] = Date.now(); x.rules = x.rules.filter((y) => y.id !== r.id); })} /></Row>)}
+          {v.rules.map((r) => <Row key={r.id} label={r.id} note={`Always ${tabName(r.tab ?? (r.promo ? "promo" : r.cat))}`}><Tool icon="close" label="Forget this" onClick={() => update((x) => { x.gone[r.id] = Date.now(); x.rules = x.rules.filter((y) => y.id !== r.id); })} /></Row>)}
         </Group>
       )}
     </>

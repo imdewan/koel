@@ -1,5 +1,6 @@
 import type { Vault } from "../../shared/types.ts";
-import { markAllRead, markDone, markRead, moveTo, returnToInbox, sortSender, spam, TAB, toggleRead, toggleStar, trash, undoLast, unsubscribe } from "./actions.ts";
+import { markAllRead, markDone, markRead, moveTo, returnToInbox, sortSender, spam, toggleRead, toggleStar, trash, undoLast, unsubscribe } from "./actions.ts";
+import { firstTab, hasTab, tabName, tabsFor } from "./tabs.ts";
 import { aiOff, aiShown, summarize, withAi } from "./ai.ts";
 import { closeChat, openChat } from "./chat.ts";
 import { dissolve } from "./dither.ts";
@@ -8,8 +9,8 @@ import { compose, newMessage, openDraft, reply, undoSend } from "./outbox.ts";
 import { lock, session, update, vault } from "./session.ts";
 import { setup } from "./setup.ts";
 import { syncAll, warm } from "./sync.ts";
-import { alone, go, scope, toast, ui } from "./ui.ts";
-import { keepListed, listing, tabsFor } from "./view.ts";
+import { alone, go, homeOf, scope, toast, ui } from "./ui.ts";
+import { keepListed, listing } from "./view.ts";
 
 /** Everything Koel can do, in one list. The palette, the keyboard and the buttons all read from here. */
 
@@ -129,7 +130,7 @@ const tab = (step: number): void => {
 
 export function switchProfile(id: string | null): void {
   if (ui.get().profileId === id && !ui.get().settings) return;
-  dissolve(() => ui.set({ profileId: id, accountId: null, view: { kind: "inbox" }, split: "important", open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all" }));
+  dissolve(() => ui.set({ profileId: id, accountId: null, view: { kind: "inbox" }, split: firstTab(id), open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all" }));
 }
 export const sortedProfiles = () => [...vault().profiles].sort((a, b) => a.order - b.order);
 export const sortedAccounts = () => [...vault().accounts].sort((a, b) => a.order - b.order);
@@ -138,7 +139,8 @@ export const sortedAccounts = () => [...vault().accounts].sort((a, b) => a.order
 export function switchAccount(id: string | null): void {
   const s = ui.get();
   if (s.accountId === id && !s.settings && s.view.kind === "inbox") return;
-  dissolve(() => ui.set({ profileId: vault().profiles[0]?.id ?? null, accountId: id, view: { kind: "inbox" }, split: "important", open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all" }));
+  const home = homeOf(vault().profiles[0]?.id);
+  dissolve(() => ui.set({ profileId: home, accountId: id, view: { kind: "inbox" }, split: firstTab(home), open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all" }));
 }
 /** What the number keys switch between. */
 const places = (): { id: string }[] => (alone() ? sortedAccounts() : sortedProfiles());
@@ -164,7 +166,7 @@ export function deleteProfile(id: string, to: string): void {
     v.profiles = v.profiles.filter((p) => p.id !== id);
     hand(v, heir.id);
   });
-  if (ui.get().profileId === id || alone()) ui.set({ profileId: heir.id, accountId: null, open: null, focus: null, selected: new Set() });
+  if (ui.get().profileId === id || alone()) ui.set({ profileId: homeOf(heir.id), accountId: null, open: null, focus: null, selected: new Set() });
   const n = accounts.size;
   const moved = n === 1 ? " Its account" : ` Its ${n} accounts`;
   toast(`${kept.name} is deleted.${n ? `${moved} ${alone() ? (n === 1 ? "is" : "are") + " still here" : `moved to ${heir.name}`}.` : ""}`, { ms: 9000, undo: () => update((v) => {
@@ -250,8 +252,8 @@ const BASE: Command[] = [
     const t = current();
     if (t) act((ids) => ids.forEach((id) => void unsubscribe(id)), [t.id]);
   } },
-  ...(["important", "other", "news", "promo"] as const).map((cat): Command => ({
-    id: `sort-${cat}`, title: () => `Always send ${sender() ?? "this sender"} to ${TAB[cat]}`, group: "Conversation", words: "sort sender rule split category", when: () => (cat !== "promo" || vault().settings.promos !== false) && !!sender() && current()!.cat !== cat, run: () => act(() => sortSender(sender()!, cat)),
+  ...(["important", "other", "news", "promo", "money", "social"] as const).map((cat): Command => ({
+    id: `sort-${cat}`, title: () => `Always send ${sender() ?? "this sender"} to ${tabName(cat)}`, group: "Conversation", words: "sort sender rule split category", when: () => hasTab(vault(), cat) && !!sender() && current()!.cat !== cat, run: () => act(() => sortSender(sender()!, cat)),
   })),
   { id: "select", title: "Select", group: "View", keys: ["x"], when: () => !!ui.get().focus && !reading(), run: () => toggleSelect(ui.get().focus!) },
   { id: "select-from", title: "Select from here down", group: "View", keys: ["mod+a"], when: () => !reading(), run: () => {
@@ -297,10 +299,13 @@ const BASE: Command[] = [
   } },
   { id: "ask", title: "Ask Koel", group: "Go to", keys: ["q"], words: "ai chat assistant question find answer unread summary", when: aiShown, run: () => (ui.get().chat && document.activeElement?.closest(".chat") ? closeChat() : withAi(() => openChat())) },
   { id: "read-everywhere", title: () => (vault().accounts.length > 1 ? "Mark everything read in all accounts" : "Mark everything read"), group: "Conversation", words: "all unread inbox clear", when: () => everyUnread().length > 0, run: () => markAllRead(everyUnread()) },
-  { id: "go-inbox", title: "Go to Inbox", group: "Go to", keys: ["g i"], run: () => go({ kind: "inbox" }, { split: "important" }) },
-  { id: "go-other", title: "Go to Other", group: "Go to", keys: ["g o"], run: () => go({ kind: "inbox" }, { split: "other" }) },
-  { id: "go-news", title: "Go to News", group: "Go to", keys: ["g n"], run: () => go({ kind: "inbox" }, { split: "news" }) },
-  { id: "go-promo", title: "Go to Promotions", group: "Go to", keys: ["g p"], words: "offers marketing ads", when: () => vault().settings.promos !== false, run: () => go({ kind: "inbox" }, { split: "promo" }) },
+  { id: "go-inbox", title: "Go to Inbox", group: "Go to", keys: ["g i"], run: () => go({ kind: "inbox" }, { split: firstTab(ui.get().profileId) }) },
+  { id: "go-other", title: () => `Go to ${tabName("other")}`, group: "Go to", keys: ["g o"], when: () => hasTab(vault(), "other"), run: () => go({ kind: "inbox" }, { split: "other" }) },
+  { id: "go-news", title: () => `Go to ${tabName("news")}`, group: "Go to", keys: ["g n"], when: () => hasTab(vault(), "news"), run: () => go({ kind: "inbox" }, { split: "news" }) },
+  { id: "go-promo", title: () => `Go to ${tabName("promo")}`, group: "Go to", keys: ["g p"], words: "offers marketing ads", when: () => hasTab(vault(), "promo"), run: () => go({ kind: "inbox" }, { split: "promo" }) },
+  ...([["important", "", "main people"], ["money", "g b", "receipts bills bank orders"], ["social", "g c", "facebook instagram linkedin"], ["all", "g a", "everything"]] as const).map(([id, key, words]): Command => ({
+    id: `go-${id}`, title: () => `Go to ${id === "all" && tabName(id) === "All" ? "all mail in the inbox" : tabName(id)}`, group: "Go to", ...(key ? { keys: [key] } : {}), words, when: () => hasTab(vault(), id) && firstTab(ui.get().profileId) !== id, run: () => go({ kind: "inbox" }, { split: id }),
+  })),
   { id: "go-starred", title: "Go to Starred", group: "Go to", keys: ["g s"], run: () => go({ kind: "starred" }) },
   { id: "go-reminders", title: "Go to Reminders", group: "Go to", keys: ["g h"], run: () => go({ kind: "reminders" }) },
   { id: "go-scheduled", title: "Go to Scheduled", group: "Go to", keys: ["g l"], run: () => go({ kind: "scheduled" }) },
@@ -312,7 +317,7 @@ const BASE: Command[] = [
 
   { id: "next-profile", title: () => (alone() ? "Next account" : "Next profile"), group: "Profiles", keys: ["`"], when: () => places().length > 1, run: () => cycle(1) },
   { id: "all-profiles", title: () => (alone() ? "Show every account together" : "Show every profile together"), group: "Profiles", keys: ["ctrl+0"], typing: true, when: () => places().length > 1, run: () => (alone() ? switchAccount : switchProfile)(null) },
-  { id: "new-profile", title: () => (alone() ? "Separate work and private mail" : "New profile"), group: "Profiles", words: "profile split apart", run: () => ui.set({ overlay: alone() ? { kind: "separate" } : { kind: "profile", id: null } }) },
+  { id: "new-profile", title: () => (vault().profiles.length < 2 ? "Separate work and private mail" : "New profile"), group: "Profiles", words: "profile split apart", run: () => ui.set({ overlay: vault().profiles.length < 2 ? { kind: "separate" } : { kind: "profile", id: null } }) },
   { id: "add-account", title: "Add an email account", group: "Profiles", words: "connect gmail outlook icloud", run: () => ui.set({ overlay: { kind: "add-account", profileId: ui.get().profileId ?? undefined } }) },
   { id: "new-split", title: "Add a tab", group: "Profiles", words: "split inbox", run: () => ui.set({ overlay: { kind: "split" } }) },
 

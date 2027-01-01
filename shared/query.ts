@@ -30,7 +30,7 @@ function toDate(value: string): number | undefined {
   return new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3] ?? 1)).getTime();
 }
 
-const category = (word: string): string => (/^promo/.test(word) ? "promo" : word);
+const category = (word: string): string => (/^promo/.test(word) ? "promo" : /^(money|transactions?|receipts?|purchases?)$/.test(word) ? "money" : word);
 
 export function parseQuery(text: string): Query {
   const q: Query = { words: [], from: [], to: [], subject: [], not: [], account: [], tag: [] };
@@ -56,7 +56,7 @@ export function parseQuery(text: string): Query {
         if (value === "unread") q.unread = true;
         else if (value === "read") q.unread = false;
         else if (value === "starred") q.starred = true;
-        else if (/^(important|other|news|promo(tions?)?)$/.test(value)) q.cat = category(value);
+        else if (/^(important|other|news|promo(tions?)?|transactions?|social)$/.test(value)) q.cat = category(value);
         break;
       case "has": if (/^(attachments?|files?)$/.test(value)) q.attachment = true; break;
       case "after": case "since": case "newer": q.after = toDate(value); break;

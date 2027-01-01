@@ -479,6 +479,7 @@ Touch 'n Go eWallet: tngdigital.com.my
 Carousell: carousell.com
 ZALORA: zalora.com
 Klook: klook.com
+Koel: koel.email
 DBS: dbs.com dbs.bank.in
 OCBC: ocbc.com ocbc.com.sg
 UOB: uobgroup.com

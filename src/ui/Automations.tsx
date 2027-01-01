@@ -3,13 +3,12 @@ import { ACTS, FIELDS, inWords, lacking, type Sketch, TAG_IDEAS, WAITS } from ".
 import { type Act, type Automation, type Category, LOOK_COLORS, type LookColor, newId, type Tag, type Test } from "../../shared/types.ts";
 import { aiReady, aiShown, ask, said, withAi } from "../lib/ai.ts";
 import { aiSorts, blankRule, building, deleteRule, deleteTag, type Match, newTag, newTagName, ruleFrom, runOn, saveRule, sortState, tagNamed, tagOld, tagsFor, tryOut, withSorting, wouldPass } from "../lib/automate.ts";
-import { TAB } from "../lib/actions.ts";
 import { openThread } from "../lib/commands.ts";
 import { runCounts, tagCounts } from "../lib/noted.ts";
 import { session, update, vault } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { go, toast } from "../lib/ui.ts";
-import { builtIn } from "../lib/view.ts";
+import { placesFor } from "../lib/tabs.ts";
 import { Button, Choice, cx, Dots, Field, Toggle, Tool } from "./bits.tsx";
 import { Dot } from "./Tags.tsx";
 import { Icon } from "./icons.tsx";
@@ -150,7 +149,7 @@ function Builder({ start }: { start: Automation }) {
           <div key={i} className="cond">
             <Select label="What to look at" value={t.field} options={(Object.keys(FIELDS) as Test["field"][]).map((f) => [f, FIELDS[f].name])} onChange={(f) => test(i, START[f])} />
             <Select label="Is or is not" value={t.not ? "not" : "is"} options={FIELDS[t.field].text && t.field !== "tab" ? [["is", "contains"], ["not", "does not contain"]] : t.field === "tab" ? [["is", "is"], ["not", "is not"]] : [["is", "yes"], ["not", "no"]]} onChange={(x) => { const { not: _, ...rest } = t; test(i, x === "not" ? { ...rest, not: true } : rest); }} />
-            {t.field === "tab" ? <Select label="Tab" value={t.value as Category} options={builtIn(vault()).map((b) => [b.id as Category, b.name])} onChange={(value) => test(i, { ...t, value })} />
+            {t.field === "tab" ? <Select label="Tab" value={t.value as Category} options={placesFor(vault()).map((b) => [b.id, b.name])} onChange={(value) => test(i, { ...t, value })} />
               : FIELDS[t.field].text ? <input className="plain-in" value={t.value} onChange={(e) => test(i, { ...t, value: e.target.value })} placeholder={FIELDS[t.field].hint} aria-label={FIELDS[t.field].name} spellCheck={false} autoCapitalize="off" /> : <span className="gap" />}
             <Tool icon="close" label="Remove" onClick={() => test(i, null)} />
           </div>
@@ -179,7 +178,7 @@ function Builder({ start }: { start: Automation }) {
           <div key={i} className="cond">
             <Select label="What to do" value={x.do} options={(Object.keys(ACTS) as Act["do"][]).filter((k) => k === x.do || unused.includes(k)).map((k) => [k, ACTS[k]])} onChange={(k) => act(i, firstAct(k))} />
             {x.do === "tag" && <><Select label="Which tag" value={newTagName(x.tag) === null ? x.tag : "new"} options={[...vault().tags.map((t): [string, string] => [t.id, t.name]), ["new", "New tag"]]} onChange={(id) => act(i, { do: "tag", tag: id === "new" ? newTag("") : id })} />{newTagName(x.tag) !== null && <input className="plain-in" value={newTagName(x.tag)!} maxLength={30} onChange={(e) => act(i, { do: "tag", tag: newTag(e.target.value) })} placeholder="Receipts" aria-label="Name of the new tag" />}</>}
-            {x.do === "tab" && <Select label="Which tab" value={x.tab} options={builtIn(vault()).map((b) => [b.id as Category, b.name])} onChange={(tab) => act(i, { do: "tab", tab })} />}
+            {x.do === "tab" && <Select label="Which tab" value={x.tab} options={placesFor(vault()).map((b) => [b.id, b.name])} onChange={(tab) => act(i, { do: "tab", tab })} />}
             {x.do === "remind" && <Select label="When" value={String(x.hours)} options={[...new Map([...WAITS, [x.hours, WAITS.find(([h]) => h === x.hours)?.[1] ?? `in ${x.hours} hours`] as [number, string]])].map(([h, name]) => [String(h), name])} onChange={(h) => act(i, { do: "remind", hours: Number(h) })} />}
             {x.do === "draft" && <input className="plain-in" value={x.say} maxLength={400} onChange={(e) => act(i, { do: "draft", say: e.target.value })} placeholder="Thank them and say I will look this week" aria-label="What the draft should say" />}
             <Tool icon="close" label="Remove" onClick={() => act(i, null)} />
@@ -309,7 +308,7 @@ function Sorting() {
       <h2>AI sorting</h2>
       <p className="lead">For tags and automations that need somebody to read the mail first.</p>
       <Toggle on={on} onChange={(x) => (x ? withSorting(() => {}) : set({ aiSort: false }))} label="Let AI look at new mail" note={on ? note || (busy ? "Looking at new mail" : "The sender, subject and first lines of every new message are sent to the AI company you use.") : "Off. Your other automations still run."} />
-      {on && <Toggle on={!!s.aiTabs} onChange={(aiTabs) => set({ aiTabs })} label="Let it pick the tab too" note={`${builtIn(vault()).map((b) => TAB[b.id as Category]).join(", ")}. What you chose for a sender still wins.`} />}
+      {on && <Toggle on={!!s.aiTabs} onChange={(aiTabs) => set({ aiTabs })} label="Let it pick the tab too" note={`${placesFor(vault()).map((b) => b.name).join(", ")}. What you chose for a sender still wins.`} />}
       {on && some && <div className="row-setting"><span><b>Tag the mail that is here already</b><small>The newest 100 conversations in your inbox.</small></span><Button size="s" disabled={step !== null} onClick={() => void old()}>{step ?? "Tag them"}{step && <Dots />}</Button></div>}
     </section>
   );

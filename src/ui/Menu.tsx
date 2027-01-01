@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createStore, useStore } from "../lib/store.ts";
-import { cx, Keys } from "./bits.tsx";
+import { cx, Faces, Keys } from "./bits.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 
 /** The app's own right-click menus: what they look like and how they behave. What they say is in menus.ts. */
 
-export type MenuItem = { label: string; icon?: IconName; keys?: string; detail?: string; checked?: boolean; run?: () => void; sub?: MenuEntry[] };
+export type MenuItem = { label: string; icon?: IconName; keys?: string; detail?: string; checked?: boolean; /** An account, or several, shown by their pictures. */ faces?: string[]; run?: () => void; sub?: MenuEntry[] };
 /** null draws a line. */
 export type MenuEntry = MenuItem | null;
-export type MenuContent = { title?: string; items: MenuEntry[] };
+export type MenuContent = { title?: string; items: MenuEntry[]; /** At least as wide as what it hangs from. */ width?: number };
 
 type Open = MenuContent & { id: number; x: number; y: number; held: HTMLElement | null };
 const menu = createStore<{ open: Open | null }>({ open: null });
@@ -159,7 +159,7 @@ function Panel({ content, x, y, root, beside, keyboard, onBack, onEnter }: Panel
     <>
       <div
         ref={box} className={cx("menu", !place && "unplaced")} role="menu" tabIndex={-1} aria-label={title} aria-activedescendant={at >= 0 ? `menu-${root ? "a" : "b"}-${at}` : undefined}
-        style={place ? { left: place.x, top: place.y, transformOrigin: place.from } : { left: 0, top: 0 }}
+        style={{ minWidth: content.width, ...(place ? { left: place.x, top: place.y, transformOrigin: place.from } : { left: 0, top: 0 }) }}
         onKeyDown={onKey} onMouseEnter={onEnter} onMouseLeave={() => { if (!sub) setAt(-1); }}
         onMouseDown={(e) => e.preventDefault()}
       >
@@ -169,10 +169,10 @@ function Panel({ content, x, y, root, beside, keyboard, onBack, onEnter }: Panel
             key={i} id={`menu-${root ? "a" : "b"}-${i}`} data-i={i} role={item.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={item.checked} aria-haspopup={item.sub ? "menu" : undefined} aria-expanded={item.sub ? sub?.i === i : undefined}
             className={cx("menu-item", (at === i || sub?.i === i) && "on")} onMouseMove={() => hover(i)} onClick={() => enter(i, false)}
           >
-            {item.checked !== undefined ? <span className="menu-check">{item.checked && <Icon name="done" size={14} />}</span> : item.icon && <Icon name={item.icon} size={14} />}
+            {item.faces ? <Faces of={item.faces} /> : item.checked !== undefined ? <span className="menu-check">{item.checked && <Icon name="done" size={14} />}</span> : item.icon && <Icon name={item.icon} size={14} />}
             <span className="menu-label">{item.label}</span>
             {item.detail && <span className="menu-detail">{item.detail}</span>}
-            {item.keys && <Keys keys={item.keys} />}
+            {item.faces && item.checked ? <Icon name="done" size={14} /> : item.keys && <Keys keys={item.keys} />}
             {item.sub && <Icon name="next" size={11} />}
           </div>
         ) : <hr key={i} />)}

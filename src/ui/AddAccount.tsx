@@ -6,7 +6,8 @@ import { findSetup, oauthSignIn, passwordFor, saveAccount, type Setup, setupFor,
 import { api, type ApiError } from "../lib/api.ts";
 import { GUIDES } from "../lib/guides.ts";
 import { leaveDemo, session, vault } from "../lib/session.ts";
-import { toast, ui } from "../lib/ui.ts";
+import { firstTab } from "../lib/tabs.ts";
+import { homeOf, toast, ui } from "../lib/ui.ts";
 import { Button, Choice, cx, Dots, Field, PasswordField } from "./bits.tsx";
 import { FindICloud, Walk } from "./Guide.tsx";
 import { Icon } from "./icons.tsx";
@@ -86,7 +87,8 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       setEmail("");
       onAdded(a);
     } else {
-      ui.set({ profileId: a.profileId, accountId: null, view: { kind: "inbox" }, split: "important", settings: null, open: null, focus: null });
+      const home = homeOf(a.profileId);
+      ui.set({ profileId: home, accountId: null, view: { kind: "inbox" }, split: firstTab(home), settings: null, open: null, focus: null });
       toast(fixing ? `${a.email} is connected again` : `${a.email} is added`);
       onDone?.();
     }

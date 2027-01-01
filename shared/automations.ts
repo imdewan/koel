@@ -16,7 +16,7 @@ export const FIELDS: Record<Test["field"], { name: string; /** Needs something t
 };
 export const ACTS: Record<Act["do"], string> = { tag: "Tag it", tab: "Sort it into", read: "Mark it read", star: "Star it", done: "Mark it done", remind: "Remind me", draft: "Draft a reply", trash: "Move it to Trash" };
 export const WAITS: [number, string][] = [[3, "in 3 hours"], [24, "tomorrow"], [72, "in 3 days"], [168, "in a week"], [720, "in a month"]];
-const TABS: Record<Category, string> = { important: "Important", other: "Other", news: "News", promo: "Promotions" };
+const TABS: Record<Category, string> = { important: "Important", other: "Other", news: "News", promo: "Promotions", money: "Transactions", social: "Social" };
 
 const values = (t: Test): string[] => t.value.toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);
 const person = (a: Address): string => `${a.name} ${a.email}`.toLowerCase();
@@ -145,7 +145,7 @@ export function sketchOf(d: Record<string, unknown>): Sketch {
     if (!Object.hasOwn(FIELDS, String(field))) return [];
     const value = FIELDS[field].text ? word(t.value, 200) : "";
     if (FIELDS[field].text && !value) return [];
-    return [{ field, value: field === "tab" ? value.toLowerCase().replace(/^promo\w*/, "promo") : value, ...(t.not === true ? { not: true as const } : {}) }];
+    return [{ field, value: field === "tab" ? value.toLowerCase().replace(/^promo\w*/, "promo").replace(/^(transactions?|receipts?)$/, "money") : value, ...(t.not === true ? { not: true as const } : {}) }];
   });
   const acts = rows(d.acts).flatMap((a): Sketch["acts"] => {
     switch (a.do) {

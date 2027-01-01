@@ -169,6 +169,7 @@ function toHeader(m: FetchMessageObject, snippet: string, files: number, host: s
 }
 
 const SNIPPET_BYTES = 1536;
+const LONG_LOOK = 48 * 1024;
 
 /** Two round trips however many messages: headers and structure, then the first bytes of each text part. */
 async function fetchHeaders(c: ImapFlow, range: string | number[], uid: boolean, max = Infinity): Promise<Header[]> {
@@ -176,25 +177,29 @@ async function fetchHeaders(c: ImapFlow, range: string | number[], uid: boolean,
   let messages = await c.fetchAll(range, HEADER_QUERY, { uid });
   if (messages.length > max) messages = messages.sort((a, b) => b.uid - a.uid).slice(0, max);
   const shape = new Map(messages.map((m) => [m.uid, inspect(m.bodyStructure)]));
-  const groups = new Map<string, number[]>();
-  for (const [id, s] of shape) {
-    const part = s.text ?? s.html;
-    if (part) groups.set(part.key, [...(groups.get(part.key) ?? []), id]);
-  }
   const snippets = new Map<number, string>();
-  await Promise.all(
-    [...groups].map(async ([key, uids]) => {
-      const query: FetchQueryObject = { uid: true, bodyParts: [{ key, start: 0, maxLength: SNIPPET_BYTES }] };
-      for await (const m of c.fetch(uids, query, { uid: true })) {
-        const part = shape.get(m.uid)?.text ?? shape.get(m.uid)?.html;
-        const data = m.bodyParts && [...m.bodyParts.values()][0];
-        if (part && data) {
-          const raw = decodeCharset(decodeTransfer(data, part.encoding, data.length >= SNIPPET_BYTES), part.charset);
-          snippets.set(m.uid, makeSnippet(raw.replace(/\ufffd+$/, ""), part.html));
+  const look = async (parts: [number, TextPart][], bytes: number) => {
+    const of = new Map(parts);
+    const groups = new Map<string, number[]>();
+    for (const [id, part] of parts) groups.set(part.key, [...(groups.get(part.key) ?? []), id]);
+    await Promise.all(
+      [...groups].map(async ([key, uids]) => {
+        const query: FetchQueryObject = { uid: true, bodyParts: [{ key, start: 0, maxLength: bytes }] };
+        for await (const m of c.fetch(uids, query, { uid: true })) {
+          const part = of.get(m.uid);
+          const data = m.bodyParts && [...m.bodyParts.values()][0];
+          if (part && data) {
+            const raw = decodeCharset(decodeTransfer(data, part.encoding, data.length >= bytes), part.charset);
+            snippets.set(m.uid, makeSnippet(raw.replace(/\ufffd+$/, ""), part.html));
+          }
         }
-      }
-    }),
-  );
+      }),
+    );
+  };
+  await look([...shape].flatMap(([id, s]) => { const part = s.text ?? s.html; return part ? [[id, part] as [number, TextPart]] : []; }), SNIPPET_BYTES);
+  // Newsletters often begin with pages of style rules, and some have a plain version with nothing in it. Those get a longer look.
+  const blank = [...shape].flatMap(([id, s]) => (s.html && !snippets.get(id) ? [[id, s.html] as [number, TextPart]] : []));
+  if (blank.length) await look(blank, LONG_LOOK);
   const lost = messages.filter((m) => !dateOf(m)).map((m) => m.uid);
   const dates = lost.length ? await findDates(c, lost) : null;
   return messages.map((m) => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Facts, fits, inWords, lacking, mergeNoted, noteId, passes, sketchOf, trimNoted } from "../shared/automations.ts";
-import { classify, isPromotion, tabOf } from "../shared/classify.ts";
+import { classify, isPromotion, landing, tabOf } from "../shared/classify.ts";
 import { alternatives } from "../shared/query.ts";
 import { type Automation, emptyVault, type Noted, type Tag, type Test } from "../shared/types.ts";
 import { mergeVaults, normaliseVault } from "../shared/vault.ts";
@@ -140,7 +140,7 @@ test("offers are told apart from newsletters, receipts and people", () => {
 
 test("only people, and what the reader is waiting for, reach Important", () => {
   const tab = (name: string, email: string, subject: string, snippet = "", o: { unsub?: string; list?: string } = {}) =>
-    tabOf({ from: { name, email }, subject, snippet, ...(o.unsub ? { unsub: {} } : {}), cat: classify({ fromEmail: email, subject, listUnsubscribe: o.unsub, listId: o.list }) });
+    landing(tabOf({ from: { name, email }, subject, snippet, ...(o.unsub ? { unsub: {} } : {}), cat: classify({ fromEmail: email, subject, listUnsubscribe: o.unsub, listId: o.list }) }), subject, (c) => c !== "money" && c !== "social");
   const pin = "To view this content, open the following URL in your browser: https://www.pinterest.com/email/click/?user_id=1";
   const cases: [string, string, string, string, string, { unsub?: string }?][] = [
     ["promo", "Pinterest", "recommendations@discover.pinterest.com", "Marvel Wallpapers", pin],
@@ -156,7 +156,7 @@ test("only people, and what the reader is waiting for, reach Important", () => {
     ["important", "Vercel", "no-reply@vercel.com", "New sign-in detected on your Vercel account", ""],
     ["important", "Resend", "hi@resend.com", "New sign-in attempt on your Resend account", ""],
     ["important", "", "aadhaar@uidai.gov.example", "OTP Generated", "Dear resident"],
-    ["important", "Udhaya Ravi", "udhaya@gmail.com", "Invitation: Inference sync @ Sat Jan 2, 2027 11am - 11:30am (IST)", ""],
+    ["important", "Noor Haddad", "noor.haddad@gmail.com", "Invitation: Planning sync @ Sat Jan 2, 2027 11am - 11:30am (CET)", ""],
     ["important", "Priya Raman", "priya@stripe.com", "Quick question", "Do you have ten minutes?"],
     ["important", "Jane Doe", "hi@janedoe.com", "Your talk", "I loved it"],
     ["important", "Lena", "lena@lena.dev", "Dinner?", "Are you free on Friday?"],
@@ -165,4 +165,35 @@ test("only people, and what the reader is waiting for, reach Important", () => {
     ["important", "Pinterest", "ana@pinterest.com", "Re: our call", "Thanks for your time"],
   ];
   for (const [want, name, email, subject, snippet, o] of cases) assert.equal(tab(name, email, subject, snippet, o), want, `${name}: ${subject}`);
+});
+
+test("receipts, banks and social networks are known for what they are", () => {
+  const kind = (name: string, email: string, subject: string, snippet = "", unsub = false) =>
+    tabOf({ from: { name, email }, subject, snippet, ...(unsub ? { unsub: {} } : {}), cat: classify({ fromEmail: email, subject, listUnsubscribe: unsub ? "<https://x.example/u>" : undefined }) });
+  const cases: [string, string, string, string, string, boolean?][] = [
+    ["money", "Harbor Bank", "statements@harborbank.example", "Your account statement for November 2026", "Dear customer", true],
+    ["money", "Harbor Bank", "alerts@harborbank.example", "You have done a UPI transaction", "Rs 200 was debited"],
+    ["money", "Corner Shop", "orders@cornershop.example", "Your order #1042 has shipped", "Track it here"],
+    ["money", "Stripe", "receipts@stripe.com", "Your receipt from Dense Week #2201-3321", "Amount paid $8.00"],
+    ["social", "LinkedIn", "messages-noreply@linkedin.com", "Ana just messaged you", "View message", true],
+    ["social", "Instagram", "no-reply@mail.instagram.com", "See what you missed", "", true],
+    ["news", "Byte Digest", "digest@bytes.example", "Crude oil import bill rises", "This week in numbers", true],
+    ["promo", "Blue Jet", "hello@marketing.bluejet.example", "Fly home for the holidays", "Book now", true],
+    ["promo", "Blue Jet", "hello@bluejet.example", "48-hour sale on every route", "Book now", true],
+    ["important", "Ana Lima", "ana@lima.example", "Invoice for the garden work", "Hi, here is my invoice, thank you!"],
+    ["important", "Harbor Bank", "no-reply@harborbank.example", "Your one-time password is 552901", "Do not share it"],
+    ["important", "", "calendar-notification@calendar.example", "Cancelled event: Planning sync @ Mon Jan 4, 2027 3pm", "This event was cancelled"],
+  ];
+  for (const [want, name, email, subject, snippet, unsub] of cases) assert.equal(kind(name, email, subject, snippet, unsub), want, `${name}: ${subject}`);
+});
+
+test("mail for a tab that is hidden lands in the next best one", () => {
+  const shown = (...on: string[]) => (c: string) => on.includes(c);
+  assert.equal(landing("money", "Your receipt", shown("important", "other")), "other");
+  assert.equal(landing("money", "Your bill is due on Friday", shown("important", "other")), "important");
+  assert.equal(landing("money", "Your bill is due on Friday", shown("important", "other", "money")), "money");
+  assert.equal(landing("social", "Ana messaged you", shown("important", "other")), "other");
+  assert.equal(landing("promo", "Sale", shown("important", "other", "news")), "news");
+  assert.equal(landing("promo", "Sale", shown("important", "other")), "other");
+  assert.equal(landing("news", "Digest", shown("important")), "important");
 });
