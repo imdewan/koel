@@ -35,17 +35,20 @@ const PATIENCE = 12_000;
 export async function createClient(access: MailAccess, opts: { autoIdle?: boolean } = {}): Promise<ImapFlow> {
   const until = Date.now() + PATIENCE;
   let renewed = false;
+  /** Why the mailbox stayed shut. A later try that fails on the way there says less than this. */
+  let shut: MailError | null = null;
   for (let turn = 0; ; turn++) {
     try {
       return await connect(access, opts, turn);
     } catch (err) {
       const e = err as MailError;
-      if (access.auth.type !== "oauth" || Date.now() > until) throw err;
-      if (e.code === "closed" && turn + 1 < TURNS) await new Promise((done) => setTimeout(done, 150 * (turn + 1)));
+      if (e.code === "closed") shut = e;
+      if (access.auth.type !== "oauth" || Date.now() > until) throw shut ?? err;
+      if (shut && turn + 1 < TURNS) await new Promise((done) => setTimeout(done, 150 * (turn + 1)));
       else if (e.code === "auth" && e.said && !renewed) {
         renewed = true;
         forgetToken(access.auth);
-      } else throw err;
+      } else throw shut ?? err;
     }
   }
 }

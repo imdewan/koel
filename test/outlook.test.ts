@@ -8,7 +8,7 @@ import { setOAuthClients } from "../server/mail/oauth-token.ts";
 
 /** Outlook's mail servers as they behave at times: the sign-in is good, and what comes after differs. */
 
-type Mood = "in" | "not connected" | "late" | "refused";
+type Mood = "gone" | "in" | "not connected" | "late" | "refused";
 let moods: Mood[] = [];
 let sends = true;
 let visits = 0;
@@ -37,6 +37,7 @@ before(async () => {
     visits++;
     const mood = moods.shift() ?? "in";
     const say = (s: string) => socket.write(`${s}\r\n`);
+    if (mood === "gone") return socket.destroy();
     say("* OK The Microsoft Exchange IMAP4 service is ready.");
     lines(socket, (line) => {
       const [tag, cmd = ""] = line.split(" ");
@@ -103,6 +104,14 @@ test("a mailbox that stays shut says so, in Microsoft's words, and not that the 
   const [status, got] = await probe();
   assert.deepEqual([status, got.code, got.said], [403, "closed", "User is authenticated but not connected."]);
   assert.equal(visits, 6);
+});
+
+test("a try that never gets there does not hide what Microsoft said", async () => {
+  moods = ["not connected", "gone", "not connected", "gone", "gone", "gone"];
+  const [status, got] = await probe();
+  assert.deepEqual([status, got.code, got.said, visits], [403, "closed", "User is authenticated but not connected.", 6]);
+  moods = ["not connected", "gone"];
+  assert.equal((await probe())[0], 200);
 });
 
 test("a refused sign-in is tried once more with a new token, and then told", async () => {

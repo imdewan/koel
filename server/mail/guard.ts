@@ -32,6 +32,12 @@ export function setAllowPrivate(value: boolean): void {
 }
 export const allowsPrivate = (): boolean => allowPrivate;
 
+/** Another address for each try, of the same kind as the first: many hosts, Vercel among them, have no way out over IPv6. */
+export function addressFor(all: string[], turn: number): string {
+  const alike = all.filter((a) => isIP(a) === isIP(all[0]));
+  return alike[turn % alike.length];
+}
+
 export type Target = { host: string; port: number; servername: string; local: boolean };
 
 /**
@@ -56,7 +62,7 @@ export async function resolveTarget(ep: Endpoint, turn = 0): Promise<Target> {
   if (!addresses.length || !addresses.every((a) => isPublicAddress(a.address))) {
     throw new MailError("blocked", `${name} is not a public mail server.`);
   }
-  return { host: addresses[turn % addresses.length].address, port: ep.port, servername: isIP(name) ? "" : name, local: false };
+  return { host: addressFor(addresses.map((a) => a.address), turn), port: ep.port, servername: isIP(name) ? "" : name, local: false };
 }
 
 /** Fetch for URLs that came out of an email. Same rules, HTTPS only, no redirects followed. */
