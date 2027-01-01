@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Address } from "../../shared/types.ts";
+import type { Account, Address } from "../../shared/types.ts";
 import { combo } from "../lib/commands.ts";
+import { showFiles } from "../lib/files.ts";
 import { people } from "../lib/mailbox.ts";
 import { addFiles, closeDraft, compose, discardDraft, type Draft, htmlToPlain, patchDraft, send } from "../lib/outbox.ts";
 import { cleanCompose, cleanFragment, withoutRemoteImages } from "../lib/sanitize.ts";
@@ -33,6 +34,7 @@ const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean }) {
   const accounts = useStore(session, (s) => s.vault.accounts);
   const profiles = useStore(session, (s) => s.vault.profiles);
+  const sender = (a: Account) => <option key={a.id} value={a.id}>{a.name ? `${a.name}, ${a.email}` : a.email}</option>;
   const [header, setHeader] = useState(!inline);
   const [ccOpen, setCcOpen] = useState(d.cc.length > 0 || d.bcc.length > 0);
   const [quote, setQuote] = useState(false);
@@ -189,9 +191,9 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
             <div className="line from-field">
               <span className="line-name">From</span>
               <select value={d.accountId} aria-label="Send from" onChange={(e) => patchDraft(d.id, { accountId: e.target.value })}>
-                {profiles.map((p) => <optgroup key={p.id} label={p.name}>{accounts.filter((a) => a.profileId === p.id).map((a) => <option key={a.id} value={a.id}>{a.name ? `${a.name}, ${a.email}` : a.email}</option>)}</optgroup>)}
+                {profiles.length > 1 ? profiles.map((p) => <optgroup key={p.id} label={p.name}>{accounts.filter((a) => a.profileId === p.id).map(sender)}</optgroup>) : accounts.map(sender)}
               </select>
-              <span className="from-shown"><ProfileFace of={profiles.find((p) => p.id === account?.profileId)} size={14} />{account?.email}<Icon name="down" size={10} /></span>
+              <span className="from-shown">{profiles.length > 1 ? <ProfileFace of={profiles.find((p) => p.id === account?.profileId)} size={14} /> : account && <Face email={account.email} size={14} />}{account?.email}<Icon name="down" size={10} /></span>
             </div>
           )}
           <Recipients name="To" value={d.to} onChange={(to) => patchDraft(d.id, { to })} after={!ccOpen && <button type="button" className="link" tabIndex={-1} onClick={() => field("cc")}>Cc and Bcc</button>} />
@@ -219,7 +221,7 @@ export function Composer({ draft: d, inline }: { draft: Draft; inline?: boolean 
         <div className="files">
           {d.files.map((f) => (
             <span className="file" key={f.id}>
-              <span className="file-name"><Icon name="attach" size={14} /><span>{f.name}</span><small>{bytes(f.size)}</small></span>
+              <button type="button" className="file-name" onClick={() => showFiles(d.files.map((x) => ({ key: `draft/${x.id}`, name: x.name, type: x.type, size: x.size, load: async () => new Blob([Uint8Array.from(atob(x.data), (c) => c.charCodeAt(0))]) })), d.files.indexOf(f))}><Icon name="attach" size={14} /><span>{f.name}</span><small>{bytes(f.size)}</small></button>
               <Tool icon="close" label="Remove" tip="above" onClick={() => patchDraft(d.id, { files: d.files.filter((x) => x.id !== f.id) })} />
             </span>
           ))}

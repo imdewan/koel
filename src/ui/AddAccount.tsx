@@ -1,12 +1,14 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { providerById, type Provider } from "../../shared/providers.ts";
+import { providerById, type Provider, settingsFor } from "../../shared/providers.ts";
 import type { Account, Credentials, Endpoint } from "../../shared/types.ts";
 import { MARKS } from "../brand/providers.ts";
 import { findSetup, oauthSignIn, passwordFor, saveAccount, type Setup, setupFor, tryLogin } from "../lib/accounts.ts";
 import { api, type ApiError } from "../lib/api.ts";
+import { GUIDES } from "../lib/guides.ts";
 import { leaveDemo, session, vault } from "../lib/session.ts";
 import { toast, ui } from "../lib/ui.ts";
 import { Button, Choice, cx, Field, PasswordField } from "./bits.tsx";
+import { FindICloud, Walk } from "./Guide.tsx";
 import { Icon } from "./icons.tsx";
 
 const PICKS = ["gmail", "outlook", "icloud", "yahoo", "zoho", "fastmail", "proton"];
@@ -19,6 +21,7 @@ export function Logo({ id, size = 18 }: { id: string; size?: number }) {
   return MARKS[id] ? <svg className="logo-mark" width={wide} height={wide} style={{ margin: (size - wide) / 2 }} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={MARKS[id]} /></svg> : <Icon name="mail" size={size} />;
 }
 
+type Grant = Awaited<ReturnType<typeof oauthSignIn>>;
 type Props = { profileId?: string; accountId?: string; onDone?: () => void; onAdded?: (a: Account) => void; bare?: boolean; extra?: (typing: boolean) => ReactNode; /** An address to start with, when it is already known. */ first?: string };
 
 /** Pick a service or type an address, follow at most three steps, done. Server settings only appear when they are needed. */
@@ -38,6 +41,8 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   const [way, setWay] = useState<"window" | "password" | null>(fixing ? (fixing.auth.type === "password" ? "password" : "window") : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ on: "email" | "pass" | "form"; text: string } | null>(null);
+  /** A sign-in that went through at Microsoft, for a mailbox that did not open. Kept, so that trying again needs no second one. */
+  const [held, setHeld] = useState<{ provider: Provider; got: Grant; sending: boolean; again: number } | null>(null);
   const box = useRef<HTMLFormElement>(null);
   const signing = useRef<AbortController | null>(null);
   useEffect(() => () => signing.current?.abort(), []);
@@ -59,6 +64,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
     signing.current = null;
     setBusy(false);
     setError(null);
+    setHeld(null);
   };
   const reset = () => {
     drop();
@@ -82,19 +88,27 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
     }
   };
 
-  const oauth = async (provider: Provider) => {
+  const oauth = async (provider: Provider, had?: Grant) => {
     setError(null);
     setBusy(true);
     signing.current?.abort();
     const stop = (signing.current = new AbortController());
+    let got = had;
     try {
-      const got = await oauthSignIn(provider.oauth!, email, stop.signal);
-      const address = got.email || email;
+      got ??= await oauthSignIn(provider.oauth!, email, stop.signal);
+      const address = (had && email.trim()) || got.email || email;
       const auth: Credentials = { type: "oauth", provider: provider.oauth!, user: address, refresh: got.refresh, client: got.client };
-      const works = await tryLogin({ ...setupFor(provider, address), name: got.name, picture: got.picture }, auth);
+      const at = got.personal ? provider : settingsFor(provider, address.split("@")[1] ?? "");
+      const works = await tryLogin({ ...setupFor(at, address), name: got.name, picture: got.picture }, auth);
       if (!stop.signal.aborted) finish(works, auth);
     } catch (err) {
-      if (!stop.signal.aborted) setError({ on: "form", text: (err as Error).message });
+      if (stop.signal.aborted) return;
+      const e = err as ApiError;
+      if (got && provider.oauth === "microsoft" && e.code === "auth") {
+        if (!had) setEmail(got.email || email);
+        const kept = got;
+        setHeld((h) => ({ provider, got: kept, sending: /^smtp/i.test(e.message), again: h ? h.again + 1 : 0 }));
+      } else setError({ on: "form", text: e.message });
     } finally {
       if (signing.current === stop) setBusy(false);
     }
@@ -144,7 +158,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
         if (at !== pick || !pass) {
           // First press, or the address turned out to live somewhere else: show what that place needs.
           setPick(at);
-          if (pick && pick !== "other" && at !== pick) setError({ on: "email", text: `This address is with ${s.label}, so these are the steps for it.` });
+          if (pick && pick !== "other" && at !== pick) setError({ on: "email", text: `This address is with ${s.label}, so these are the steps for it.${pick === "icloud" ? " For iCloud, type the one that ends in @icloud.com." : ""}` });
           else if (pick) setError({ on: "pass", text: "Type the password first." });
           return void focus("input[type=password]");
         }
@@ -177,13 +191,15 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   }
 
   const size = bare ? "l" : "m";
+  // Everyone else's page is a guess, so that guide waits until the normal password was turned down.
+  const guide = p ? GUIDES[p.id] : error?.on === "pass" && setup ? GUIDES.other : undefined;
   const service = p?.oauth === "google" ? "Google" : "Microsoft";
   const withWindow = () => { setWay("window"); void oauth(p!); };
   const withPassword = () => { drop(); setWay("password"); focus(email ? "input[type=password]" : "input[type=email]"); };
   const address = (
     <Field
       label={pick ? "Email address" : "Or type any address"} type="email" value={email} onChange={(v) => { setEmail(v); if (!fixing) setSetup(null); setManual(false); setError(null); }}
-      placeholder={EXAMPLE[pick ?? ""] ?? "name@example.com"} autoComplete="email" autoCapitalize="off" spellCheck={false} disabled={!!fixing} error={error?.on === "email" ? error.text : null}
+      placeholder={EXAMPLE[pick ?? ""] ?? "name@example.com"} autoComplete="email" autoCapitalize="off" spellCheck={false} disabled={!!fixing && !held} error={error?.on === "email" ? error.text : null}
     />
   );
 
@@ -206,7 +222,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   }
 
   return (
-    <form noValidate ref={box} className="stack add-account" onSubmit={(e) => { e.preventDefault(); if (useOauth) void oauth(p!); else if (!asking) void connect(); }}>
+    <form noValidate ref={box} className="stack add-account" onSubmit={(e) => { e.preventDefault(); if (held) void oauth(held.provider, held.got); else if (useOauth) void oauth(p!); else if (!asking) void connect(); }}>
       {!bare && <h2>{fixing ? "Connect again" : "Add an email account"}</h2>}
       <div className="service-head">
         <Logo id={pick} size={20} />
@@ -232,7 +248,20 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
           </div>
         </>
       )}
-      {!stuck && useOauth && (
+      {held && (
+        <>
+          <p className="note error" role="alert" key={held.again}>{held.sending ? "Your mail opens, but Outlook does not let Koel send from this address." : `Microsoft let you in, but the mailbox of ${email || "this address"} ${held.again ? "still does" : "did"} not open.`}</p>
+          {held.got.personal ? (
+            <div className="help">
+              <b>{GUIDES.outlook.title}</b>
+              <p>Outlook keeps it off until you turn it on. That is the usual reason.</p>
+              <Walk steps={GUIDES.outlook.steps} />
+            </div>
+          ) : <div className="help"><b>Your organization decides this</b><p>Work and school mailboxes only open to other apps when whoever runs them allows it. Ask them to turn on IMAP and authenticated SMTP for your mailbox.</p></div>}
+          <Field label="Your Outlook address" type="email" value={email} onChange={setEmail} placeholder="name@outlook.com" autoCapitalize="off" spellCheck={false} hint="If you sign in to Microsoft with another address, such as a Gmail one, type the address of the mailbox itself." />
+        </>
+      )}
+      {!stuck && useOauth && !held && (
         <>
           <p className="lead">{busy ? `Finish signing in to ${service} in the window that opened. This page carries on by itself.` : `You sign in on ${service}'s own page. Koel never sees your password.`}</p>
           {twoWays && <p className="note">If Google says it hasn't verified this app, press Advanced, then the link that starts with "Go to".</p>}
@@ -243,14 +272,10 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       {!stuck && !useOauth && !asking && (
         <>
           {address}
-          {p?.steps && (
-            <div className="help">
-              <b>{p.method === "app-password" ? `${NAMES[p.id] ?? p.name} needs a password made just for Koel` : `Before you sign in to ${p.name}`}</b>
-              <ol>{p.steps.map((x) => <li key={x}>{x}</li>)}</ol>
-              {p.link && <a className="btn line s" href={p.link} target="_blank" rel="noopener noreferrer"><span className="btn-text">{p.method === "bridge" ? "Get Bridge" : "Open that page"}</span></a>}
-            </div>
-          )}
+          {pick === "icloud" && !needsLogin && <FindICloud />}
+          {guide && <div className="help"><b>{guide.title}</b><Walk key={pick} steps={guide.steps} />{guide.note && <p className="note">{guide.note}</p>}</div>}
           {needsLogin && <Field label="Your @icloud.com address" type="email" value={login} onChange={setLogin} placeholder="name@icloud.com" autoCapitalize="off" spellCheck={false} hint="iCloud signs you in with this, even for a domain of your own." />}
+          {needsLogin && <FindICloud open />}
           <PasswordField label={p?.method === "app-password" ? "App password" : p?.method === "bridge" ? "Bridge password" : "Password"} value={pass} onChange={(v) => { setPass(v); setError(null); }} autoComplete="off" autoFocus={!!fixing} error={error?.on === "pass" ? error.text : null} />
           {error?.on === "form" && <p className="note error" role="alert">{error.text}</p>}
           <Field label="Your name" value={name} onChange={setName} placeholder="Shown on mail you send" autoComplete="name" />
@@ -261,7 +286,8 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       )}
       <div className={cx("sheet-foot", bare && "start")}>
         {onDone && <Button kind="quiet" onClick={onDone}>Cancel</Button>}
-        {!stuck && useOauth && <Button kind="solid" size={size} type="submit" busy={busy}>{busy ? "Waiting" : `Continue with ${service}`}</Button>}
+        {held && <Button kind="quiet" size={size} onClick={drop}>Sign in again</Button>}
+        {!stuck && useOauth && <Button kind="solid" size={size} type="submit" busy={busy}>{held ? (busy ? "Checking" : "Try again") : busy ? "Waiting" : `Continue with ${service}`}</Button>}
         {!stuck && !useOauth && !asking && <Button kind="solid" size={size} type="submit" busy={busy}>{busy ? "Checking" : fixing ? "Connect" : "Add account"}</Button>}
         {extra?.(true)}
       </div>

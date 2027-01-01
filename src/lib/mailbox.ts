@@ -1,8 +1,9 @@
-import { machineAddress } from "../../shared/classify.ts";
+import { isPromotion, machineAddress } from "../../shared/classify.ts";
 import { openBytes, sealBytes } from "../../shared/crypto.ts";
 import type { Body, Category, Folder, FolderState, Header, Role, SyncResult } from "../../shared/types.ts";
 import * as idb from "./idb.ts";
 import { cacheKey, session, vault } from "./session.ts";
+import { noted } from "./noted.ts";
 import { createStore } from "./store.ts";
 
 /**
@@ -114,14 +115,17 @@ const own = new Map<string, Set<string>>();
 export const wroteIt = (m: Pick<Msg, "acc" | "from">): boolean => own.get(m.acc)?.has(m.from.email.toLowerCase()) ?? false;
 
 let rules = new Map<string, Category>();
+let promos = true;
 
 function categorise(msgs: Msg[], inbound: Msg | null): Category {
   if (!inbound) return "important";
   const email = inbound.from.email.toLowerCase();
   const rule = rules.get(email) ?? rules.get(email.slice(email.indexOf("@")));
   if (rule) return rule;
+  const sorted = noted(inbound)?.c;
+  if (sorted) return sorted === "promo" && !promos ? "news" : sorted;
   if (known.has(email) || msgs.some((m) => mine.has(m.from.email.toLowerCase()) && !m.draft)) return "important";
-  return inbound.cat;
+  return promos && isPromotion(inbound) ? "promo" : inbound.cat;
 }
 
 /** Rebuild only the conversations that changed. */
@@ -162,7 +166,8 @@ export function refreshRules(): void {
     mine.add(a.auth.user.toLowerCase());
     own.set(a.id, new Set([a.email.toLowerCase(), a.auth.user.toLowerCase()]));
   }
-  rules = new Map(vault().rules.map((r) => [r.id, r.cat]));
+  promos = vault().settings.promos !== false;
+  rules = new Map(vault().rules.map((r) => [r.id, r.promo && promos ? "promo" : r.cat]));
   for (const tid of threadMsgs.keys()) stale.add(tid);
   bump();
 }

@@ -6,6 +6,7 @@ import type { AgentScope, Vault } from "../../shared/types.ts";
 import { mergeVaults, normaliseVault } from "../../shared/vault.ts";
 import type { Db } from "../db/index.ts";
 import { hash } from "../http.ts";
+import type { Notices } from "../letters.ts";
 import type { Login } from "../login.ts";
 import type { AgentContext } from "./tools.ts";
 
@@ -15,7 +16,7 @@ export type VaultStore = {
   put(userId: string, base: number, data: string): Promise<number | null>;
 };
 
-export type AgentDeps = { db: Db; login: Login; vaults: VaultStore; publicUrl?: string };
+export type AgentDeps = { db: Db; login: Login; vaults: VaultStore; publicUrl?: string; tell?: Notices | null };
 
 export type AgentSession = { agentId: string; name: string; userId: string; scopes: AgentScope[]; context: AgentContext };
 

@@ -22,7 +22,7 @@ await Promise.all([
   build({ ...code, entryPoints: ["desktop/src/bridge.ts"], outfile: join(out, "bridge.cjs") }),
 ]);
 // The page is served by the app itself, so the parts that only matter in a browser stay out.
-const web = new RegExp(`(sw\\.js|manifest\\.webmanifest|\\.map)$|^dist/(${around()}|favicon\\.ico)$`);
+const web = new RegExp(`(sw\\.js|manifest\\.webmanifest|\\.map)$|^dist/(mail(/.*)?|${around()}|favicon\\.ico)$`);
 cpSync("dist", join(out, "ui"), { recursive: true, filter: (f) => !web.test(f.replaceAll("\\", "/")) });
 cpSync("drizzle/sqlite", join(out, "drizzle/sqlite"), { recursive: true });
 for (const f of ["trayTemplate.png", "trayTemplate@2x.png", "icon.png"]) copyFileSync(join("brand", f), join(out, f));

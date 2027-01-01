@@ -1,16 +1,18 @@
-import type { AttachmentInfo, Profile } from "../../shared/types.ts";
+import type { AttachmentInfo, Profile, Category } from "../../shared/types.ts";
 import { aiShown, summarize, withAi } from "../lib/ai.ts";
 import { markAllRead, markDone, remind, returnToInbox, sortSender, spam, toggleRead, toggleStar, trash, unsubscribe } from "../lib/actions.ts";
+import { deleteTag, setTag } from "../lib/automate.ts";
 import { composeTo } from "../lib/boot.ts";
 import { act, answer, command, openThread, runCommand, sortedProfiles, switchProfile, titleOf, toggleSelect } from "../lib/commands.ts";
-import { canOpen, openFile, saveFile } from "../lib/files.ts";
+import { saveFile, showFile } from "../lib/files.ts";
 import { allThreads, bodyNow, isMine, message, thread, type Thread } from "../lib/mailbox.ts";
+import { tagsOf } from "../lib/noted.ts";
 import { htmlToPlain, newMessage } from "../lib/outbox.ts";
 import { session, update, vault } from "../lib/session.ts";
 import { setup } from "../lib/setup.ts";
 import { syncAccount, syncAll } from "../lib/sync.ts";
 import { go, toast, ui } from "../lib/ui.ts";
-import { BUILT_IN, listing } from "../lib/view.ts";
+import { builtIn, listing } from "../lib/view.ts";
 import { fullDate, presets } from "../lib/when.ts";
 import type { IconName } from "./icons.tsx";
 import { type MenuContent, type MenuEntry, type MenuItem, openMenu } from "./Menu.tsx";
@@ -49,7 +51,7 @@ function threadMenu(id: string): MenuContent | null {
   const crowd = new Set([t.last.from, ...t.last.to, ...t.last.cc].filter((a) => !isMine(a.email)).map((a) => a.email.toLowerCase())).size > 1;
   const starred = all.every((x) => x.starred);
   const unread = all.some((x) => x.unread);
-  const tabs = BUILT_IN.map((b): MenuItem => ({ label: b.name, checked: t.cat === b.id, run: () => sortSender(sender!.email, b.id as "important" | "other" | "news") }));
+  const tabs = builtIn(vault()).map((b): MenuItem => ({ label: b.name, checked: t.cat === b.id, run: () => sortSender(sender!.email, b.id as Category) }));
   return {
     title: many ? `${ids.length} conversations` : undefined,
     items: [
@@ -64,6 +66,7 @@ function threadMenu(id: string): MenuContent | null {
       inbox ? { label: "Mark done", icon: "done", keys: key("done"), run: () => act(markDone, ids) } : { label: "Move to inbox", icon: "inbox", keys: key("not-done"), run: () => act(returnToInbox, ids) },
       later(ids),
       { label: "Move to folder", icon: "folder", keys: key("move"), run: () => ui.set({ overlay: { kind: "move", threads: ids } }) },
+      { label: "Tag", icon: "tag", keys: key("tag"), ...(vault().tags.length ? { sub: [...vault().tags.map((g): MenuItem => { const on = all.every((x) => tagsOf(x).some((y) => y.id === g.id)); return { label: g.name, checked: on, run: () => setTag(ids, g.id, !on) }; }), null, { label: "New tag", icon: "plus", run: () => ui.set({ overlay: { kind: "tag", threads: ids } }) }] } : { run: () => ui.set({ overlay: { kind: "tag", threads: ids } }) }) } as MenuItem,
       { label: starred ? "Remove star" : "Star", icon: "star", keys: key("star"), run: () => toggleStar(ids) },
       { label: unread ? "Mark read" : "Mark unread", icon: "unread", keys: key("read"), run: () => { toggleRead(ids); if (!unread && reading) ui.set({ open: null }); } },
       ...(reading ? [] : [{ label: s.selected.has(id) ? "Deselect" : "Select", icon: "list", keys: key("select"), run: () => toggleSelect(id) } as MenuItem]),
@@ -113,9 +116,9 @@ function fileMenu(id: string, part: string): MenuContent | null {
   return {
     title: f.name,
     items: [
-      canOpen(f) ? { label: "Open", icon: "eye", run: () => void openFile(m, f) } : null,
-      { label: "Save", icon: "download", run: () => void save([f]) },
-      ...(files.length > 1 ? [{ label: `Save all ${files.length} files`, icon: "download", run: () => void save(files) } as MenuItem] : []),
+      { label: "Open", icon: "eye", run: () => showFile(m, f, files) },
+      { label: "Download", icon: "download", run: () => void save([f]) },
+      ...(files.length > 1 ? [{ label: `Download all ${files.length} files`, icon: "download", run: () => void save(files) } as MenuItem] : []),
       null,
       { label: "Copy file name", icon: "copy", run: () => copyText(f.name) },
     ],
@@ -164,7 +167,7 @@ function accountMenu(id: string): MenuContent | null {
           toast(`${a.email} is in ${p.name} now`, { undo: () => settle(a.profileId) });
         } })),
       } as MenuItem] : []),
-      ...(a.picture && mine && !(mine.look === "photo" && mine.photo === id) ? [{ label: `Use its photo for ${mine.name}`, icon: "user", run: () => {
+      ...(a.picture && mine && profiles.length > 1 && !(mine.look === "photo" && mine.photo === id) ? [{ label: `Use its photo for ${mine.name}`, icon: "user", run: () => {
         const wear = (look: Profile["look"], photo: Profile["photo"]) => update((v) => { const p = v.profiles.find((x) => x.id === mine.id); if (p) Object.assign(p, { look, photo, t: Date.now() }); });
         wear("photo", id);
         toast(`${mine.name} wears the photo of ${a.email} now`, { undo: () => wear(mine.look, mine.photo) });
@@ -196,6 +199,7 @@ function profileMenu(id: string): MenuContent {
         { label: "Add an email account", icon: "plus", run: () => ui.set({ overlay: { kind: "add-account", profileId: id } }) } as MenuItem,
         ...(at > 0 ? [{ label: "Move left", icon: "back", run: () => shift(-1) } as MenuItem] : []),
         ...(at < list.length - 1 ? [{ label: "Move right", icon: "next", run: () => shift(1) } as MenuItem] : []),
+        ...(list.length > 1 ? [{ label: "Delete profile", icon: "trash", run: () => ui.set({ overlay: { kind: "delete-profile", id } }) } as MenuItem] : []),
         null,
       ] : []),
       row("new-profile", "plus"),
@@ -242,6 +246,14 @@ const folderMenu = (acc: string, path: string): MenuContent => ({
   items: [
     readAll((t) => t.acc === acc && t.msgs.some((m) => m.at[path] !== undefined)),
     check(() => { const a = vault().accounts.find((x) => x.id === acc); return a ? syncAccount(a, "full", [path]) : Promise.resolve(); }),
+  ],
+});
+
+const tagMenu = (id: string): MenuContent => ({
+  items: [
+    readAll((t) => tagsOf(t).some((x) => x.id === id)), null,
+    { label: "Edit tags", icon: "tag", run: () => ui.set({ settings: "automations", overlay: null }) },
+    { label: "Delete tag", icon: "trash", run: () => { if (JSON.stringify(ui.get().view) === JSON.stringify({ kind: "tag", id })) go({ kind: "inbox" }); deleteTag(id); } },
   ],
 });
 
@@ -300,7 +312,8 @@ function contentFor(el: Element, frame: HTMLIFrameElement | null, x: number, y: 
     : d?.menu === "tab" ? tabMenu(id)
     : d?.menu === "place" ? placeMenu(id)
     : d?.menu === "folder" ? folderMenu(id, d.path!)
-    : outer.closest(".app") && !outer.closest(".scrim, .compose-scrim, .composer, .settings") ? appMenu() : null;
+    : d?.menu === "tag" ? tagMenu(id)
+    : outer.closest(".app") && !outer.closest(".scrim, .compose-scrim, .composer, .settings, .chat") ? appMenu() : null;
   return content && { content, held: d?.menu === "message" || held?.classList.contains("reading") ? null : held };
 }
 

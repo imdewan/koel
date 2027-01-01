@@ -1,5 +1,6 @@
+import { noteId } from "../../shared/automations.ts";
 import { classify } from "../../shared/classify.ts";
-import { emptyVault, type Account, type Address, type Body, type Category, type Folder, type Header, type MailOpResult, type Outgoing, type Vault } from "../../shared/types.ts";
+import { emptyVault, type Account, type Address, type Body, type Folder, type Header, type MailOpResult, type Outgoing, type Sorted, type Vault } from "../../shared/types.ts";
 import { ApiError, type MailApi } from "./api.ts";
 
 /** A made-up mailbox that lives in memory. It answers exactly as the server would, so the demo is the real app. */
@@ -26,7 +27,7 @@ const box = (acc: string, path: string): Box => {
 let serial = 0;
 type Line = { from?: Address; me?: boolean; ago: number; text?: string; html?: string; files?: [string, string, number][] };
 
-function add(acc: Account, path: string, o: { subject: string; from: Address; to: Address[]; cc?: Address[]; ago: number; text?: string; html?: string; refs?: string[]; seen?: boolean; starred?: boolean; draft?: boolean; cat?: Category; unsub?: boolean; files?: [string, string, number][]; mid?: string }): string {
+function add(acc: Account, path: string, o: { subject: string; from: Address; to: Address[]; cc?: Address[]; ago: number; text?: string; html?: string; refs?: string[]; seen?: boolean; starred?: boolean; draft?: boolean; cat?: Sorted; unsub?: boolean; files?: [string, string, number][]; mid?: string }): string {
   const b = box(acc.id, path);
   const uid = b.next++;
   const mid = o.mid ?? `demo-${++serial}@koel.email`;
@@ -61,7 +62,7 @@ const card = (title: string, body: string, button: string) => `<div style="backg
 <img src="https://list-manage.com/track/open.php?u=1" width="1" height="1" alt=""></div>`;
 
 function seed(work: Account, side: Account, home: Account): void {
-  const conversation = (a: Account, path: string, subject: string, who: Address, lines: Line[], extra: { seen?: boolean; starred?: boolean; cc?: Address[]; cat?: Category } = {}) => {
+  const conversation = (a: Account, path: string, subject: string, who: Address, lines: Line[], extra: { seen?: boolean; starred?: boolean; cc?: Address[]; cat?: Sorted } = {}) => {
     const me = P(a.name, a.email);
     const refs: string[] = [];
     lines.forEach((l, i) => {
@@ -141,6 +142,11 @@ function seed(work: Account, side: Account, home: Account): void {
     [home, P("The Slow Kitchen", "newsletter@slowkitchen.example"), "A soup for the last week of the year", card("Recipe", "<h1 style=\"margin:0 0 14px;font-size:24px\">White bean and lemon soup</h1><p style=\"margin:0;font-size:15px;line-height:1.6;color:#444\">Forty minutes, one pot, and better the next day.</p>", "Get the recipe"), "", 8 * HOUR],
     [home, P("Night Sky", "digest@nightsky.example"), "What to look for in January", card("January", "<h1 style=\"margin:0 0 14px;font-size:24px\">Four planets before dawn</h1><p style=\"margin:0;font-size:15px;line-height:1.6;color:#444\">Look east about an hour before sunrise. No telescope needed.</p>", "See the map"), "", 33 * HOUR],
   ];
+  const offers: [Account, Address, string, string, number][] = [
+    [home, P("Linen & Oak", "hello@linenandoak.example"), "20% off everything until Sunday", card("Winter sale", "<h1 style=\"margin:0 0 14px;font-size:24px\">20% off everything</h1><p style=\"margin:0;font-size:15px;line-height:1.6;color:#444\">Sheets, blankets and towels. The price drops in your basket, no code needed.</p>", "Shop the sale"), 5 * HOUR],
+    [work, P("Typefoundry", "news@typefoundry.example"), "Last chance: 40% off all families", card("Ends tonight", "<h1 style=\"margin:0 0 14px;font-size:24px\">40% off all families</h1><p style=\"margin:0;font-size:15px;line-height:1.6;color:#444\">Every licence, every weight. Back to full price at midnight.</p>", "See the families"), 8 * HOUR],
+  ];
+  for (const [a, from, subject, html, ago] of offers) add(a, "INBOX", { subject, from, to: [P(a.name, a.email)], html, ago, unsub: true, cat: "news" });
   for (const [a, from, subject, html, , ago] of news) add(a, "INBOX", { subject, from, to: [P(a.name, a.email)], html, ago, unsub: true, cat: "news", seen: ago > 26 * HOUR });
 
   conversation(home, "INBOX", "Sunday lunch", mum, [
@@ -191,7 +197,29 @@ export function demoVault(): Vault {
     { id: "s2", name: "Book a call", body: "Hi {first},\n\nHappy to talk. Here are three times that work for me this week:\n\n- \n- \n- \n\nAlex", t },
   ];
   v.splits = [{ id: "sp1", profileId: "work", name: "GitHub", query: "from:github.com", order: 0, t }];
+  v.tags = [
+    { id: "g1", name: "Needs reply", color: "clay", what: "A person wrote to me and is waiting for my answer or decision.", auto: true, reply: true, order: 0, t },
+    { id: "g2", name: "Receipts", color: "moss", what: "Receipts, invoices, bills and payment confirmations.", auto: true, order: 1, t },
+    { id: "g3", name: "Travel", color: "blue", what: "Flights, trains, hotels, bookings and changes to a trip.", auto: true, order: 2, t },
+  ];
+  v.automations = [
+    { id: "r1", name: "Receipts", on: true, accounts: [], tests: [{ field: "subject", value: "receipt, invoice" }], acts: [{ do: "tag", tag: "g2" }], order: 0, t },
+    { id: "r2", name: "Quiet GitHub", on: true, accounts: [], tests: [{ field: "from", value: "github.com" }, { field: "subject", value: "merged" }], acts: [{ do: "read" }, { do: "done" }], order: 1, t },
+  ];
+  tagDemo(v);
   return v;
+}
+/** The tags that automations and AI would have put on this mail by now. */
+function tagDemo(v: Vault): void {
+  const t = Date.now();
+  for (const [key, b] of boxes) {
+    const [acc, path] = key.split("|");
+    if (path !== "INBOX") continue;
+    for (const { h } of b.mail.values()) {
+      const g = [/receipt|invoice|payment/i.test(h.subject) ? "g2" : "", /flight|booking|hotel|boarding|train/i.test(h.subject) ? "g3" : "", h.cat === "important" && !h.seen && [maya, priya, sam, jonas].some((p) => p.email === h.from.email) ? "g1" : ""].filter(Boolean);
+      if (g.length) v.noted.push({ id: noteId(acc, h.mid), g, s: 1, ...(g.includes("g2") ? { r: ["r1"] } : {}), t });
+    }
+  }
 }
 
 export function demoMail(extra = 0): MailApi {
@@ -248,7 +276,7 @@ export function demoMail(extra = 0): MailApi {
     async part(a, path, uid, part) {
       await wait();
       const f = box(a.id, path).mail.get(uid)?.body.attachments.find((x) => x.part === part);
-      return new Blob([`This stands in for ${f?.name ?? "the file"} in the demo.`], { type: "text/plain" });
+      return (await import("./samples.ts")).sample(f?.name ?? "the file");
     },
     async ops(a, ops) {
       await wait(90);

@@ -15,6 +15,13 @@
       "when": 1798744196116,
       "tag": "0001_sends",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798820725069,
+      "tag": "0002_glamorous_colossus",
+      "breakpoints": true
     }
   ]
 }

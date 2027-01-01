@@ -1,9 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { markdownToHtml } from "../../shared/markdown.ts";
+import { providerForDomain } from "../../shared/providers.ts";
 import { newId, type Profile } from "../../shared/types.ts";
 import { remind } from "../lib/actions.ts";
 import { aiShown, withAi } from "../lib/ai.ts";
-import { act, type Command, commands, editor, folderCommands, moveCommand, switchProfile, titleOf } from "../lib/commands.ts";
+import { api } from "../lib/api.ts";
+import { setTag, tagNamed } from "../lib/automate.ts";
+import { openChat } from "../lib/chat.ts";
+import { tagsOf } from "../lib/noted.ts";
+import { act, type Command, commands, deleteProfile, editor, folderCommands, groupName, moveCommand, sortedAccounts, sortedProfiles, switchProfile, titleOf } from "../lib/commands.ts";
 import { index, people, thread } from "../lib/mailbox.ts";
 import { compose, newMessage, patchDraft, sendLater } from "../lib/outbox.ts";
 import { session, update, vault } from "../lib/session.ts";
@@ -11,12 +16,15 @@ import { useStore } from "../lib/store.ts";
 import { dismiss, go, toast, ui, type Toast } from "../lib/ui.ts";
 import { parseWhen, presets, fullDate } from "../lib/when.ts";
 import { AddAccount } from "./AddAccount.tsx";
-import { Button, cx, Field, Keys, Sheet, Toggle } from "./bits.tsx";
+import { Button, Choice, cx, Face, Field, Keys, Sheet, Toggle } from "./bits.tsx";
+import { Dot } from "./Tags.tsx";
 import { type Look, LookPicker, newSeed, ProfileButton } from "./Look.tsx";
-import { AiConsent, AskSheet } from "./Assist.tsx";
+import { AiConsent, SortConsent } from "./Assist.tsx";
 import { Icon } from "./icons.tsx";
 
 const close = () => ui.set({ overlay: null });
+
+const Preview = lazy(() => import("./Preview.tsx").then((m) => ({ default: m.Preview })));
 
 export function Overlays() {
   const o = useStore(ui, (s) => s.overlay);
@@ -31,8 +39,12 @@ export function Overlays() {
     case "shortcuts": return <Shortcuts />;
     case "add-account": return <Sheet label="Add an email account" className="account-sheet" onClose={close}><AddAccount profileId={o.profileId} accountId={o.accountId} onDone={close} /></Sheet>;
     case "profile": return <ProfileSheet id={o.id} />;
+    case "files": return <Suspense><Preview files={o.files} at={o.at} /></Suspense>;
+    case "separate": return <SeparateSheet />;
+    case "delete-profile": return <DeleteProfile id={o.id} />;
     case "split": return <SplitSheet />;
-    case "ask": return <AskSheet start={o.start} />;
+    case "tag": return <TagSheet threads={o.threads} />;
+    case "ai-sort": return <SortConsent run={o.run} />;
     case "ai-consent": return <AiConsent run={o.run} />;
     default: return null;
   }
@@ -46,7 +58,7 @@ const active = () => {
 
 type Item = { id: string; title: string; detail?: string; keys?: string; group?: string; icon?: React.ReactNode; run: () => void };
 
-function Picker({ label, placeholder, find, foot }: { label: string; placeholder: string; find: (q: string) => Item[]; foot?: React.ReactNode }) {
+function Picker({ label, placeholder, find, foot, none }: { label: string; placeholder: string; find: (q: string) => Item[]; foot?: React.ReactNode; none?: string }) {
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
   const items = useMemo(() => find(q), [q, find]);
@@ -87,7 +99,7 @@ function Picker({ label, placeholder, find, foot }: { label: string; placeholder
             </div>
           </div>
         ))}
-        {!items.length && <p className="picker-none">Nothing matches "{q}".</p>}
+        {!items.length && <p className="picker-none">{q || !none ? `Nothing matches "${q}".` : none}</p>}
       </div>
       {foot}
     </Sheet>
@@ -114,12 +126,12 @@ const ORDER: Command["group"][] = ["Conversation", "Write", "Go to", "Profiles",
 function Palette() {
   const [list] = useState<Command[]>(() => [...commands(), ...folderCommands()].filter((c) => !c.hidden && (!c.when || c.when())));
   const find = useMemo(() => (q: string): Item[] => {
-    const item = (c: Command): Item => ({ id: c.id, title: titleOf(c), keys: c.keys?.[0], group: q ? undefined : c.group, run: () => { close(); c.run(); } });
+    const item = (c: Command): Item => ({ id: c.id, title: titleOf(c), keys: c.keys?.[0], group: q ? undefined : groupName(c.group), run: () => { close(); c.run(); } });
     if (!q.trim()) return ORDER.flatMap((g) => list.filter((c) => c.group === g && !c.id.startsWith("folder-"))).map(item);
     const hits = list.map((c) => ({ c, n: score(q, titleOf(c), c.words) })).filter((x) => x.n).sort((a, b) => b.n - a.n).slice(0, 12).map((x) => item(x.c));
     const who = people().filter((p) => score(q, p.name || p.email, p.email)).slice(0, 3).map((p): Item => ({ id: `to-${p.email}`, title: `Write to ${p.name || p.email}`, detail: p.name ? p.email : undefined, icon: <Icon name="user" />, run: () => { close(); newMessage({ to: [{ name: p.name, email: p.email }] }); } }));
     const search: Item = { id: "search-for", title: `Search mail for "${q.trim()}"`, icon: <Icon name="search" />, run: () => go({ kind: "search", text: q.trim() }) };
-    const ask: Item[] = aiShown() && q.trim().length > 5 ? [{ id: "ask-for", title: `Ask "${q.trim()}"`, detail: "AI", icon: <Icon name="ask" />, run: () => withAi(() => ui.set({ overlay: { kind: "ask", start: q.trim() } })) }] : [];
+    const ask: Item[] = aiShown() && q.trim().length > 5 ? [{ id: "ask-for", title: `Ask "${q.trim()}"`, detail: "AI", icon: <Icon name="ask" />, run: () => withAi(() => openChat(q.trim())) }] : [];
     // A question goes to the top of the list. Anything else is most likely a command or a search.
     return /\?\s*$|^(what|when|where|who|which|how|did|do|does|is|are|has|have|was)\s.+\s/i.test(q) ? [...ask, ...hits, ...who, search] : [...hits, ...who, search, ...ask];
   }, [list]);
@@ -159,6 +171,27 @@ function MoveSheet({ threads }: { threads: string[] }) {
   return <Picker label="Move to folder" placeholder="Move to" find={find} foot={accs.length > 1 ? <div className="picker-foot"><p>These are in different accounts, so only the shared folders are listed.</p></div> : undefined} />;
 }
 
+/* Tags */
+
+function TagSheet({ threads }: { threads: string[] }) {
+  const tags = useStore(session, (s) => s.vault.tags);
+  const find = useMemo(() => {
+    const on = threads.map((id) => thread(id)).filter((t) => !!t).map((t) => new Set(tagsOf(t!).map((x) => x.id)));
+    const items = tags.map((t): Item => {
+      const has = on.length > 0 && on.every((x) => x.has(t.id));
+      return { id: t.id, title: t.name, detail: has ? "Remove" : undefined, icon: <Dot tag={t} on={has} />, run: () => { close(); setTag(threads, t.id, !has); } };
+    });
+    return (q: string) => {
+      const name = q.trim();
+      const fits = items.filter((x) => !name || score(name, x.title));
+      const same = tags.some((t) => t.name.toLowerCase() === name.toLowerCase());
+      const add: Item[] = name && !same ? [{ id: "new", title: `New tag "${name}"`, icon: <Icon name="plus" />, run: () => { close(); setTag(threads, tagNamed(name).id, true); } }] : [];
+      return [...fits, ...add];
+    };
+  }, [tags, threads]);
+  return <Picker label="Tag" placeholder={tags.length ? "Tag as" : "Name your first tag"} find={find} none={tags.length ? undefined : "Type a name, such as Receipts or Clients."} />;
+}
+
 /* Snippets */
 
 function SnippetSheet() {
@@ -196,7 +229,7 @@ function Shortcuts() {
   const groups = new Map<string, [string, string[]][]>();
   const seen = new Set<string>();
   for (const c of commands()) {
-    if (!c.keys || seen.has(c.id)) continue;
+    if (!c.keys || seen.has(c.id) || (c.group === "Profiles" && c.when && !c.when())) continue;
     seen.add(c.id);
     const names: Record<string, string> = { star: "Star", read: "Mark read or unread", "filter-unread": "Unread only", "filter-starred": "Starred only", sidebar: "Show or hide the sidebar" };
     groups.set(c.group, [...(groups.get(c.group) ?? []), [names[c.id] ?? titleOf(c), c.keys.slice(0, 1)]]);
@@ -209,7 +242,7 @@ function Shortcuts() {
       <div className="shortcut-groups">
         {sections.map(([name, rows]) => (
           <section key={name}>
-            <h3>{name}</h3>
+            <h3>{groupName(name)}</h3>
             {rows.map(([title, keys]) => <div key={title} className="shortcut"><span>{title}</span><span className="alts">{keys.map((k) => <Keys key={k} keys={k} />)}</span></div>)}
           </section>
         ))}
@@ -251,7 +284,79 @@ function ProfileSheet({ id }: { id: string | null }) {
           <Field label="Name" value={name} onChange={(v) => { setName(v); setError(null); }} placeholder="Work" maxLength={30} autoFocus error={error} />
         </div>
         <LookPicker value={{ name, ...look }} onChange={(change) => setLook((l) => ({ ...l, ...change }))} photos accounts={[...accounts].sort((a, b) => Number(b.profileId === id) - Number(a.profileId === id))} />
-        <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit">{had ? "Save" : "Create profile"}</Button></div>
+        <div className="sheet-foot">
+          {had && vault().profiles.length > 1 && <span className="apart"><Button kind="quiet" onClick={() => ui.set({ overlay: { kind: "delete-profile", id: had.id } })}>Delete</Button></span>}
+          <Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit">{had ? "Save" : "Create profile"}</Button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function DeleteProfile({ id }: { id: string }) {
+  const others = sortedProfiles().filter((p) => p.id !== id);
+  const gone = vault().profiles.find((p) => p.id === id);
+  const [to, setTo] = useState(others[0]?.id ?? "");
+  const n = vault().accounts.filter((a) => a.profileId === id).length;
+  // Worth a line only for somebody who has one. Not knowing counts as having one.
+  const [agents, setAgents] = useState(false);
+  useEffect(() => void api.agents().then((x) => setAgents(x.agents.length > 0), () => setAgents(!session.get().demo)), []);
+  if (!gone || !others.length) return null;
+  const heir = others.find((p) => p.id === to)!.name;
+  return (
+    <Sheet label={`Delete ${gone.name}`} className="small" onClose={close}>
+      <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); close(); deleteProfile(id, to); }}>
+        <h2>Delete {gone.name}?</h2>
+        <p className="lead">{n ? `${n === 1 ? "Its account moves" : `Its ${n} accounts move`} to ${heir}, with any tabs. No mail is deleted.${agents ? ` An agent that may see ${heir} sees ${n === 1 ? "it" : "them"} too.` : ""}` : "It has no accounts, so nothing else changes."}</p>
+        {n > 0 && others.length > 1 && <div className="field"><label>Move {n === 1 ? "it" : "them"} to</label><Choice label="Move the accounts to" value={to} options={others.map((p) => ({ id: p.id, name: p.name }))} onChange={setTo} /></div>}
+        {others.length === 1 && <p className="note">{heir} is the only one left then, so Koel goes by account and stops showing profiles.</p>}
+        <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit">Delete</Button></div>
+      </form>
+    </Sheet>
+  );
+}
+
+/** The way from one profile to two: name both sides, and say which account belongs where. */
+function SeparateSheet() {
+  const first = vault().profiles[0];
+  const accounts = sortedAccounts();
+  const [names, setNames] = useState<[string, string]>(["Personal", "Work"]);
+  // An address at a mail service is most likely private, one at a domain of its own is most likely work.
+  const [there, setThere] = useState(() => new Set(accounts.filter((a) => !providerForDomain(a.email.split("@")[1] ?? "")).map((a) => a.id)));
+  const [asked, setAsked] = useState(false);
+  const save = () => {
+    if (names.some((n) => !n.trim())) return setAsked(true);
+    const second = newId("p");
+    update((v) => {
+      const t = Date.now();
+      const seed = newSeed();
+      if (first) Object.assign(v.profiles.find((p) => p.id === first.id)!, { name: names[0].trim(), t });
+      else v.profiles.push({ id: newId("p"), name: names[0].trim(), seed: newSeed(), order: 0, t });
+      v.profiles.push({ id: second, name: names[1].trim(), seed, order: 1, t });
+      for (const a of v.accounts) if (there.has(a.id)) Object.assign(a, { profileId: second, t });
+    });
+    close();
+    switchProfile(vault().profiles[0].id);
+    toast(`${names[0].trim()} and ${names[1].trim()} are apart now. Switch at the top of the sidebar.`);
+  };
+  const name = (i: 0 | 1, label: string, placeholder: string) => <Field label={label} value={names[i]} onChange={(x) => setNames((n) => (i ? [n[0], x] : [x, n[1]]))} placeholder={placeholder} maxLength={30} error={asked && !names[i].trim() ? "Give it a name." : null} />;
+  return (
+    <Sheet label="Separate your mail" className="small" onClose={close}>
+      <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <h2>Separate your mail</h2>
+        <p className="lead">Each side is a profile with its own inbox, tabs and quiet hours. You can still see both together.</p>
+        <div className="sides">{name(0, "One side", "Personal")}{name(1, "The other side", "Work")}</div>
+        {accounts.length > 0 && (
+          <ul className="sorting">
+            {accounts.map((a) => (
+              <li key={a.id}>
+                <Face email={a.email} size={20} /><span>{a.email}</span>
+                <Choice label={`Where ${a.email} goes`} value={there.has(a.id) ? "1" : "0"} options={[{ id: "0", name: names[0].trim() || "One side" }, { id: "1", name: names[1].trim() || "The other" }]} onChange={(x) => setThere((s) => { const next = new Set(s); if (x === "1") next.add(a.id); else next.delete(a.id); return next; })} />
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit">Separate</Button></div>
       </form>
     </Sheet>
   );
@@ -277,7 +382,7 @@ function SplitSheet() {
         <h2>Add a tab</h2>
         <p className="lead">Mail that matches gets its own tab at the top of the inbox.</p>
         <Field label="Name" value={name} onChange={(v) => { setName(v); setError({}); }} placeholder="GitHub" maxLength={24} autoFocus error={error.name} />
-        <Field label="Matches" value={query} onChange={(v) => { setQuery(v); setError({}); }} placeholder="from:github.com" spellCheck={false} autoCapitalize="off" error={error.query} hint="Uses the same words as search: from:, to:, subject:, has:attachment." />
+        <Field label="Matches" value={query} onChange={(v) => { setQuery(v); setError({}); }} placeholder="from:github.com" spellCheck={false} autoCapitalize="off" error={error.query} hint="Uses the same words as search: from:, subject:, has:attachment, OR." />
         <div className="ideas">{IDEAS.map(([n, q]) => <button key={n} type="button" className="chip" onClick={() => { setName(n); setQuery(q); setError({}); }}>{n}</button>)}</div>
         <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit">Add tab</Button></div>
       </form>

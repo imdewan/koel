@@ -28,14 +28,15 @@
               <tr><td>Your login email</td><td>To find your vault when you sign in</td><td>Until you delete your login</td></tr>
               <tr><td>A hash of a key made from your password</td><td>To check that it is you</td><td>Until you delete your login</td></tr>
               <tr><td>Your Google account number, if you sign in with Google</td><td>To recognise you</td><td>Until you turn it off</td></tr>
-              <tr><td>Your encrypted vault</td><td>To bring your accounts and settings to your other devices. We cannot read it</td><td>Until you delete your login</td></tr>
+              <tr><td>Your passkeys, if you add any: a public key, a name, when last used, and a locked copy of your vault's key</td><td>To sign you in with them. What unlocks that copy never reaches us</td><td>Until you remove them</td></tr>
+              <tr><td>Your encrypted vault</td><td>To bring your accounts, tags, automations and settings to your other devices. We cannot read it</td><td>Until you delete your login</td></tr>
               <tr><td>Where you are signed in, with the browser's name</td><td>To keep you signed in</td><td>90 days after the last visit, or until you sign out</td></tr>
               <tr><td>Agents you connected: name, permissions, when last used</td><td>So you can manage them</td><td>Until you disconnect them</td></tr>
               <tr><td>What agents did, such as "searched mail", never its contents</td><td>So you can check on them</td><td>30 days</td></tr>
               <tr><td>Large attachments you send, in encrypted pieces</td><td>To put them together for sending</td><td>Until sent, at most a few hours</td></tr>
               <tr><td>A code for each message you send, not its contents</td><td>So that nothing is sent twice</td><td>60 days</td></tr>
               <!-- if:codes --><tr><td>A scrambled form of the code we email you</td><td>To check it when you sign up or start over</td><td>Until you use it, or soon after its 10 minutes</td></tr>
-<!-- end -->              <tr><td>Counters with an IP address or an email address</td><td>To stop password guessing and abuse</td><td>Minutes to a day</td></tr>
+<!-- end -->              <tr><td>Counters with an IP address, an email address or your login</td><td>To stop password guessing and abuse, and to share AI help fairly</td><td>Minutes to a day</td></tr>
               </tbody>
               </table></div>
             </div>
@@ -50,14 +51,20 @@
           <section aria-labelledby="device">
             <h2 id="device">What stays on your device</h2>
             <div>
-              <p>Your browser, or the desktop app, keeps an encrypted copy of recent mail, your drafts, and a few settings. It uses one cookie, to keep you signed in, and one more for a few minutes while you connect Google or Microsoft. Signing out erases the copy.</p>
+              <p>Your browser, or the desktop app, keeps an encrypted copy of recent mail, your drafts, and a few settings. Signing out erases the copy.</p>
+              <p>Koel uses three cookies. One keeps you signed in. One, kept for up to 400 days, marks a browser you have used before, so that we only email you about new ones. One lasts a few minutes while you connect Google or Microsoft.</p>
+              <p>Attachments you open are shown by Koel on your device. No document service is involved.</p>
+              <p>The desktop app asks GitHub now and then which version is the newest. GitHub sees your IP address, and nothing about you or your mail.</p>
             </div>
           </section>
           <section aria-labelledby="ai">
             <h2 id="ai">AI help</h2>
             <div>
-              <p>AI help is off until you turn it on. When you ask it for something, the messages it needs are sent to Google's Gemini, and the answer comes back to you. Koel's server passes them on and keeps nothing.</p>
-              <p><b>Koel's shared key is on Google's free tier today.</b> On that tier, Google may use what is sent to improve its products, and people at Google may read it. Do not use AI help on confidential mail while this sentence is here. With a paid Gemini key of your own, which you can enter in Settings, Google does not use it that way. <a href="https://ai.google.dev/gemini-api/terms">Google's terms for Gemini</a></p>
+              <p>AI help is off until you turn it on. When you ask it for something, the messages it needs are sent to Google's Gemini, and the answer comes back to you. In the chat, that includes what you write there, the addresses of your accounts, and the names of your profiles and tags. Koel's server passes all of it on and keeps nothing but a count of how much you used that day.</p>
+              <p><b>AI sorting is a second switch, off by itself.</b> If you turn it on, Koel sends the sender, the subject and the first lines of every new message, without you asking each time, to put your tags on it and run the automations you wrote in words.</p>
+              <p>The assistant can sort, tag and trash mail when you tell it to. It shows you what it would change before anything bigger, and it cannot send mail.</p>
+              <p><b>Koel's shared key is on Google's free tier today.</b> On that tier, Google may use what is sent to improve its products, and people at Google may read it. Do not use AI help on confidential mail while this sentence is here. With a paid Gemini key of your own, Google does not use it that way. <a href="https://ai.google.dev/gemini-api/terms">Google's terms for Gemini</a></p>
+              <p>In Settings you can enter a key of your own from another company instead. Your messages then go to that company, under its rules, and some of them are in China. Settings says where each one is and what it keeps. The key is stored in your encrypted vault.</p>
             </div>
           </section>
           <section aria-labelledby="google">
@@ -76,10 +83,12 @@
               <tbody>
               <tr><td>Vercel</td><td>Runs the server. It sees your IP address, as every web host does, and keeps short technical logs</td></tr>
               <tr><td>Neon</td><td>Holds the database, in Frankfurt, Germany</td></tr>
-              <!-- if:codes --><tr><td>Resend</td><td>Sends the email with your code, and receives what you write to care@koel.email</td></tr>
+              <!-- if:codes --><tr><td>Resend</td><td>Sends our emails about your login, such as codes, a welcome, and warnings when something changes. It also receives what you write to care@koel.email</td></tr>
 <!-- end -->              <tr><td>Google</td><td>Signing in with Google and AI help, if you use them</td></tr>
               <tr><td>Gravatar, DuckDuckGo, Google</td><td>Pictures and logos of senders. Our server asks, so they do not learn who you are. Gravatar gets a scrambled form of the sender's address. You can turn this off</td></tr>
               <tr><td>Your email providers</td><td>They hold your mail, as before</td></tr>
+              <tr><td>An AI company you picked</td><td>AI help, if you entered a key of your own</td></tr>
+              <tr><td>GitHub</td><td>Tells the desktop app when there is a new version, and holds the download</td></tr>
               <tr><td>Agents you connect</td><td>They receive the mail you let them read</td></tr>
               </tbody>
               </table></div>

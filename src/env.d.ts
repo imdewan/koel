@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 
+type KoelVersion = { current: string; next?: string };
+
 /** What the desktop shell adds. Absent on the web. */
 interface KoelDesktop {
   platform: string;
@@ -25,6 +27,10 @@ interface KoelDesktop {
   openExternal(url: string): void;
   /** Hand an attachment to the program that normally opens it. */
   openFile(name: string, type: string, data: ArrayBuffer): Promise<void>;
+  /** There is a connection again, so those to the mail servers should be made anew. */
+  backOnline(): void;
+  /** Which Koel this is, and the newer one if there is one. */
+  version: { get(): Promise<KoelVersion>; check(): Promise<KoelVersion>; download(): void; onChange(fn: (v: KoelVersion) => void): () => void };
   /** Whether links to an email address open here. */
   mailLinks: { get(): Promise<boolean>; set(): Promise<boolean> };
   loginItem: { get(): Promise<boolean>; set(on: boolean): Promise<void> };
@@ -32,4 +38,8 @@ interface KoelDesktop {
 
 interface Window {
   koel?: KoelDesktop;
+}
+
+declare module "pdfjs-dist/legacy/build/pdf.min.mjs" {
+  export * from "pdfjs-dist";
 }

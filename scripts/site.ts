@@ -17,6 +17,7 @@ export const around = (): string => `(?:${pages().join("|")})\\.html|home\\.js|r
 
 const ICONS = readFileSync("src/ui/icons.tsx", "utf8");
 const GITHUB = "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12";
+const BANK = "M12 1.5 1.5 8v2h21V8zM4 12h3.2v6H4zM10.4 12h3.2v6h-3.2zM16.8 12H20v6h-3.2zM1.5 20h21v2.5h-21z";
 const SEAL = "M8 .6l1.9 1.3 2.3-.1.6 2.2 1.9 1.3-.8 2.2.8 2.1-1.9 1.4-.6 2.2-2.3-.1L8 14.4l-1.9-1.3-2.3.1-.6-2.2-1.9-1.4.8-2.1-.8-2.2 1.9-1.3.6-2.2 2.3.1z";
 const svg = (size: number, box: number, inside: string, more = "") => `<svg width="${size}" height="${size}" viewBox="0 0 ${box} ${box}" aria-hidden="true"${more}>${inside}</svg>`;
 
@@ -24,6 +25,7 @@ const svg = (size: number, box: number, inside: string, more = "") => `<svg widt
 const DRAW: Record<string, (what: string) => string> = {
   mark: (size) => svg(Number(size), 32, `<path d="${MARK_32}"/>`, ' fill="currentColor" shape-rendering="crispEdges"'),
   github: () => svg(16, 24, `<path d="${GITHUB}"/>`, ' fill="currentColor"'),
+  path: (what) => (what === "github" ? GITHUB : BANK),
   // Zoho's mark is wide and low, so it needs more room to look as large as the others.
   brand: (id) => (MARKS[id] ? svg(id === "zoho" ? 30 : 18, 24, `<path d="${MARKS[id]}"/>`, ' fill="currentColor"') : ""),
   seal: (kind) => svg(15, 16, `<path class="seal" d="${SEAL}"/><path class="tick" d="M5.2 7.7l2 2 3.7-4"/>`, ` class="verified${kind ? ` ${kind}` : ""}"`),
@@ -85,7 +87,7 @@ const fill = (source: string, page: string): string => {
   return html
     .replace(/<!-- include:([a-z]+) -->/g, (_, part: string) => readFileSync(join(DIR, `_${part}.html`), "utf8").trimEnd())
     .replace("<!-- meta -->", () => meta(html, page))
-    .replace(/<!-- (mark|github|brand|seal|icon)(?::([a-z0-9]+))? -->/g, (_, kind: string, what = "") => DRAW[kind](what))
+    .replace(/<!-- (mark|github|brand|seal|icon|path)(?::([a-z0-9]+))? -->/g, (_, kind: string, what = "") => DRAW[kind](what))
     .replaceAll(`href="/${page}"`, `href="/${page}" aria-current="page"`);
 };
 

@@ -67,6 +67,19 @@ export const vaults = sqliteTable("vaults", {
   updatedAt: ms("updated_at").notNull(),
 });
 
+/** Passkeys: the public half, and a copy of the vault key that only the passkey itself can open. */
+export const passkeys = sqliteTable("passkeys", {
+  id: text("id").primaryKey(),
+  userId: owner(),
+  name: text("name").notNull(),
+  publicKey: text("public_key").notNull(),
+  counter: ms("counter").notNull(),
+  transports: text("transports").notNull(),
+  wrapped: text("wrapped").notNull(),
+  createdAt: ms("created_at").notNull(),
+  lastUsed: ms("last_used"),
+}, (t) => [index("passkeys_user").on(t.userId)]);
+
 /* Agents */
 
 export const agents = sqliteTable("agents", {

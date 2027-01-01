@@ -24,11 +24,12 @@ export function toMailError(err: unknown, host = "the mail server"): MailError {
   if (err instanceof MailError) return err;
   const e = err as Raw;
   const text = [e.responseText, e.response, e.message].filter(Boolean).join(" ");
-  if (e.authenticationFailed || e.code === "EAUTH" || /auth(entication)? ?failed|invalid credentials|LOGIN failed/i.test(text)) {
+  if (e.authenticationFailed || e.code === "EAUTH" || /auth(entication|enticate)? ?failed|invalid credentials|LOGIN failed|authenticated but not connected/i.test(text)) {
     return new MailError("auth", `${host} did not accept that sign-in.`);
   }
   if (e.tlsFailed) return new MailError("connect", `${host} did not offer an encrypted connection.`);
   if (e.code === "ENOTFOUND" || e.code === "EAI_AGAIN" || e.code === "EDNS") return new MailError("connect", `Could not find ${host}. Check the server name.`);
+  if (/^(ENETUNREACH|EHOSTUNREACH|ENETDOWN|EHOSTDOWN|EADDRNOTAVAIL)$/.test(e.code ?? "")) return new MailError("connect", `Could not reach ${host}. Check your connection.`);
   if (e.code === "ECONNREFUSED") return new MailError("connect", `${host} refused the connection. Check the port.`);
   if (/timeout|ETIMEDOUT|CONNECT_TIMEOUT/i.test(`${e.code} ${text}`)) return new MailError("timeout", `${host} took too long to answer.`);
   if (/certificate|self[- ]signed|SSL|TLS|wrong version/i.test(`${e.code} ${text}`)) return new MailError("connect", `Could not make a secure connection to ${host}.`);

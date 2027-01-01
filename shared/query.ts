@@ -1,4 +1,4 @@
-/** Search syntax shared by the search box, split inboxes and agents: `from:sam is:unread budget`. */
+/** Search syntax shared by the search box, split inboxes, the assistant and agents: `from:sam is:unread budget`, `from:sam OR from:mia`, `(lunch OR dinner) -in:sent`. */
 
 export type Query = {
   words: string[];
@@ -7,6 +7,7 @@ export type Query = {
   subject: string[];
   not: string[];
   account: string[];
+  tag: string[];
   in?: string;
   cat?: string;
   unread?: boolean;
@@ -29,8 +30,10 @@ function toDate(value: string): number | undefined {
   return new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3] ?? 1)).getTime();
 }
 
+const category = (word: string): string => (/^promo/.test(word) ? "promo" : word);
+
 export function parseQuery(text: string): Query {
-  const q: Query = { words: [], from: [], to: [], subject: [], not: [], account: [] };
+  const q: Query = { words: [], from: [], to: [], subject: [], not: [], account: [], tag: [] };
   for (const m of text.matchAll(TOKEN)) {
     const [, minus, rawKey, quoted, bare] = m;
     const key = rawKey?.toLowerCase();
@@ -46,13 +49,14 @@ export function parseQuery(text: string): Query {
       case "to": case "cc": q.to.push(value); break;
       case "subject": q.subject.push(value); break;
       case "account": q.account.push(value); break;
+      case "tag": case "label": q.tag.push(value); break;
       case "in": case "folder": q.in = value; break;
-      case "category": q.cat = value; break;
+      case "category": q.cat = category(value); break;
       case "is":
         if (value === "unread") q.unread = true;
         else if (value === "read") q.unread = false;
         else if (value === "starred") q.starred = true;
-        else if (["important", "other", "news"].includes(value)) q.cat = value;
+        else if (/^(important|other|news|promo(tions?)?)$/.test(value)) q.cat = category(value);
         break;
       case "has": if (/^(attachments?|files?)$/.test(value)) q.attachment = true; break;
       case "after": case "since": case "newer": q.after = toDate(value); break;
@@ -61,4 +65,58 @@ export function parseQuery(text: string): Query {
     }
   }
   return q;
+}
+
+/* OR and brackets */
+
+const PIECE = /(-?(?:[a-z]+:)?\()|(\))|(-?(?:[a-z]+:)?"[^"]*"|[^\s()"]+(?:"[^"]*")?|")/gi;
+/** More combinations than anybody writes by hand. Keeps a pasted text from growing without end. */
+const MOST = 200;
+/** One inner list is a set of terms that must all hold. One of the lists has to. */
+type Ways = string[][];
+const both = (a: Ways, b: Ways): Ways => a.flatMap((x) => b.map((y) => [...x, ...y])).slice(0, MOST);
+const opposite = (ways: Ways): Ways => ways.reduce<Ways>((all, terms) => both(all, terms.map((t) => [t.startsWith("-") ? t.slice(1) : `-${t}`])), [[]]);
+
+/**
+ * A search with OR in it, as plain searches of which one has to fit. OR joins its two neighbours, as in Gmail:
+ * `a OR b c` is (a or b) and c. Without OR or brackets this is the search itself.
+ */
+export function alternatives(text: string): string[] {
+  if (!/\b(OR|AND)\b|[()|]/.test(text)) return [text];
+  const pieces = [...text.matchAll(PIECE)].map((m) => m[0]);
+  let i = 0;
+  const one = (): Ways | null => {
+    const p = pieces[i];
+    if (p === undefined || p === ")") return null;
+    i++;
+    if (!p.endsWith("(")) return /^"?$/.test(p) ? [[]] : [[p]];
+    const inner = all();
+    if (pieces[i] === ")") i++;
+    const key = /^-?([a-z]+:)?/i.exec(p)?.[1] ?? "";
+    const ways = key ? inner.map((terms) => terms.map((t) => (/^-?[a-z]+:/i.test(t) ? t : t.startsWith("-") ? `-${key}${t.slice(1)}` : key + t))) : inner;
+    return p.startsWith("-") ? opposite(ways) : ways;
+  };
+  const all = (): Ways => {
+    let sum: Ways = [[]];
+    for (;;) {
+      while (pieces[i] === "OR" || pieces[i] === "|" || pieces[i] === "AND") i++;
+      let ways = one();
+      if (!ways) return sum;
+      while (pieces[i] === "OR" || pieces[i] === "|") {
+        i++;
+        const next = one();
+        if (next) ways = [...ways, ...next];
+      }
+      sum = both(sum, ways);
+    }
+  };
+  let ways = all();
+  // A bracket that closes what was never opened is skipped.
+  while (i < pieces.length) {
+    i++;
+    ways = both(ways, all());
+  }
+  // An empty side would fit every mail there is.
+  const said = ways.filter((terms) => terms.length).map((terms) => terms.join(" "));
+  return said.length ? [...new Set(said)] : [text];
 }

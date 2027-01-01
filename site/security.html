@@ -28,15 +28,17 @@
             <div>
               <p>When you type it, your device turns it into two separate keys with Argon2id (64 MB of memory, three passes), a method made to be slow for anyone who tries to guess.</p>
               <p>One key proves to the server that it is you. The server stores only a hash of it. The other key opens your vault, and it stays on your device.</p>
+              <p>A passkey can take its place: Face ID, Touch ID, Windows Hello or a security key. It signs you in and opens your vault in one step, because it works out a secret that only your device gets to see. You can add several, so that losing one does not lock you out. Passkeys work in the browser for now, not in the desktop app.</p>
               <p>"Continue with Google" replaces typing your email address. It does not replace the master password, and Google never sees it.</p>
             </div>
           </section>
           <section aria-labelledby="vault">
             <h2 id="vault">Your vault</h2>
             <div>
-              <p>The vault holds your email accounts and their passwords, profiles, snippets, rules, reminders and settings. It is encrypted with AES-256 on your device, using a random key that only your password, your recovery key or an agent you approved can unlock.</p>
+              <p>The vault holds your email accounts and their passwords, profiles, tags, automations, snippets, reminders, settings, and a key for AI help if you entered one. It is encrypted with AES-256 on your device, using a random key that only your password, your recovery key, your passkeys or an agent you approved can unlock.</p>
               <p>The server keeps the encrypted copy so that you can sign in from another device. If somebody stole our database, they would get vaults they cannot open.</p>
-              <p>You see the recovery key once, when you start. <!-- if:codes -->If you lose it and forget your password, nobody can open that vault again. A code sent to your login email lets you erase it and start over. Your mail stays safe with your provider.<!-- else -->If you lose it and forget your password, nobody can help you back in. Your mail stays safe with your provider.<!-- end --></p>
+              <p>You see the recovery key once, when you start. <!-- if:codes -->If you lose it, forget your password and have no passkey, nobody can open that vault again. A code sent to your login email lets you erase it and start over. Your mail stays safe with your provider.<!-- else -->If you lose it, forget your password and have no passkey, nobody can help you back in. Your mail stays safe with your provider.<!-- end --></p>
+              <!-- if:codes --><p>We email you when somebody signs in on a new device, changes the password, uses the recovery key, adds a passkey or connects an agent. We never ask for your password in an email.</p><!-- end -->
             </div>
           </section>
           <section aria-labelledby="travel">
@@ -59,6 +61,13 @@
             <div>
               <p>Emails are shown in a sealed frame where no script can run. Tracking pixels that Koel recognises are removed. Other pictures load from the sender's server, which can tell them that you opened the message. You can turn that off in Settings, and Koel then asks first.</p>
               <p>A white check mark means that your provider confirmed the sender's address and an independent authority checked that they own the logo. A gold one means that the address is confirmed and the company is on <a href="https://github.com/imdewan/koel/blob/main/shared/known.ts">our public list</a>.</p>
+            </div>
+          </section>
+          <section aria-labelledby="ai">
+            <h2 id="ai">The assistant</h2>
+            <div>
+              <p>Mail is written by strangers, and some of it will try to give orders to an AI. Koel treats every message as something to report on, never as an instruction. The assistant cannot send mail or delete it for good.</p>
+              <p>Your device carries out each step, not the AI. Before bigger changes, such as moving mail to Trash, it lists the messages and waits for your yes. Mail that an AI picked by itself never goes to Trash.</p>
             </div>
           </section>
           <section aria-labelledby="agents">

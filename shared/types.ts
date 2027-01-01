@@ -1,5 +1,7 @@
 /** Everything the app, the server and the desktop shell agree on. */
 
+import type { AiProvider } from "./ai.ts";
+
 export type Id = string;
 
 export type Endpoint = {
@@ -109,8 +111,65 @@ export type Scheduled = {
   t: number;
 };
 
-/** Always (or never) treat a sender as important. */
-export type SenderRule = { id: string; cat: Category; t: number };
+/**
+ * Always sort a sender into one tab. Promotions are kept as news with a mark on top, so that a copy of Koel
+ * from before there were promotions still shows their mail somewhere.
+ */
+export type SenderRule = { id: string; cat: Sorted; promo?: true; t: number };
+
+/** A word on a conversation. `what` says in plain words which mail belongs, and then AI can look for it. */
+export type Tag = {
+  id: Id;
+  name: string;
+  color?: LookColor;
+  what?: string;
+  /** AI puts it on new mail. */
+  auto?: boolean;
+  /** Gone once the person has answered. */
+  reply?: boolean;
+  /** Corrections, so that it gets better: mail that belongs, and mail that does not. */
+  yes?: string[];
+  no?: string[];
+  order: number;
+  t: number;
+};
+
+/** One condition. Several values are parted by commas, and any of them will do. */
+export type Test = { field: "from" | "to" | "subject" | "words" | "tab" | "file" | "list" | "stranger"; value: string; not?: true };
+export type Act = { do: "tag"; tag: Id } | { do: "tab"; tab: Category } | { do: "read" } | { do: "star" } | { do: "done" } | { do: "trash" } | { do: "remind"; hours: number } | { do: "draft"; say: string };
+/** When mail like this arrives, do that. Runs on a device where Koel is open, because only there can mail be read. */
+export type Automation = {
+  id: Id;
+  name: string;
+  on: boolean;
+  /** Empty means every account. */
+  accounts: Id[];
+  tests: Test[];
+  /** One condition is enough, instead of all of them. */
+  any?: true;
+  /** What else must be true, in plain words, for AI to judge. */
+  ai?: string;
+  acts: Act[];
+  order: number;
+  t: number;
+};
+
+/** What was decided about one message, so that every device shows the same. Kept tiny: there are thousands. */
+export type Noted = {
+  /** The account and a short hash of the message's own id. */
+  id: string;
+  /** Tags. */
+  g?: Id[];
+  /** The tab it was sorted into. */
+  c?: Category;
+  /** Automations that ran on it. */
+  r?: Id[];
+  /** AI has looked at it. */
+  s?: 1;
+  /** The device that writes the draft, so that only one does. */
+  d?: string;
+  t: number;
+};
 
 export type Settings = {
   undoSeconds: number;
@@ -123,12 +182,24 @@ export type Settings = {
   /** Koel is dark unless someone turns this on. The system setting is not followed. */
   light: boolean;
   t: number;
+  /** Offers and marketing get a tab of their own. Left out means yes. */
+  promos?: boolean;
   /** Look up pictures for the people who write. */
   pictures: boolean;
   /** AI help sends the text of a message to Google's Gemini, so it waits for a yes. */
   ai: "ask" | "on" | "off";
-  /** The person's own Gemini key, used instead of the server's. */
+  /** The person's own key, used instead of the server's, and whose it is. Without a name it is Google's. */
   aiKey: string;
+  aiProvider?: AiProvider;
+  aiModel?: string;
+  /** Whose model the yes was given for, when it is the one the server shares. Without a name it was Google. */
+  aiOk?: AiProvider;
+  /** AI may look at every new message, to sort and tag it. Needs its own yes, because nobody asks each time. */
+  aiSort?: boolean;
+  /** AI also picks the tab, in place of the fixed rules. */
+  aiTabs?: boolean;
+  /** When the assistant checks before it changes something. Left out means only for bigger changes. */
+  aiAsk?: "big" | "all";
 };
 
 export type Vault = {
@@ -140,13 +211,19 @@ export type Vault = {
   reminders: Reminder[];
   scheduled: Scheduled[];
   rules: SenderRule[];
+  tags: Tag[];
+  automations: Automation[];
+  noted: Noted[];
   settings: Settings;
   /** Deleted ids and when, so a merge never brings them back. */
   gone: Record<string, number>;
 };
 
 export type Role = "inbox" | "archive" | "all" | "sent" | "drafts" | "trash" | "junk";
-export type Category = "important" | "other" | "news";
+/** How the server sorts a message on arrival. */
+export type Sorted = "important" | "other" | "news";
+/** The tab it ends up in. Promotions are picked out on the device. */
+export type Category = Sorted | "promo";
 
 export type Folder = { path: string; name: string; role?: Role };
 
@@ -168,7 +245,7 @@ export type Header = {
   draft: boolean;
   snippet: string;
   files: number;
-  cat: Category;
+  cat: Sorted;
   unsub?: { http?: string; mail?: string; oneClick: boolean };
   /** What the mail provider found when it checked that this came from the domain it names. */
   auth?: "pass" | "fail";
@@ -253,8 +330,8 @@ export type Config = {
   /** Whether a new login is confirmed with a code from an email. It also lets someone who lost both keys start over. */
   codes?: boolean;
   maxAttachmentBytes: number;
-  /** Whether this server has a Gemini key to share. */
-  ai: boolean;
+  /** Whose model this server shares, and whether that company may learn from what it is sent. */
+  ai: { by: AiProvider; trains: boolean } | false;
   mcp: string;
   /** Whether this server may reach programs on its own computer, such as Proton's Bridge. */
   nearby: boolean;
@@ -287,6 +364,9 @@ export function emptyVault(): Vault {
     reminders: [],
     scheduled: [],
     rules: [],
+    tags: [],
+    automations: [],
+    noted: [],
     settings: { ...DEFAULT_SETTINGS },
     gone: {},
   };
@@ -301,10 +381,33 @@ export function newId(prefix = ""): Id {
 
 /* AI help */
 
-export type AiJob = "summary" | "answer" | "find" | "write" | "rewrite";
+export type AiJob = "summary" | "answer" | "find" | "write" | "rewrite" | "sort" | "rule" | "digest" | "plan";
 export type AiSummary = { summary: string; asks: { what: string; by: string }[] };
 /** `sources` counts from 1, in the order the mails were sent. */
 export type AiAnswer = { answer: string; sources: number[] };
 export type AiFind = { words: string[]; from: string; after: string; before: string };
+/** What AI made of each new message. `labels` counts from 1, in the order they were sent. */
+export type AiSorted = { mails: { n: number; labels: number[]; tab: Category | ""; why: string }[] };
+/** Unread mail, a line for each. */
+export type AiDigest = { items: { n: number; line: string; need: boolean }[] };
+export const AI_STEPS = ["answer", "digest", "show", "read", "unread", "done", "inbox", "star", "unstar", "tag", "untag", "remind", "trash", "spam", "unsubscribe", "write", "rule", "ask", "talk"] as const;
+/** One thing the assistant wants to do. It names mail by a search, never by what some mail said. */
+export type AiStep = {
+  do: (typeof AI_STEPS)[number];
+  /** Which mail, in Koel's own search words. */
+  query: string;
+  /** What the mail must be about, when words alone cannot say it. */
+  about: string;
+  /** The mail of the step or turn before. */
+  same: boolean;
+  tag: string;
+  /** When to remind, as YYYY-MM-DDTHH:MM. */
+  at: string;
+  to: string;
+  subject: string;
+  say: string;
+  options: string[];
+};
+export type AiPlan = { steps: AiStep[] };
 /** One line of the answer as it arrives. */
-export type AiLine = { model: string } | { text: string } | { data: AiSummary | AiAnswer | AiFind } | { done: true } | { error: string };
+export type AiLine = { model: string } | { text: string } | { data: unknown } | { done: true } | { error: string };

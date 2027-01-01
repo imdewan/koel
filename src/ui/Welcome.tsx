@@ -10,13 +10,14 @@ import { mailbox, messageCount } from "../lib/mailbox.ts";
 import { create, session, update } from "../lib/session.ts";
 import { finishSetup, setup, type Step, to } from "../lib/setup.ts";
 import { useStore } from "../lib/store.ts";
-import { ui } from "../lib/ui.ts";
+import { alone, ui } from "../lib/ui.ts";
 import { AddAccount } from "./AddAccount.tsx";
-import { Button, Choice, cx, Field, Keys, PasswordField, useMedia } from "./bits.tsx";
+import { Button, Choice, cx, Face, Field, Keys, PasswordField, useMedia } from "./bits.tsx";
 import { type Look, LookPicker, newSeed, ProfileFace } from "./Look.tsx";
 import { Icon, Mark } from "./icons.tsx";
 import { CodeStep, NewRecoveryKey, Recover, RecoveryKey, ServerChoice, settleServer, SignIn, Strength, WithGoogle } from "./Login.tsx";
 import { Bird } from "./scene.tsx";
+import { FirstPasskey } from "./Passkeys.tsx";
 
 /** How much of the bird has arrived at each step. It is whole when the setup is. */
 const FILL: Record<Step, number> = { welcome: 1, "sign-in": 1, recover: 1, login: 0.18, recovery: 0.36, profiles: 0.52, accounts: 0.7, practice: 0.86, done: 1 };
@@ -110,7 +111,7 @@ function Login() {
   return (
     <form noValidate className="stack login" onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <h1>{over !== null ? "Start over" : google ? "Choose a master password" : "Create your master login"}</h1>
-      <p className="lead">{over !== null ? "Nobody can open your old login without its password or recovery key. You can erase it and make a new one. Your accounts, profiles and settings in Koel will be gone. Your mail stays with your email providers." : google ? `You are signed in as ${google.email}. Now pick the password that locks your mail. Google never sees it, and neither do we, so nobody can reset it for you.` : "This one password opens all your accounts. It never leaves this device, so nobody can reset it for you."}</p>
+      <p className="lead">{over !== null ? "Nobody can open your old login without its password or recovery key. You can erase it and make a new one. Your accounts and settings in Koel will be gone. Your mail stays with your email providers." : google ? `You are signed in as ${google.email}. Now pick the password that locks your mail. Google never sees it, and neither do we, so nobody can reset it for you.` : "This one password opens all your accounts. It never leaves this device, so nobody can reset it for you."}</p>
       {google
         ? <>{error?.email && <p className="note error" role="alert">{error.email}</p>}<input type="text" autoComplete="username" value={google.email} readOnly hidden /></>
         : <Field label="Email" type="email" value={email} onChange={(v) => { setEmail(v); setError(null); }} placeholder="name@example.com" autoComplete="username" autoCapitalize="off" autoFocus error={error?.email} hint={api.config?.codes ? "Your login name. We send a code there." : "Only used as your login name."} />}
@@ -144,8 +145,9 @@ function Recovery() {
   return (
     <div className="stack">
       <h1>Save your recovery key</h1>
-      <p className="lead">If you forget your master password, this key is the only other way in. Koel does not keep a copy.</p>
+      <p className="lead">If you forget your master password, this key gets you back in. Koel does not keep a copy.</p>
       <RecoveryKey value={recoveryKey} email={email} onDone={onDone} />
+      <FirstPasskey />
     </div>
   );
 }
@@ -154,12 +156,19 @@ type Making = Look & { id: string; on: boolean };
 
 function Profiles() {
   const had = session.get().vault.profiles;
-  const [list, setList] = useState<Making[]>(() => had.length ? had.map((p) => ({ ...p, on: true })) : [{ id: newId("p"), name: "Work", seed: 7, on: true }, { id: newId("p"), name: "Personal", seed: 21, on: true }]);
+  /** Most people start with one place for everything. Profiles are for those who want their mail apart. */
+  const [apart, setApart] = useState(had.length > 1);
+  const [list, setList] = useState<Making[]>(() => had.length > 1 ? had.map((p) => ({ ...p, on: true })) : [{ id: newId("p"), name: "Work", seed: 7, on: true }, { id: newId("p"), name: "Personal", seed: 21, on: true }]);
   const set = (id: string, change: Partial<Making>) => setList((l) => l.map((p) => (p.id === id ? { ...p, ...change } : p)));
   const picked = list.filter((p) => p.on && p.name.trim());
   const [asked, setAsked] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const save = () => {
+    if (!apart) {
+      update((v) => { v.profiles = [{ ...(v.profiles[0] ?? { id: newId("p"), name: "Personal", seed: 21 }), order: 0, t: Date.now() }]; });
+      ui.set({ profileId: session.get().vault.profiles[0].id });
+      return to("accounts");
+    }
     if (!picked.length) return setAsked(true);
     update((v) => {
       v.profiles = picked.map((p, order) => ({ ...v.profiles.find((x) => x.id === p.id), id: p.id, name: p.name.trim(), seed: p.seed, look: p.look, icon: p.icon, color: p.color, photo: p.photo, order, t: Date.now() }));
@@ -169,9 +178,14 @@ function Profiles() {
   };
   return (
     <div className="stack">
-      <h1>Separate your mail into profiles</h1>
-      <p className="lead">Each profile has its own accounts, inbox and quiet hours, so work stays out of your weekend. Switch with one key.</p>
-      <div className="makings">
+      <h1>Together, or kept apart?</h1>
+      <p className="lead">You can change this whenever you like.</p>
+      <div className="ways" role="radiogroup" aria-label="How to keep your mail">
+        {([[false, "inbox", "Everything together", "All your accounts in one inbox. Each one on its own is a key away."], [true, "work", "Work and private apart", "Profiles with their own accounts, inbox and quiet hours, so work stays out of your weekend."]] as const).map(([value, icon, name, text]) => (
+          <button key={name} type="button" role="radio" aria-checked={apart === value} className={cx("way", apart === value && "on")} onClick={() => setApart(value)}><Icon name={icon} size={18} /><b>{name}</b><span>{text}</span></button>
+        ))}
+      </div>
+      {apart && <div className="makings">
         {list.map((p, i) => (
           <div key={p.id} className={cx("making", p.on && "on")} style={{ animationDelay: `${i * 60}ms` }}>
             <button type="button" className="reroll" aria-label={`Change the picture of ${p.name || "this profile"}`} aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}><ProfileFace of={p} size={44} /></button>
@@ -181,8 +195,8 @@ function Profiles() {
           </div>
         ))}
         <Button icon="plus" kind="quiet" onClick={() => setList((l) => [...l, { id: newId("p"), name: "", seed: newSeed(), on: true }])}>Another profile</Button>
-      </div>
-      {asked && !picked.length && <p className="note error" role="alert">Keep at least one profile, and give it a name.</p>}
+      </div>}
+      {apart && asked && !picked.length && <p className="note error" role="alert">Keep at least one profile, and give it a name.</p>}
       <div className="sheet-foot start"><Button kind="solid" size="l" onClick={save}>Continue</Button></div>
     </div>
   );
@@ -202,7 +216,7 @@ function Accounts() {
       {accounts.length > 0 && (
         <ul className="added">
           {accounts.map((a) => (
-            <li key={a.id}><ProfileFace of={profiles.find((p) => p.id === a.profileId)} size={18} /><b>{a.email}</b><span>{profiles.find((p) => p.id === a.profileId)?.name}</span>{firstSync[a.id] ? <span className="n">Loading</span> : <Icon name="done" />}</li>
+            <li key={a.id}>{profiles.length > 1 ? <ProfileFace of={profiles.find((p) => p.id === a.profileId)} size={18} /> : <Face email={a.email} size={18} />}<b>{a.email}</b>{profiles.length > 1 && <span>{profiles.find((p) => p.id === a.profileId)?.name}</span>}{firstSync[a.id] ? <span className="n">Loading</span> : <Icon name="done" />}</li>
           ))}
         </ul>
       )}
@@ -287,7 +301,7 @@ function Done() {
     <div className="stack">
       <h1>You are ready</h1>
       <p className="lead">{accounts.length ? `${n ? `${n.toLocaleString()} messages are here already, and the rest are` : "Your mail is"} on the way. You can start reading now.` : "Add an email account whenever you like. Everything else is set up."}</p>
-      {!coarse && <ul className="tips"><li><Keys keys="mod+k" />does anything</li><li><Keys keys="?" />shows every key</li><li><Keys keys="ctrl+1" />switches profile</li></ul>}
+      {!coarse && <ul className="tips"><li><Keys keys="mod+k" />does anything</li><li><Keys keys="?" />shows every key</li>{(!alone() || accounts.length > 1) && <li><Keys keys="ctrl+1" />{alone() ? "switches account" : "switches profile"}</li>}</ul>}
       <div className="sheet-foot start"><Button kind="solid" size="l" autoFocus onClick={() => open(null)}>Open inbox</Button><Button size="l" icon="agent" onClick={() => open("agents")}>Connect an AI agent</Button></div>
     </div>
   );

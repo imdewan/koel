@@ -1,6 +1,7 @@
 import type { Account, Agent, AgentEvent, AiJob, Body, Config, Folder, Header, MailAccess, MailOp, MailOpResult, Outgoing, SyncRequest, SyncResult } from "../../shared/types.ts";
 import { b64, random } from "../../shared/crypto.ts";
 import type { Kdf } from "../../shared/crypto.ts";
+import type { AddOptions, AskOptions } from "./passkeys.ts";
 
 export class ApiError extends Error {
   status: number;
@@ -43,6 +44,8 @@ async function request(method: string, path: string, data?: unknown, signal?: Ab
   }
   if (!res.ok && res.status !== 204) {
     const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    // The desktop app has its own server inside, which answers even when nothing else does.
+    if (json.code === "offline") throw new ApiError("You seem to be offline.", 0);
     if (json.code === "session" || (res.status === 401 && /^\/api\/(vault|agents)/.test(path))) onExpired();
     throw new ApiError(json.error ?? "The server did not answer properly. Try again.", res.status, json.code, json);
   }
@@ -126,6 +129,7 @@ const live: MailApi = {
 
 type Opened = { wrapped: string; vault: string; version: number };
 /** Who this browser is signed in as. `login` is missing until a master password has been chosen. */
+export type Passkey = { id: string; name: string; wrapped: string; createdAt: number; lastUsed: number | null };
 export type Me = { email: string; google: boolean; login?: Opened & { kdf: Kdf } };
 
 export const api = {
@@ -152,6 +156,14 @@ export const api = {
   login: (email: string, authKey: string) => post<Opened>("/api/auth/login", { email, authKey }),
   recover: (email: string, recoveryAuth: string) => post<{ recoveryWrapped: string; vault: string; version: number }>("/api/auth/recover", { email, recoveryAuth }),
   changePassword: (data: object) => post("/api/auth/password", data),
+  passkeys: async () => ((await (await request("GET", "/api/auth/passkeys")).json()) as { passkeys: Passkey[] }).passkeys,
+  passkeyToAdd: () => post<AddOptions>("/api/auth/passkeys/options", {}),
+  addPasskey: (data: object) => post<Passkey>("/api/auth/passkeys", data),
+  renamePasskey: (id: string, name: string) => request("PUT", `/api/auth/passkeys/${encodeURIComponent(id)}`, { name }),
+  removePasskey: (id: string) => request("DELETE", `/api/auth/passkeys/${encodeURIComponent(id)}`),
+  /** The question a passkey answers. With `prove` it is about the person who is signed in. */
+  passkeyToAsk: (prove: boolean) => post<AskOptions>("/api/auth/passkey/options", { prove }),
+  passkeyLogin: (response: object) => post<Opened & { email: string; kdf: Kdf; key: string }>("/api/auth/passkey", { response }),
   logout: () => post("/api/auth/logout", {}),
   deleteLogin: (authKey: string) => post("/api/auth/delete", { authKey }),
   async getVault(since: number): Promise<{ version: number; data: string } | null> {
@@ -169,8 +181,10 @@ export const api = {
       throw err;
     }
   },
-  /** Answers arrive line by line. With a key of the person's own, the desktop app asks Google directly. */
+  /** Answers arrive line by line. With a key of the person's own, the desktop app asks the company behind it directly. */
   ai: (job: AiJob, data: object, own: boolean, signal: AbortSignal) => request("POST", `/api/ai/${own ? "own/" : ""}${job}`, data, signal),
+  aiModels: async (provider: string, key: string) => (await post<{ models: string[] }>("/api/ai/own/models", { provider, key })).models,
+  aiUsage: async () => (await request("GET", "/api/ai/usage")).json() as Promise<{ used: number; most: number; resetAt: number | null; model: string | null }>,
   oauthStart: (provider: string, email: string) => post<{ url: string }>("/api/oauth/start", { provider, email }),
   agents: async () => (await request("GET", "/api/agents")).json() as Promise<{ agents: Agent[]; events: AgentEvent[] }>,
   addAgent: (data: object) => post<{ id: string }>("/api/agents", data),

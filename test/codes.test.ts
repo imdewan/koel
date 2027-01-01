@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { serve } from "@hono/node-server";
 import { eq, like } from "drizzle-orm";
 import { createApp } from "../server/app.ts";
-import { envPostman, type Letter } from "../server/codes.ts";
+import { envPostman, type Letter } from "../server/letters.ts";
 import type { Db } from "../server/db/index.ts";
 import * as k from "../shared/crypto.ts";
 import { emptyVault } from "../shared/types.ts";
@@ -19,7 +19,7 @@ const run = Date.now();
 const address = (name: string) => `${name}-${run}@codes.example.com`;
 const post = (path: string, data: object, cookie = "") => fetch(base + path, { method: "POST", headers: { "x-koel": "1", "content-type": "application/json", cookie }, body: JSON.stringify(data) });
 const ask = (email: string, over = false) => post("/api/auth/code", { email, over });
-const codeFor = (email: string) => /^\d{6}/.exec(letters.findLast((l) => l.to === email)?.subject ?? "")?.[0] ?? "";
+const codeFor = (email: string) => letters.findLast((l) => l.to === email && /^\d{6}/.test(l.subject))?.subject.slice(0, 6) ?? "";
 const wrong = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, "0");
 
 /** What the app sends when someone picks this password. */
@@ -86,6 +86,7 @@ test("starting over replaces the login, and only with its own code", async () =>
   await ask(email, true);
   const letter = letters.findLast((l) => l.to === email)!;
   assert.match(letter.text, /erases your Koel login/);
+  assert.match(letter.html, /erases your Koel login/);
   const next = await login("a fresh start for me");
   assert.equal((await post("/api/auth/login", { email, authKey: old.authKey })).status, 200);
   assert.equal((await post("/api/auth/register", { email, ...next.send, code: codeFor(email), over: true })).status, 200);

@@ -2,8 +2,9 @@ import { aesKey, b64, deriveMaster, deriveRecovery, type Kdf, newKdf, newRecover
 import { emptyVault, type Vault } from "../../shared/types.ts";
 import { mergeVaults, normaliseVault } from "../../shared/vault.ts";
 import "./argon.ts";
-import { api, ApiError, type Me, whenExpired, whenRenewed } from "./api.ts";
+import { api, ApiError, type Me, type Passkey, whenExpired, whenRenewed } from "./api.ts";
 import * as idb from "./idb.ts";
+import { askLocally, type AskOptions, askPasskey, canPasskey, dropPasskey, makePasskey } from "./passkeys.ts";
 import { createStore } from "./store.ts";
 
 /**
@@ -12,7 +13,11 @@ import { createStore } from "./store.ts";
  */
 export type Status = "loading" | "new" | "locked" | "open";
 
-type Saved = { email: string; kdf: Kdf; wrapped: string; vault: string; version: number; synced: boolean; dirty?: boolean };
+type Saved = {
+  email: string; kdf: Kdf; wrapped: string; vault: string; version: number; synced: boolean; dirty?: boolean;
+  /** The passkeys that open this login, each with its own copy of the vault key. Kept so they work offline too. */
+  keys?: { id: string; wrapped: string }[];
+};
 
 export const session = createStore<{ status: Status; email: string; vault: Vault; demo: boolean; saving: "idle" | "saving" | "offline"; expired: boolean; synced: boolean }>({
   status: "loading", email: "", vault: emptyVault(), demo: false, saving: "idle", expired: false, synced: false,
@@ -20,6 +25,15 @@ export const session = createStore<{ status: Status; email: string; vault: Vault
 
 let key: CryptoKey | null = null;
 let saved: Saved | null = null;
+/**
+ * What the master password gave, for a few minutes after it was typed. It lets somebody add a passkey right away
+ * without typing it again. After that, or once Koel is locked, it is gone.
+ */
+let fresh: { raw: Uint8Array<ArrayBuffer>; authKey: string; until: number } | null = null;
+const hold = (raw: Uint8Array<ArrayBuffer>, authKey: string): void => {
+  const mine = (fresh = { raw, authKey, until: Date.now() + 5 * 60_000 });
+  setTimeout(() => { if (fresh === mine) fresh = null; }, 5 * 60_000);
+};
 const hooks = { open: [] as (() => void)[], close: [] as (() => void)[] };
 export const onOpen = (fn: () => void): void => void hooks.open.push(fn);
 export const onClose = (fn: () => void): void => void hooks.close.push(fn);
@@ -112,6 +126,7 @@ export async function create({ email, password, vault: first, synced, google, co
   if (saved) await clearDevice();
   if (!synced) await idb.put("meta", "recovery", { auth: await sha256(recovery.authKey), wrapped: recoveryWrapped });
   await begin(raw, { email, kdf, wrapped, vault: data, version, synced });
+  hold(raw, authKey);
   return recoveryKey;
 }
 
@@ -121,16 +136,19 @@ export async function signIn(email: string, password: string): Promise<void> {
   const got = await api.login(email, authKey);
   if (saved?.email !== email) await idb.clear("index", "bodies");
   const raw = await unpack(kek, got.wrapped);
-  await begin(raw, { email, kdf, wrapped: got.wrapped, version: got.version, synced: true, ...(await withUnsaved(raw, email, got.vault)) });
+  await begin(raw, { email, kdf, wrapped: got.wrapped, version: got.version, synced: true, keys: keysOf(email), ...(await withUnsaved(raw, email, got.vault)) });
+  hold(raw, authKey);
 }
+const keysOf = (email: string) => (saved?.email === email ? saved.keys : undefined);
 
 /** Google already said who this is, so the password is only needed here, to open the vault. */
 export async function openAfterGoogle({ email, login }: Me, password: string): Promise<void> {
   const { kdf, wrapped, vault: data, version } = login!;
-  const { kek } = await deriveMaster(password, kdf);
+  const { authKey, kek } = await deriveMaster(password, kdf);
   const raw = await unpack(kek, wrapped).catch(() => Promise.reject(new Error("That is not your master password.")));
   if (saved?.email !== email) await idb.clear("index", "bodies");
-  await begin(raw, { email, kdf, wrapped, version, synced: true, ...(await withUnsaved(raw, email, data)) });
+  await begin(raw, { email, kdf, wrapped, version, synced: true, keys: keysOf(email), ...(await withUnsaved(raw, email, data)) });
+  hold(raw, authKey);
 }
 
 async function rawKey(password: string): Promise<{ raw: Uint8Array<ArrayBuffer>; authKey: string }> {
@@ -147,6 +165,7 @@ export async function unlock(password: string): Promise<void> {
   try {
     const { raw, authKey } = await rawKey(password);
     await begin(raw, saved!);
+    hold(raw, authKey);
     // Refresh the server session quietly. Being offline is no reason to keep someone out of their mail.
     if (saved!.synced) void api.login(saved!.email, authKey).then(() => pull()).catch(() => {});
   } catch (err) {
@@ -159,6 +178,7 @@ export async function unlock(password: string): Promise<void> {
 export async function lock(): Promise<void> {
   await flush();
   key = null;
+  fresh = null;
   await idb.del("meta", "key");
   for (const fn of hooks.close) fn();
   session.set({ status: "locked", vault: emptyVault() });
@@ -174,6 +194,7 @@ export async function signOut(): Promise<void> {
 
 async function clearDevice(): Promise<void> {
   key = null;
+  fresh = null;
   saved = null;
   for (const fn of hooks.close) fn();
   await idb.clear("meta", "index", "bodies");
@@ -206,10 +227,16 @@ export async function recover(email: string, recoveryKey: string, password: stri
   return replacePassword(raw, { email, vault: data, version, synced, dirty }, password, { recoveryAuth: old.authKey });
 }
 
-export async function changePassword(current: string, next: string): Promise<string> {
+/** `current` is null for somebody who forgot it and has a passkey instead. */
+export async function changePassword(current: string | null, next: string): Promise<string> {
   await flush();
+  if (current === null) {
+    const { raw, answer } = await byPasskey();
+    return replacePassword(raw, saved!, next, { passkey: answer });
+  }
   const { raw, authKey } = await rawKey(current);
-  return replacePassword(raw, saved!, next, { currentAuthKey: authKey });
+  // The same password again means that only the recovery key is new.
+  return replacePassword(raw, saved!, next, { currentAuthKey: authKey, ...(current === next ? { keyOnly: true } : {}) });
 }
 
 /** A new password also means a new recovery key: the old one may be why the password changed. */
@@ -227,7 +254,8 @@ async function replacePassword(raw: Uint8Array<ArrayBuffer>, at: Omit<Saved, "kd
   if (session.get().status === "open" && saved) {
     await store({ ...saved, kdf, wrapped });
     session.set({ expired: false });
-  } else await begin(raw, { ...at, kdf, wrapped });
+  } else await begin(raw, { ...at, kdf, wrapped, keys: keysOf(at.email) });
+  hold(raw, authKey);
   return recoveryKey;
 }
 
@@ -242,6 +270,88 @@ export async function wrapForAgent(password: string, secret: string): Promise<st
   return wrapFor(secret, (await rawKey(password)).raw);
 }
 export const newSecret = (prefix: string): string => prefix + b64(random(32));
+
+/* Passkeys */
+
+/** Keep the passkeys this device may need offline. */
+const keepKeys = async (keys: { id: string; wrapped: string }[]): Promise<void> => { if (saved) await store({ ...saved, keys: keys.map(({ id, wrapped }) => ({ id, wrapped })) }); };
+
+/** The passkeys of this login. One that lives on this device only has no list on a server, and no names. */
+export async function listPasskeys(): Promise<Passkey[]> {
+  if (!saved?.synced) return (saved?.keys ?? []).map((k) => ({ name: "Passkey", createdAt: 0, lastUsed: null, ...k }));
+  const list = await api.passkeys();
+  await keepKeys(list);
+  return list;
+}
+
+/** Ask for a passkey of the person who is signed in. */
+async function byPasskey(): Promise<{ raw: Uint8Array<ArrayBuffer>; answer: object }> {
+  if (!saved) throw new Error("There is no login on this device.");
+  const a = saved.synced ? await askPasskey(await api.passkeyToAsk(true)) : await askLocally((saved.keys ?? []).map((k) => k.id));
+  const mine = (saved.keys ?? []).find((k) => k.id === a.id) ?? (saved.synced ? (await listPasskeys()).find((k) => k.id === a.id) : undefined);
+  if (!mine) throw new Error("That passkey belongs to another login.");
+  return { raw: await unpack(a.kek, mine.wrapped), answer: a.answer };
+}
+
+/** Whether the master password was typed just now, so that it need not be asked again. */
+export const justTyped = (): boolean => !!fresh && fresh.until > Date.now();
+
+/** Add a passkey. Proof comes from the password just typed, the one given here, or a passkey that is there already (null). */
+export async function addPasskey(password?: string | null): Promise<void> {
+  if (!saved) throw new Error("There is no login on this device.");
+  const proof = password === null ? await byPasskey() : password !== undefined ? await rawKey(password) : justTyped() ? fresh! : null;
+  if (!proof) throw new Error("Type your master password first.");
+  if (!saved.synced) {
+    const made = await makePasskey({
+      challenge: b64(random(32)), rp: { id: location.hostname, name: "Koel" }, user: { id: b64(random(16)), name: saved.email, displayName: saved.email }, pubKeyCredParams: [-7, -257].map((alg) => ({ type: "public-key", alg })),
+      excludeCredentials: (saved.keys ?? []).map((k) => ({ id: k.id })), authenticatorSelection: { residentKey: "required", userVerification: "required" },
+    });
+    return keepKeys([...(saved.keys ?? []), { id: made.id, wrapped: await pack(made.kek, proof.raw) }]);
+  }
+  const made = await makePasskey(await api.passkeyToAdd());
+  const wrapped = await pack(made.kek, proof.raw);
+  try {
+    await api.addPasskey({ response: made.answer, wrapped, ...("authKey" in proof ? { authKey: proof.authKey } : { passkey: proof.answer }) });
+  } catch (err) {
+    dropPasskey(made.id);
+    throw err;
+  }
+  await keepKeys([...(saved.keys ?? []), { id: made.id, wrapped }]);
+}
+
+export async function removePasskey(id: string): Promise<void> {
+  if (saved?.synced) await api.removePasskey(id);
+  await keepKeys((saved?.keys ?? []).filter((k) => k.id !== id));
+  if (canPasskey()) dropPasskey(id);
+}
+
+/** Sign in, or unlock this device, with a passkey alone. */
+export async function signInWithPasskey(): Promise<void> {
+  const mine = saved;
+  const offline = async (): Promise<void> => {
+    if (!mine?.keys?.length) throw new Error(mine ? "Passkeys need a connection the first time. Use your master password." : "You seem to be offline.");
+    const a = await askLocally(mine.keys.map((k) => k.id));
+    const box = mine.keys.find((k) => k.id === a.id);
+    if (!box) throw new Error("That passkey belongs to another login.");
+    await begin(await unpack(a.kek, box.wrapped), mine);
+  };
+  if (mine && !mine.synced) return offline();
+  let question: AskOptions;
+  try {
+    question = await api.passkeyToAsk(false);
+  } catch (err) {
+    if (err instanceof ApiError && !err.status) return offline();
+    throw err;
+  }
+  const a = await askPasskey(question);
+  const got = await api.passkeyLogin(a.answer).catch((err: ApiError) => {
+    if (err.code === "unknown") dropPasskey(a.id);
+    throw err;
+  });
+  const raw = await unpack(a.kek, got.key);
+  if (saved?.email !== got.email) await idb.clear("index", "bodies");
+  await begin(raw, { email: got.email, kdf: got.kdf, wrapped: got.wrapped, version: got.version, synced: true, keys: [...(keysOf(got.email) ?? []).filter((k) => k.id !== a.id), { id: a.id, wrapped: got.key }], ...(await withUnsaved(raw, got.email, got.vault)) });
+}
 
 /* Saving the vault */
 

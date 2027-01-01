@@ -3,7 +3,7 @@ import type { Address, AttachmentInfo, Body } from "../../shared/types.ts";
 import { api } from "../lib/api.ts";
 import { composeTo } from "../lib/boot.ts";
 import { handleKey, moveFocus, openThread, runCommand, setReader } from "../lib/commands.ts";
-import { fetching, fileKey, openFile, saveFile } from "../lib/files.ts";
+import { saveFile, showFile } from "../lib/files.ts";
 import { allThreads, bodyNow, isMine, mailbox, type Msg, thread, type Thread, wroteIt } from "../lib/mailbox.ts";
 import { compose, openDraft, reply } from "../lib/outbox.ts";
 import { prepareHtml } from "../lib/sanitize.ts";
@@ -14,12 +14,13 @@ import { isDark } from "../lib/theme.ts";
 import { go, ui } from "../lib/ui.ts";
 import { listing } from "../lib/view.ts";
 import { fullDate, shortDate } from "../lib/when.ts";
-import { Button, bytes, cx, Dots, Face, Keys, Tool, useCopy, Verified } from "./bits.tsx";
+import { Button, bytes, cx, Face, Keys, Tool, useCopy, Verified } from "./bits.tsx";
 import { aiShown } from "../lib/ai.ts";
 import { Summary } from "./Assist.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon } from "./icons.tsx";
 import { bare } from "./List.tsx";
+import { TagLine } from "./Tags.tsx";
 import { menuFrom } from "./menus.ts";
 
 export function ThreadView({ id }: { id: string }) {
@@ -112,6 +113,7 @@ function Conversation({ t }: { t: Thread }) {
         <div className="page" ref={scroller}>
           <div className="column">
             <h1 className="title">{bare(t.inbound?.subject || t.msgs[0].subject) || "No subject"}</h1>
+            <TagLine t={t} />
             <Summary t={t} />
             {t.msgs.map((m) => m.draft ? (Object.values(drafts).some((d) => d.sourceId === m.id && d.id === active) ? null : <DraftCard key={m.id} m={m} />) : (
               <Message key={m.id} m={m} open={open.has(m.id)} on={on === m.id && count > 1} flip={flip} focus={setOn} />
@@ -216,7 +218,7 @@ function Content({ m }: { m: Msg }) {
   return (
     <>
       {body.html ? <Html m={m} body={body} /> : <Plain text={body.text ?? ""} />}
-      {files.length > 0 && <div className="files">{files.map((f) => <FileChip key={f.part} m={m} f={f} />)}</div>}
+      {files.length > 0 && <div className="files">{files.map((f) => <FileChip key={f.part} m={m} f={f} among={files} />)}</div>}
     </>
   );
 }
@@ -361,17 +363,15 @@ function Frame({ m, html, framed, parts }: { m: Msg; html: string; framed: boole
 
 /* Attachments */
 
-function FileChip({ m, f }: { m: Msg; f: AttachmentInfo }) {
-  const busy = useStore(fetching, (s) => s.busy.has(fileKey(m, f)));
+function FileChip({ m, f, among }: { m: Msg; f: AttachmentInfo; among: AttachmentInfo[] }) {
   return (
     <span className="file" data-menu="file" data-id={m.id} data-part={f.part}>
-      <button type="button" onClick={() => void openFile(m, f)} disabled={busy}>
+      <button type="button" onClick={() => showFile(m, f, among)}>
         <Icon name="attach" size={14} />
         <span>{f.name}</span>
         <small>{bytes(f.size)}</small>
-        {busy && <Dots />}
       </button>
-      <Tool icon="download" label="Save" tip="above" onClick={() => void saveFile(m, f)} />
+      <Tool icon="download" label="Download" tip="above" onClick={() => void saveFile(m, f)} />
     </span>
   );
 }

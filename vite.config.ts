@@ -1,11 +1,26 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { around, inputs, site } from "./scripts/site.ts";
 
 const api = process.env.KOEL_API ?? "http://127.0.0.1:4180";
+
+/** Letter shapes and decoders that some PDFs need. The reader fetches one when a file asks for it. */
+const pdf = (): Plugin => {
+  const from = "node_modules/pdfjs-dist", folders = ["cmaps", "standard_fonts", "wasm", "iccs"];
+  return {
+    name: "koel-pdf",
+    configureServer: (s) => void s.middlewares.use("/pdf", (req, res, next) => {
+      const file = join(from, (req.url ?? "").replace(/\?.*/, ""));
+      if (!folders.includes(file.split("/")[2]) || !existsSync(file)) return next();
+      if (file.endsWith(".wasm")) res.setHeader("content-type", "application/wasm");
+      res.end(readFileSync(file));
+    }),
+    writeBundle: (o) => { for (const f of folders) cpSync(join(from, f), join(o.dir!, "pdf", f), { recursive: true }); },
+  };
+};
 
 /** Lists the finished files in the service worker, so a new build is fetched whole or not at all. */
 const offline = (): Plugin => {
@@ -18,7 +33,7 @@ const offline = (): Plugin => {
       const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => "/" + relative(out, join(f.parentPath, f.name)));
       // Only what the app needs. The pages around it are read online.
       const beside = new RegExp(`^/(${around()}|sw\\.js|favicon\\.ico)$`);
-      const keep = files.filter((f) => !beside.test(f) && !/^\/assets\/argon-|\.map$|icon-512|apple-touch/.test(f)).map((f) => (f === "/app.html" ? "/app" : f)).sort();
+      const keep = files.filter((f) => !beside.test(f) && !/^\/(assets\/argon-|mail\/|pdf\/|assets\/pdf)|\.map$|icon-512|apple-touch/.test(f)).map((f) => (f === "/app.html" ? "/app" : f)).sort();
       const hash = createHash("sha256");
       for (const f of keep) hash.update(f).update(readFileSync(join(out, f === "/app" ? "app.html" : f)));
       const source = readFileSync("src/sw.js", "utf8").replace("__VERSION__", hash.digest("hex").slice(0, 12)).replace("__FILES__", JSON.stringify(keep));
@@ -28,7 +43,7 @@ const offline = (): Plugin => {
 };
 
 export default defineConfig({
-  plugins: [react(), site(), offline()],
+  plugins: [react(), site(), pdf(), offline()],
   worker: { format: "es" },
   build: { target: "es2023", assetsInlineLimit: 0, chunkSizeWarningLimit: 900, rollupOptions: { input: inputs() } },
   server: {

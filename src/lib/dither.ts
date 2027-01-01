@@ -66,7 +66,7 @@ export function tile(seed: number, cells = 20, dark = false, color = ""): string
   return url;
 }
 
-/* A letter, an icon or a photo in the same dots */
+/* A letter or an icon in the same dots */
 
 /** The bytes of a pixel are in the opposite order of a CSS color. */
 const bytes = (color: string): number => (0xff000000 | (parseInt(color.slice(5, 7), 16) << 16) | (parseInt(color.slice(3, 5), 16) << 8) | parseInt(color.slice(1, 3), 16)) >>> 0;
@@ -133,41 +133,6 @@ export function glyphTile(glyph: Glyph, seed: number, size: number, dark: boolea
     if (at(gx, gy)) return over;
     const bx = Math.floor(x / 3), by = Math.floor(y / 3);
     return near(gx, gy) || least + 0.75 * f((bx * 3 + 1.5) / n, (by * 3 + 1.5) / n) > BAYER[(by & 7) * 8 + (bx & 7)] ? ink : off;
-  });
-}
-
-const photoKey = (src: string, size: number, dark: boolean, color: string) => `photo:${src.length}:${hashSeed(src)}:${size}:${dark}:${color}`;
-/** The same photo again, without waiting for it. */
-export const photoReady = (src: string, size: number, dark: boolean, color = ""): string | undefined => tiles.get(photoKey(src, size, dark, color));
-
-/** A photo in dots: light parts are dots on a dark tile, or dark parts on a light one. */
-export async function photoTile(src: string, size: number, dark: boolean, color = "", whole = false): Promise<string> {
-  const img = new Image();
-  img.src = src;
-  await img.decode();
-  const n = size * 2;
-  const dot = size < 40 ? 1 : 2;
-  const cells = Math.ceil(n / dot);
-  const m = sheet(cells);
-  m.fillStyle = "#fff";
-  m.fillRect(0, 0, cells, cells);
-  m.imageSmoothingQuality = "high";
-  // A face fills the tile. A logo is shown whole, with room around it.
-  const w = img.naturalWidth || 1, h = img.naturalHeight || 1;
-  const s = whole ? (cells * 0.76) / Math.max(w, h) : cells / Math.min(w, h);
-  m.drawImage(img, (cells - w * s) / 2, (cells - h * s) / 2, w * s, h * s);
-  const data = m.getImageData(0, 0, cells, cells).data;
-  const light = new Float32Array(cells * cells);
-  for (let i = 0; i < light.length; i++) light[i] = (data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114) / 255;
-  // Spread it from black to white. A dull photo would otherwise be an even grey.
-  const sorted = Float32Array.from(light).sort();
-  const lo = sorted[Math.floor(sorted.length * 0.03)], hi = sorted[Math.floor(sorted.length * 0.97)];
-  const ink = color ? bytes(color) : dark ? 0xfffafafa : 0xff0a0a0a;
-  const off = dark ? 0xff262626 : 0xffe6e6e6;
-  return printed(photoKey(src, size, dark, color), n, (x, y) => {
-    const gx = Math.floor(x / dot), gy = Math.floor(y / dot);
-    const v = hi - lo > 0.05 ? (light[gy * cells + gx] - lo) / (hi - lo) : light[gy * cells + gx];
-    return (dark ? v : 1 - v) > BAYER[(gy & 7) * 8 + (gx & 7)] ? ink : off;
   });
 }
 

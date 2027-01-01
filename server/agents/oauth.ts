@@ -148,6 +148,7 @@ export function oauthRoutes(deps: AgentDeps): Hono {
       const agentId = randomBytes(9).toString("base64url");
       await q.insert(t.agents).values({ id: agentId, userId: p.userId, name: p.name, scopes: JSON.stringify(p.scopes), profiles: JSON.stringify(p.profiles), via: "oauth", createdAt: Date.now() });
       const pair = await issueTokens(deps.db, agentId, vaultKey);
+      await deps.tell?.agent(p.userId, p.name, p.scopes);
       return c.json({ access_token: pair.access, token_type: "Bearer", expires_in: ACCESS_LIFE / 1000, refresh_token: pair.refresh, scope: p.scopes.join(" ") });
     }
     if (form.grant_type === "refresh_token") {

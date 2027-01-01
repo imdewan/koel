@@ -1,29 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import { escapeHtml } from "../../shared/markdown.ts";
-import type { Msg, Thread } from "../lib/mailbox.ts";
+import { AI_SOURCES, modelName } from "../../shared/ai.ts";
+import type { Thread } from "../lib/mailbox.ts";
 import { remind } from "../lib/actions.ts";
-import { type Asked, asked, askInbox, aiHasKey, closeSummary, rewrite, said, stopAsking, summaries, summarize, summaryKey, withAi, write } from "../lib/ai.ts";
-import { act, openThread } from "../lib/commands.ts";
+import { aiHasKey, aiWho, closeSummary, rewrite, said, summaries, summarize, summaryKey, withAi, write } from "../lib/ai.ts";
+import { act } from "../lib/commands.ts";
 import { calm } from "../lib/dither.ts";
 import { thread } from "../lib/mailbox.ts";
 import { type Draft, htmlToPlain } from "../lib/outbox.ts";
 import { update } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { ui } from "../lib/ui.ts";
-import { shortDate } from "../lib/when.ts";
-import { Button, Dots, Face, Sheet, Tool } from "./bits.tsx";
+import { asHtml } from "../lib/words.ts";
+import { Button, Dots, Sheet, Tool } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
 
 const close = () => ui.set({ overlay: null });
-/** "gemini-3.5-flash-lite" as people write it. */
-export const modelName = (id: string): string => id.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ").replace("Flash Lite", "Flash-Lite");
+/** What people should know before they say yes, and who it is about. */
+const TRAINS = " may use what is sent to improve its products, and people there may read it. Your own key with billing turned on does not have that.";
 
 /* Before the first use */
 
 export function AiConsent({ run }: { run: () => void }) {
   const ready = aiHasKey();
+  const { by, trains } = aiWho();
+  const { name, who } = AI_SOURCES[by];
   const yes = () => {
-    update((v) => Object.assign(v.settings, { ai: "on", t: Date.now() }));
+    update((v) => Object.assign(v.settings, { ai: "on", ...(ready ? { aiOk: by } : {}), t: Date.now() }));
     close();
     if (ready) run();
     else ui.set({ settings: "ai" });
@@ -36,14 +38,39 @@ export function AiConsent({ run }: { run: () => void }) {
     <Sheet label="Turn on AI help" className="small" onClose={close}>
       <div className="stack">
         <h2>Turn on AI help?</h2>
-        <p className="lead">Koel can sum up long conversations, draft replies the way you write, and answer questions about your mail.</p>
+        <p className="lead">Koel can go through your unread mail with you, sum up long conversations, draft replies the way you write, and answer questions about your mail.</p>
         <ul className="points">
-          <li>The messages it needs are sent to Google's Gemini, and only when you ask for something.</li>
+          {ready ? <li>The messages it needs are sent to {name}, by {who}, and only when you ask for something.</li> : <li>The messages it needs are sent to the AI company you pick, and only when you ask for something.</li>}
+          {ready && trains && <li>Koel's shared key is free of charge. {who.split(",")[0]}{TRAINS}</li>}
           <li>Koel's own server passes them on and keeps nothing.</li>
-          <li>It never sends, moves or deletes mail. You read every draft first.</li>
+          <li>It never sends mail. Before bigger changes, such as moving mail to Trash, it shows you what it will touch and waits for your yes.</li>
         </ul>
-        {!ready && <p className="note">There is no Gemini key here yet, so you will need to add your own. It is free to make one.</p>}
+        {!ready && <p className="note">This copy of Koel has no AI key to share, so you will need to add your own.</p>}
         <div className="sheet-foot"><Button kind="quiet" onClick={no}>No, hide it</Button><Button kind="solid" onClick={yes}>{ready ? "Turn on" : "Add a key"}</Button></div>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Sorting happens without anybody asking, so it gets a question of its own. */
+export function SortConsent({ run }: { run: () => void }) {
+  const { by, trains } = aiWho();
+  const { name, who } = AI_SOURCES[by];
+  return (
+    <Sheet label="Let AI sort new mail" className="small" onClose={close}>
+      <div className="stack">
+        <h2>Let AI sort new mail?</h2>
+        <p className="lead">It reads each new message as it arrives, puts your tags on it, and runs the automations you wrote in words.</p>
+        <ul className="points">
+          <li>The sender, the subject and the first lines of <b>every new message</b> are sent to {name}, by {who}, without you asking each time.</li>
+          {trains && <li>{who.split(",")[0]}{TRAINS}</li>}
+          <li>It works while Koel is open on one of your devices.</li>
+          <li>It can be wrong. It never moves mail to Trash, and it leaves mail from people you write to in your inbox.</li>
+        </ul>
+        <div className="sheet-foot">
+          <Button kind="quiet" onClick={close}>Not now</Button>
+          <Button kind="solid" onClick={() => { update((v) => Object.assign(v.settings, { aiSort: true, t: Date.now() })); close(); run(); }}>Turn on</Button>
+        </div>
       </div>
     </Sheet>
   );
@@ -97,7 +124,6 @@ export function splitBody(html: string): [string, string] {
   const head = html.slice(0, at);
   return head.endsWith(gap) ? [head.slice(0, -gap.length), gap + html.slice(at)] : [head, html.slice(at)];
 }
-const asHtml = (text: string): string => text.trim().split("\n").map((l) => `<div>${escapeHtml(l) || "<br>"}</div>`).join("");
 
 const STARTS = [["Say yes", "Agree to what they ask."], ["Say no", "Politely turn down what they ask, without giving a reason."], ["Ask for more time", "Ask for a little more time to get back to them."], ["Say thanks", "Thank them for their mail, and for what they did if they did something."]];
 const CHANGES = [["Fix spelling", "Fix spelling and grammar. Change nothing else."], ["Shorter", "Make it clearly shorter, and keep every point."], ["Friendlier", "Make it a little warmer, without adding anything new."], ["More formal", "Make it more formal."]];
@@ -177,56 +203,6 @@ export function WriteBar({ draft, read, show, onClose }: { draft: () => Draft; r
     </form>
   );
 }
-
-/* Ask about your mail */
-
-const IDEAS = ["What still needs an answer from me?", "What is due this week?", "What did I miss today?"];
-
-export function AskSheet({ start }: { start?: string }) {
-  const now = useStore(asked, (s) => s.now);
-  const [q, setQ] = useState(start ?? now?.question ?? "");
-  const input = useRef<HTMLInputElement>(null);
-  const go = (text: string) => {
-    if (!text.trim()) return;
-    setQ(text);
-    void askInbox(text.trim());
-  };
-  useEffect(() => {
-    if (start) go(start);
-    else input.current?.select();
-    return () => { if (asked.get().now?.step) { stopAsking(); asked.set({ now: null }); } };
-  }, []);
-  return (
-    <Sheet label="Ask about your mail" className="picker ask" onClose={close} top>
-      <form className="picker-in" onSubmit={(e) => { e.preventDefault(); go(q); }}>
-        <input ref={input} autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask about your mail" aria-label="Your question" enterKeyHint="search" autoComplete="off" />
-      </form>
-      {now ? <Reply now={now} again={() => go(now.question)} /> : (
-        <div className="ask-ideas">{IDEAS.map((x) => <button key={x} type="button" className="chip" onClick={() => go(x)}>{x}</button>)}</div>
-      )}
-    </Sheet>
-  );
-}
-
-function Reply({ now, again }: { now: Asked; again: () => void }) {
-  if (now.step !== null) return <p className="ask-step" role="status">{now.step} <Dots /></p>;
-  if (now.error) return <div className="ask-out"><p role="alert">{now.error}</p><Button size="s" onClick={again}>Try again</Button></div>;
-  return (
-    <div className="ask-out" aria-live="polite">
-      <p className="ask-answer">{now.answer}</p>
-      {now.sources.length > 0 && <div className="ask-from">{now.sources.map((m) => <Source key={m.id} m={m} />)}</div>}
-      {now.model && <small className="by">{modelName(now.model)} wrote this{now.sources.length ? " from the messages above" : ""}. Check anything important.</small>}
-    </div>
-  );
-}
-const Source = ({ m }: { m: Msg }) => (
-  <button type="button" className="ask-source" onClick={() => { close(); openThread(m.tid); }}>
-    <Face email={m.from.email} size={20} auth={m.auth} />
-    <b>{m.from.name || m.from.email}</b>
-    <span>{m.subject || m.snippet}</span>
-    <time>{shortDate(m.date)}</time>
-  </button>
-);
 
 /** For the buttons and keys that lead here. */
 export const summarizeOpen = (t: Thread): void => withAi(() => void summarize(t));

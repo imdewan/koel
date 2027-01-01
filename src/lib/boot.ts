@@ -1,10 +1,12 @@
+import type { Vault } from "../../shared/types.ts";
 import { clearHistory, clearQueue, loadQueue } from "./actions.ts";
 import { api } from "./api.ts";
 import { backFromGoogle } from "./google.ts";
 import { load, mailbox, refreshRules, reset } from "./mailbox.ts";
 import { compose, loadDrafts, newMessage } from "./outbox.ts";
-import { enterDemo, onClose, onOpen, session, start } from "./session.ts";
-import { startSync, stopSync, syncAccount } from "./sync.ts";
+import { enterDemo, onClose, onOpen, session, start, update } from "./session.ts";
+import { arrived } from "./automate.ts";
+import { onFresh, startSync, stopSync, syncAccount } from "./sync.ts";
 import { resumeSetup } from "./setup.ts";
 import { applyTheme } from "./theme.ts";
 import { restoreUi, ui } from "./ui.ts";
@@ -13,13 +15,15 @@ import { unreadByProfile } from "./view.ts";
 /** Ties the pieces together: what happens when the vault opens, changes and closes. */
 
 let accountsKey = "";
+/** What decides which tab mail lands in. */
+const sorting = (v: Vault): string => v.rules.map((r) => r.id + r.cat + (r.promo ?? "")).join() + (v.settings.promos ?? true) + v.noted.map((n) => (n.c ? n.id + n.c : "")).join("");
 let rulesKey = "";
 
 function followVault(): void {
   const { status, vault } = session.get();
   if (status !== "open" || !mailbox.get().ready) return;
   const accounts = vault.accounts.map((a) => `${a.id}:${a.email}:${a.auth.user}`).join();
-  const rules = vault.rules.map((r) => r.id + r.cat).join();
+  const rules = sorting(vault);
   if (accounts !== accountsKey || rules !== rulesKey) {
     const before = new Set(accountsKey.split(",").map((x) => x.split(":")[0]));
     accountsKey = accounts;
@@ -29,8 +33,13 @@ function followVault(): void {
     for (const a of vault.accounts) if (!before.has(a.id)) void syncAccount(a, "full");
     window.koel?.watch(vault.accounts.map((a) => ({ id: a.id, access: { imap: a.imap, smtp: a.smtp, auth: a.auth } })));
   }
-  const { profileId } = ui.get();
-  if (profileId && !vault.profiles.some((p) => p.id === profileId)) ui.set({ profileId: vault.profiles[0]?.id ?? null, accountId: null });
+  const { profileId, accountId } = ui.get();
+  const first = vault.profiles[0]?.id ?? null;
+  if (profileId ? !vault.profiles.some((p) => p.id === profileId) : vault.profiles.length === 1) ui.set({ profileId: first, accountId: null });
+  else if (accountId && !vault.accounts.some((a) => a.id === accountId)) ui.set({ accountId: null });
+  // An account can be left behind when its profile was deleted on another device. It must not disappear with it.
+  const lost = first && vault.accounts.some((a) => !vault.profiles.some((p) => p.id === a.profileId));
+  if (lost) update((v) => { for (const a of v.accounts) if (!v.profiles.some((p) => p.id === a.profileId)) Object.assign(a, { profileId: first, t: Date.now() }); });
 }
 
 let badge = -1;
@@ -76,7 +85,7 @@ let opened = 0;
 onOpen(() => {
   const mine = ++opened;
   accountsKey = session.get().vault.accounts.map((a) => `${a.id}:${a.email}:${a.auth.user}`).join();
-  rulesKey = session.get().vault.rules.map((r) => r.id + r.cat).join();
+  rulesKey = sorting(session.get().vault);
   restoreUi();
   applyTheme();
   if (!session.get().demo) resumeSetup();
@@ -116,6 +125,7 @@ export async function openDemo(extra = 0): Promise<void> {
 }
 
 export async function boot(): Promise<void> {
+  onFresh(arrived);
   session.subscribe(followVault);
   mailbox.subscribe(() => {
     followVault();
@@ -126,6 +136,9 @@ export async function boot(): Promise<void> {
     const a = session.get().vault.accounts.find((x) => x.id === id);
     if (a) void syncAccount(a, "quick");
   });
+  const version = (v: KoelVersion) => ui.set({ version: v });
+  void window.koel?.version.get().then(version);
+  window.koel?.version.onChange(version);
   const config = api.loadConfig().catch(() => null);
   const demo = new URLSearchParams(location.search).get("demo");
   if (demo !== null) return openDemo(Number(demo) || 0);

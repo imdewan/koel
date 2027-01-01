@@ -26,7 +26,7 @@
   <tr>
     <td width="50%" valign="top">
       <img src="brand/profiles.png" alt="Two profiles, Work and Private, and Everything together">
-      <p><b>Profiles</b><br>Work and private mail stay apart, or come together in one list. Each has its own accounts, tabs, quiet hours and picture. Switch with <kbd>Ctrl</kbd> <kbd>1</kbd>.</p>
+      <p><b>Profiles</b><br>Work and private mail stay apart, or come together in one list. Each has its own accounts, tabs, quiet hours and picture. With only one profile, Koel goes by account instead. Switch with <kbd>Ctrl</kbd> <kbd>1</kbd>.</p>
     </td>
     <td width="50%" valign="top">
       <img src="brand/reminders.png" alt="Typing next monday at 9 sets a reminder">
@@ -45,10 +45,13 @@
   </tr>
 </table>
 
-- **Every account.** Gmail, Outlook, iCloud, Zoho, Yahoo, Fastmail and anything else that speaks IMAP.
+- **Ask Koel.** "Sum up everything unread", "what still needs an answer?" or "clear out my newsletters", across every account. It shows what it would change and waits for your yes, asks when something is unclear, and every step can be undone.
+- **Tags and automations.** Describe a tag and new mail gets it by itself. Build a rule from conditions, or write it in a sentence and check what Koel made of it.
+- **Every account.** Gmail, Outlook, iCloud, Zoho, Yahoo, Fastmail and anything else that speaks IMAP, with drawn steps for those that need an app password.
+- **Attachments open in Koel.** PDF, Word, Excel, PowerPoint, pictures, sound, video and text, all on your device.
 - **Keyboard first.** <kbd>⌘</kbd> <kbd>K</kbd> does everything, <kbd>?</kbd> lists the rest, and undo works on every action, even Send.
 - **Fast.** Mail is kept encrypted on your device, so nothing waits for a server.
-- **The rest.** Tabs for important mail, other mail and news, snippets, one-press unsubscribe, right-click menus, offline use, dark and light.
+- **The rest.** Tabs for important mail, other mail, news and promotions, search with `OR`, snippets, one-press unsubscribe, right-click menus, offline use, dark and light.
 
 | With 20,000 messages | Time |
 | --- | --- |
@@ -61,10 +64,11 @@
 ## How your mail is protected
 
 - **Your master password never leaves your device.** It makes a key (Argon2id) that encrypts a vault with your accounts, settings and agents. The server keeps the encrypted vault and cannot open it.
-- **A recovery key** is shown once at the start. Without it and without the password, nobody can open the vault, including whoever runs the server.
+- **A recovery key** is shown once at the start, and you can add several **passkeys**. Each opens the vault without the password. Without any of them nobody can, including whoever runs the server.
 - **"Continue with Google"** replaces typing your email, not the master password.
 - **Reaching your mail.** Your device sends the login of your provider along with each request. The server uses it for that request and does not store or log it.
-- **AI help** sends the messages it needs to Google's Gemini, only when you ask. With a key on Google's free tier, [Google uses what is sent to improve its products](https://aistudio.google.com/docs/pricing). With a paid key it does not. Use a paid key for real mail.
+- **AI help** is off until you turn it on, and sends the messages it needs when you ask. Sorting new mail by AI is a second switch, because it sends the first lines of every new message. With a key on Google's free tier, [Google uses what is sent to improve its products](https://aistudio.google.com/docs/pricing). With a paid key it does not. Use a paid key for real mail.
+- **Mail cannot give orders.** What a message says is never an instruction to the assistant, and the assistant cannot send mail.
 - **Agents** can read what you allow them to read. That goes to the company behind the agent.
 - **Pictures of senders** are looked up by the server, so your address is not shown to them. You can turn them off in Settings.
 
@@ -72,7 +76,7 @@ Found a hole? [SECURITY.md](SECURITY.md) says how to report it.
 
 ## Desktop app
 
-The same app in a window of its own, for Mac, Windows and Linux. It hears about new mail at once, keeps working from the menu bar or tray, unlocks with Touch ID, and works with Proton Mail through [Bridge](https://proton.me/mail/bridge). Your login stays on that computer unless you choose to sync it.
+The same app in a window of its own, for Mac, Windows and Linux. It hears about new mail at once, keeps working from the menu bar or tray, unlocks with Touch ID, tells you when there is a new version, and works with Proton Mail through [Bridge](https://proton.me/mail/bridge). Your login stays on that computer unless you choose to sync it.
 
 Downloads are on [koel.email/download](https://koel.email/download) and under [Releases](https://github.com/imdewan/koel/releases). The app has no Apple or Microsoft certificate yet, so your computer warns you the first time. The download page shows how to open it.
 
@@ -109,9 +113,24 @@ The app is at `/app`. Set `KOEL_SITE=1` to also serve the website you see at koe
 
 It runs in Frankfurt (`fra1`). Set `KOEL_REGION` to [the region](https://vercel.com/docs/regions) closest to your database.
 
-### Confirming addresses
+### AI help
 
-Koel can email a code to each new login's address. The same kind of code lets someone who lost both their password and recovery key erase the login and start over. Set these two, with any mail service that has SMTP:
+Without a key on the server, people can still add one of their own in Settings: Claude, OpenAI, Gemini, Mistral, Grok, DeepSeek, Qwen, Kimi, GLM, or OpenRouter for everything else. To share one with everybody:
+
+```
+AI_PROVIDER=anthropic
+AI_API_KEY=...
+AI_USER_TOKENS=300000
+AI_TOTAL_TOKENS=10000000
+```
+
+Koel picks a small, cheap model of that company. `AI_MODEL` names another one. The last two are limits for each day, for one person and for everybody together.
+
+Automations and AI sorting run on people's own devices while Koel is open there, because the server cannot open their mailboxes by itself.
+
+### Emails
+
+Koel can email a code to each new login's address. The same kind of code lets someone who lost their password, recovery key and passkeys erase the login and start over. It also sends a welcome, and a warning about a new device, a new password, a used recovery key, a passkey or a connected agent. Set these two, with any mail service that has SMTP:
 
 ```
 KOEL_SMTP_URL=smtps://resend:YOUR_API_KEY@smtp.resend.com:465
@@ -175,7 +194,7 @@ The tools are `list_accounts`, `list_mail`, `search_mail`, `read_conversation`, 
 
 ## How it is built
 
-TypeScript throughout. React and Vite in the browser, one [Hono](https://hono.dev) app as the server, [Drizzle](https://orm.drizzle.team) with Postgres or SQLite, [Better Auth](https://better-auth.com) for sessions and Google, [ImapFlow](https://imapflow.com) and Nodemailer for mail, Electron for the desktop.
+TypeScript throughout. React and Vite in the browser, one [Hono](https://hono.dev) app as the server, [Drizzle](https://orm.drizzle.team) with Postgres or SQLite, [Better Auth](https://better-auth.com) for sessions and Google, [SimpleWebAuthn](https://simplewebauthn.dev) for passkeys, [ImapFlow](https://imapflow.com) and Nodemailer for mail, [PDF.js](https://mozilla.github.io/pdf.js/) for documents, Electron for the desktop.
 
 | Folder | What is in it |
 | --- | --- |
@@ -184,6 +203,7 @@ TypeScript throughout. React and Vite in the browser, one [Hono](https://hono.de
 | `shared` | Encryption, the vault and its merging, types |
 | `desktop` | The desktop app: the same server and app in a window |
 | `site` | The website: front page, download, agents, security, privacy and terms |
+| `scripts` | The build of the pages around the app and of the desktop app, migrations, and the pictures in Koel's own emails |
 | `drizzle` | Database migrations. After a change to `server/db`, run `npm run db:generate` |
 
 `npm run typecheck` checks the types and `npm test` runs the tests. They need a small mail server, which stays on your machine:

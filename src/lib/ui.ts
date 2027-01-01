@@ -1,3 +1,4 @@
+import type { Shown } from "./files.ts";
 import type { Account } from "../../shared/types.ts";
 import { session, vault } from "./session.ts";
 import { createStore } from "./store.ts";
@@ -11,6 +12,7 @@ export type View =
   | { kind: "reminders" }
   | { kind: "scheduled" }
   | { kind: "folder"; acc: string; path: string; name: string }
+  | { kind: "tag"; id: string }
   | { kind: "search"; text: string };
 
 export type Overlay =
@@ -24,8 +26,12 @@ export type Overlay =
   | { kind: "shortcuts" }
   | { kind: "add-account"; profileId?: string; accountId?: string }
   | { kind: "profile"; id: string | null }
+  | { kind: "files"; files: Shown[]; at: number }
+  | { kind: "separate" }
+  | { kind: "delete-profile"; id: string }
   | { kind: "split" }
-  | { kind: "ask"; start?: string }
+  | { kind: "tag"; threads: string[] }
+  | { kind: "ai-sort"; run: () => void }
   | { kind: "ai-consent"; run: () => void }
   | { kind: "connect"; query: string };
 
@@ -42,12 +48,16 @@ export type Ui = {
   focus: string | null;
   selected: ReadonlySet<string>;
   overlay: Overlay;
-  settings: null | "general" | "accounts" | "profiles" | "agents" | "snippets" | "ai" | "security";
+  settings: null | "general" | "accounts" | "profiles" | "agents" | "snippets" | "automations" | "ai" | "security";
   sidebar: boolean;
+  /** The assistant, next to the mail. */
+  chat: boolean;
   online: boolean;
   toasts: Toast[];
   /** Set when a newer version is downloaded and waiting. Calling it switches over. */
   update: (() => void) | null;
+  /** Which desktop app this is, and the newer one once there is one. */
+  version: KoelVersion | null;
   syncing: Record<string, "busy" | string | undefined>;
   firstSync: Record<string, boolean>;
 };
@@ -64,12 +74,20 @@ export const ui = createStore<Ui>({
   overlay: null,
   settings: null,
   sidebar: true,
+  chat: false,
   online: typeof navigator === "undefined" || navigator.onLine,
   toasts: [],
   update: null,
+  version: null,
   syncing: {},
   firstSync: {},
 });
+
+/**
+ * With a single profile there is nothing to keep apart. Koel then goes by account: profiles are not
+ * mentioned anywhere, and the accounts take their place in the sidebar, the menus and on the keys.
+ */
+export const alone = (v = vault()): boolean => v.profiles.length < 2;
 
 const KEEP = "koel:ui";
 /** On a phone the sidebar is a drawer that starts shut. That must not decide how it looks on a wide screen. */
@@ -81,7 +99,7 @@ export function restoreUi(): void {
     const kept = JSON.parse(localStorage.getItem(KEEP) ?? "{}") as Partial<Ui>;
     const profiles = vault().profiles;
     const profileId = profiles.some((p) => p.id === kept.profileId) ? kept.profileId! : profiles.length === 1 ? profiles[0].id : kept.profileId === null ? null : (profiles[0]?.id ?? null);
-    ui.set({ profileId, sidebar: !narrow() && (wideSidebar = kept.sidebar ?? true), view: { kind: "inbox" }, split: "important", open: null, focus: null, selected: new Set(), accountId: null, settings: null, overlay: null, filter: "all" });
+    ui.set({ profileId, sidebar: !narrow() && (wideSidebar = kept.sidebar ?? true), view: { kind: "inbox" }, split: "important", open: null, focus: null, selected: new Set(), accountId: alone() && vault().accounts.some((a) => a.id === kept.accountId) ? kept.accountId! : null, settings: null, overlay: null, filter: "all" });
   } catch {
     ui.set({ profileId: vault().profiles[0]?.id ?? null });
   }
@@ -89,9 +107,9 @@ export function restoreUi(): void {
 ui.subscribe(() => {
   if (!narrow()) wideSidebar = ui.get().sidebar;
   if (session.get().status !== "open" || session.get().demo) return;
-  const { profileId } = ui.get();
+  const { profileId, accountId } = ui.get();
   try {
-    localStorage.setItem(KEEP, JSON.stringify({ profileId, sidebar: wideSidebar }));
+    localStorage.setItem(KEEP, JSON.stringify({ profileId, accountId, sidebar: wideSidebar }));
   } catch {
     // Private windows can refuse storage. Nothing here is worth stopping for.
   }

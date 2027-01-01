@@ -19,6 +19,7 @@ import { ThreadView } from "./Thread.tsx";
 
 // The mail itself loads first. Pages people visit now and then come when asked for.
 const Settings = lazy(() => import("./Settings.tsx").then((m) => ({ default: m.Settings })));
+const Chat = lazy(() => import("./Chat.tsx").then((m) => ({ default: m.Chat })));
 const Welcome = lazy(() => import("./Welcome.tsx").then((m) => ({ default: m.Welcome })));
 const Locked = lazy(() => import("./Login.tsx").then((m) => ({ default: m.Locked })));
 const Connect = lazy(() => import("./Connect.tsx").then((m) => ({ default: m.Connect })));
@@ -91,11 +92,12 @@ function Mail() {
   const open = useStore(ui, (s) => s.open);
   const settings = useStore(ui, (s) => s.settings);
   const sidebar = useStore(ui, (s) => s.sidebar);
+  const chat = useStore(ui, (s) => s.chat);
   const { demo, expired } = useStore(session, (s) => s);
   const phone = useMedia("(max-width: 760px)");
   useEffect(fitSidebar, [phone]);
   return (
-    <div className={cx("app", !sidebar && "wide")}>
+    <div className={cx("app", !sidebar && "wide", chat && "with-chat")}>
       <Sidebar />
       <main className="main">
         {demo && <div className="strip">This is a demo. Nothing here is real mail.<button type="button" className="link" onClick={() => { history.replaceState(null, "", location.pathname); dissolve(() => leaveDemo()); }}>Set up Koel</button></div>}
@@ -107,6 +109,7 @@ function Mail() {
           <Safe close={() => compose.set({ active: null })}><ComposeSheet /></Safe>
         </div>
       </main>
+      {chat && <Safe close={() => ui.set({ chat: false })}><Suspense><Chat /></Suspense></Safe>}
       <Safe close={() => ui.set({ overlay: null })}><Overlays /></Safe>
       <Toasts />
       <Menu onAgain={menuAt} />

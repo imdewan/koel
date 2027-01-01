@@ -4,9 +4,11 @@ import { api } from "../lib/api.ts";
 import { dissolve } from "../lib/dither.ts";
 import { clearGoogle, forgetGoogle, goToGoogle } from "../lib/google.ts";
 import { changePassword, openAfterGoogle, recover, session, signIn, signOut, unlock } from "../lib/session.ts";
+import { canPasskey } from "../lib/passkeys.ts";
 import { finishSetup, setup, to } from "../lib/setup.ts";
 import { useStore } from "../lib/store.ts";
 import { Button, CopyButton, Field, PasswordField } from "./bits.tsx";
+import { WithPasskey } from "./Passkeys.tsx";
 import { Bird } from "./scene.tsx";
 
 const WORDS = ["", "Easy to guess", "Could be longer", "Good", "Strong"];
@@ -80,11 +82,13 @@ const GoogleMark = () => (
   </svg>
 );
 
-/** The other way in, where this server has it. */
-export function WithGoogle() {
+/** The other ways in, where this server has them. Passkeys only help somebody who has a login already. */
+export function WithGoogle({ passkey }: { passkey?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  if (!api.config?.googleLogin) return null;
+  const google = !!api.config?.googleLogin;
+  const key = !!passkey && !!api.config?.sync && canPasskey();
+  if (!google && !key) return null;
   const go = () => {
     setBusy(true);
     setError("");
@@ -93,7 +97,10 @@ export function WithGoogle() {
   return (
     <div className="with-google">
       <span className="or">or</span>
-      <Button size="l" className="google" busy={busy} onClick={go}><GoogleMark />Continue with Google</Button>
+      <div className="ways-in">
+        {google && <Button size="l" className="google" busy={busy} onClick={go}><GoogleMark />Continue with Google</Button>}
+        {key && <WithPasskey onIn={passkey} />}
+      </div>
       {error && <p className="note error" role="alert">{error}</p>}
     </div>
   );
@@ -168,6 +175,7 @@ export function SignIn() {
         <PasswordField label="Master password" value={pass} onChange={(v) => { setPass(v); setError(null); }} autoComplete="current-password" error={error} autoFocus aside={<Forgot />} />
         <input type="text" autoComplete="username" value={google.email} readOnly hidden />
         <Button kind="solid" size="l" type="submit" busy={busy}>Unlock</Button>
+        <WithPasskey onIn={() => { clearGoogle(); dissolve(finishSetup); }} />
         <p className="other"><button type="button" className="link" onClick={() => void forgetGoogle()}>Use another account</button></p>
       </form>
     );
@@ -175,13 +183,13 @@ export function SignIn() {
   return (
     <form noValidate className="stack login" onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <h1>Sign in</h1>
-      <p className="lead">Your profiles and accounts come with you.</p>
+      <p className="lead">Your accounts and settings come with you.</p>
       {notice && <p className="note error" role="alert">{notice}</p>}
       <Field label="Email" type="email" value={email} onChange={(v) => { setEmail(v); setError(null); }} autoComplete="username" autoCapitalize="off" autoFocus />
       <PasswordField label="Master password" value={pass} onChange={(v) => { setPass(v); setError(null); }} autoComplete="current-password" error={error} aside={<Forgot />} />
       <ServerChoice />
       <Button kind="solid" size="l" type="submit" busy={busy}>Sign in</Button>
-      <WithGoogle />
+      <WithGoogle passkey={() => { clearGoogle(); dissolve(finishSetup); }} />
       <p className="other">New to Koel? <button type="button" className="link" onClick={() => to("login")}>Create your login</button></p>
     </form>
   );
@@ -256,7 +264,7 @@ export function Recover({ email: known, back }: { email?: string; back: () => vo
   return (
     <form noValidate className="stack login" onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <h1>Use your recovery key</h1>
-      <p className="lead">It is the 32-character key you saved when you set up Koel.</p>
+      <p className="lead">It is the 32-character key you saved when you set up Koel.{canPasskey() && " Have a passkey? Go back and use that instead: no password needed."}</p>
       {!known && <Field label="Email" type="email" value={email} onChange={(v) => { setEmail(v); setError(null); }} autoComplete="username" autoCapitalize="off" autoFocus />}
       <Field label="Recovery key" value={key} onChange={(v) => { setKey(v); setError(null); }} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" className="mono" spellCheck={false} autoComplete="off" />
       <div className="stack tight">
@@ -314,6 +322,7 @@ export function Locked() {
           <input type="text" autoComplete="username" value={email} readOnly hidden />
           <Button kind="solid" size="l" type="submit" busy={busy}>Unlock</Button>
           {touch && <Button size="l" onClick={() => void byTouch()}>Use Touch ID</Button>}
+          <WithPasskey />
           <div className="lock-links">
             <button type="button" className="link" onClick={() => setLost(true)}>Forgot your password?</button>
             {sure ? <button type="button" className="link" onClick={() => void signOut()}>Yes, clear this device</button> : <button type="button" className="link" onClick={() => setSure(true)}>Sign out</button>}

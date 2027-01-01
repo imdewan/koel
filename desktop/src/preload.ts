@@ -11,6 +11,8 @@ const listen = (channel: string) => (fn: Fn) => {
 const ask = (channel: string) => (...args: unknown[]) => ipcRenderer.invoke(channel, ...args);
 const tell = (channel: string) => (...args: unknown[]) => ipcRenderer.send(channel, ...args);
 
+ipcRenderer.on("full", (_, on: boolean) => document.documentElement.toggleAttribute("data-full", on));
+
 contextBridge.exposeInMainWorld("koel", {
   platform: process.platform,
   focus: tell("focus"),
@@ -30,6 +32,8 @@ contextBridge.exposeInMainWorld("koel", {
   getSyncServer: ask("server:get"),
   setSyncServer: ask("server:set"),
   openFile: ask("open-file"),
+  backOnline: tell("back-online"),
+  version: { get: ask("version:get"), check: ask("version:check"), download: tell("version:download"), onChange: listen("version") },
   loginItem: { get: ask("login:get"), set: ask("login:set") },
   mailLinks: { get: ask("links:get"), set: ask("links:set") },
 });

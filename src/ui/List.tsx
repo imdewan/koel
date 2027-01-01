@@ -7,11 +7,12 @@ import { mailbox, wroteIt, type Thread } from "../lib/mailbox.ts";
 import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { loadMore, searchServers, warm } from "../lib/sync.ts";
-import { go, scope, ui, type View } from "../lib/ui.ts";
+import { alone, go, scope, ui, type View } from "../lib/ui.ts";
 import { listing, tabsFor, viewTitle } from "../lib/view.ts";
 import { fullDate, shortDate } from "../lib/when.ts";
-import { Button, cx, Dots, Tool, useMedia } from "./bits.tsx";
+import { Button, cx, Dots, Face, Tool, useMedia } from "./bits.tsx";
 import { type Look, ProfileFace } from "./Look.tsx";
+import { TagChips } from "./Tags.tsx";
 import { Icon } from "./icons.tsx";
 import { Horizon } from "./scene.tsx";
 
@@ -31,7 +32,7 @@ export function who(t: Thread, sent: boolean): string {
 /** Everyone can see it is a reply. The subject says more without the prefix. */
 export const bare = (subject: string): string => subject.replace(/^((re|fwd?|aw|sv|antw)(\[\d+\])?:\s*)+/i, "");
 
-type RowProps = { t: Thread; y: number; focused: boolean; selected: boolean; selecting: boolean; sent: boolean; mark: Look | null; due?: number; leaving?: boolean; tall: boolean };
+type RowProps = { t: Thread; y: number; focused: boolean; selected: boolean; selecting: boolean; sent: boolean; mark: Look | string | null; due?: number; leaving?: boolean; tall: boolean };
 const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, due, leaving, tall }: RowProps) {
   const lead = t.inbound && !sent ? t.inbound : t.last;
   const drafted = t.msgs.some((m) => m.draft);
@@ -54,7 +55,7 @@ const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, 
           <i>{selected && <Icon name="done" size={12} />}</i>
         </button>
         <span className="from">
-          {mark && <ProfileFace of={mark} size={14} />}
+          {typeof mark === "string" ? <Face email={mark} size={14} /> : mark && <ProfileFace of={mark} size={14} />}
           <span className="names">{who(t, sent)}</span>
           {t.msgs.length > 1 && <span className="n">{t.msgs.length}</span>}
         </span>
@@ -64,6 +65,7 @@ const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, 
           <span className="snip">{lead.snippet}</span>
         </span>
         <span className="meta">
+          <TagChips t={t} />
           {t.starred && <Icon name="star" size={13} fill />}
           {t.files > 0 && <Icon name="attach" size={13} />}
           {due ? <span className="due"><Icon name="clock" size={12} />{shortDate(due)}</span> : <time dateTime={new Date(lead.date).toISOString()}>{shortDate(lead.date)}</time>}
@@ -203,9 +205,11 @@ export function List({ covered }: { covered: boolean }) {
 
   const accounts = scope(s, vault);
   const marks = useMemo(() => {
-    const many = !s.profileId && vault.profiles.length > 1;
-    return new Map(vault.accounts.map((a) => [a.id, many ? (vault.profiles.find((p) => p.id === a.profileId) ?? null) : null]));
-  }, [vault.accounts, vault.profiles, s.profileId]);
+    // Where a conversation came in: its profile among profiles, or its account for someone without them.
+    const single = alone(vault);
+    const many = single ? !s.accountId && vault.accounts.length > 1 : !s.profileId;
+    return new Map(vault.accounts.map((a) => [a.id, !many ? null : single ? a.email : (vault.profiles.find((p) => p.id === a.profileId) ?? null)]));
+  }, [vault.accounts, vault.profiles, s.profileId, s.accountId]);
   const dues = s.view.kind === "reminders" ? new Map(vault.reminders.map((r) => [`${r.accountId}|${r.mid}`, r.until])) : null;
   const sent = s.view.kind === "role" && (s.view.role === "sent" || s.view.role === "drafts");
   const loading = accounts.some((a) => s.firstSync[a.id]) || (s.view.kind === "inbox" && !mailbox.get().ready);
@@ -247,7 +251,7 @@ function Skeleton({ rows, height }: { rows: number; height: number }) {
 
 const QUIET: Partial<Record<string, string>> = {
   starred: "Press S on a conversation to star it.", reminders: "Press H on a conversation and it will come back when you ask.", sent: "Mail you send will be here.", drafts: "Unfinished messages wait here.",
-  archive: "Conversations you finish are kept here.", trash: "Trash is empty.", junk: "No spam.", folder: "This folder is empty.",
+  archive: "Conversations you finish are kept here.", trash: "Trash is empty.", junk: "No spam.", folder: "This folder is empty.", tag: "Press T on a conversation to put this tag on it.",
 };
 
 function Empty() {
@@ -283,7 +287,7 @@ function Empty() {
 }
 
 function SearchHelp() {
-  const tries: [string, string][] = [["from:maya", "Everything from a person"], ["has:attachment", "Mail with files"], ["is:unread", "Not read yet"], ["newer:7d", "The last seven days"], ["subject:invoice", "Words in the subject"], ["-from:github", "Leave something out"]];
+  const tries: [string, string][] = [["from:maya", "Everything from a person"], ["has:attachment", "Mail with files"], ["is:unread", "Not read yet"], ["newer:7d", "The last seven days"], ["subject:invoice", "Words in the subject"], ["-from:github", "Leave something out"], ["from:maya OR from:sam", "One or the other"]];
   return (
     <div className="empty search-help">
       <h2>Search every message</h2>

@@ -141,6 +141,19 @@ export function reply(threadId: string, mode: "reply" | "replyAll" | "forward", 
   return d;
 }
 
+/** Leave an answer in Drafts for the person to check, without opening anything. */
+export async function draftReply(threadId: string, text: string): Promise<void> {
+  const m = thread(threadId)?.inbound;
+  if (!m) return;
+  const before = compose.get().active;
+  const d = reply(threadId, "reply", m.id);
+  if (!d) return;
+  compose.set({ active: before });
+  await ensureBodies([m]).catch(() => {});
+  patchDraft(d.id, { html: `${text.split("\n").map((l) => `<div>${escapeHtml(l) || "<br>"}</div>`).join("")}${d.html}`, quote: quoteOf(m, false), touched: true });
+  await saveRemote(d.id);
+}
+
 async function attachOriginals(id: string, m: Msg): Promise<void> {
   try {
     await ensureBodies([m]);

@@ -1,13 +1,16 @@
 import { useState } from "react";
-import { command, runCommand, switchProfile } from "../lib/commands.ts";
+import { command, getUpdate, runCommand, sortedAccounts, switchAccount, switchProfile } from "../lib/commands.ts";
 import { index, mailbox } from "../lib/mailbox.ts";
 import { waiting } from "../lib/actions.ts";
+import { aiShown } from "../lib/ai.ts";
+import { tagCounts } from "../lib/noted.ts";
 import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
-import { go, narrow, scope, ui, type View } from "../lib/ui.ts";
-import { listing, unreadByProfile } from "../lib/view.ts";
+import { alone, go, narrow, scope, ui, type View } from "../lib/ui.ts";
+import { listing, unreadByAccount, unreadByProfile } from "../lib/view.ts";
 import { Button, cx, Dots, Face, Keys, Tool } from "./bits.tsx";
 import { ProfileFace } from "./Look.tsx";
+import { Dot } from "./Tags.tsx";
 import { Icon, type IconName, Mark } from "./icons.tsx";
 
 export function Sidebar() {
@@ -15,6 +18,7 @@ export function Sidebar() {
   const s = useStore(ui, (x) => x);
   const { vault, saving } = useStore(session, (x) => x);
   const [folders, setFolders] = useState(false);
+  const single = alone(vault);
   const accounts = scope({ ...s, accountId: null }, vault);
   const { counts } = listing(s);
   const inboxCount = s.view.kind === "inbox" ? Object.values(counts).reduce((a, b) => a + b, 0) : undefined;
@@ -22,6 +26,7 @@ export function Sidebar() {
   const reminders = vault.reminders.filter((r) => ids.has(r.accountId)).length;
   const scheduled = vault.scheduled.filter((r) => ids.has(r.accountId)).length;
   const custom = accounts.flatMap((a) => index(a.id).folders.filter((f) => !f.role).map((f) => ({ ...f, acc: a.id, email: a.email })));
+  const tags = tagCounts();
   const at = (v: View) => !s.settings && JSON.stringify(v) === JSON.stringify(s.view);
   const item = (view: View, icon: IconName, name: string, cmd: string, n?: number) => (
     <button key={name} type="button" data-menu="place" data-id={view.kind === "role" ? view.role : view.kind} className={cx("nav", at(view) && "on")} aria-current={at(view) ? "page" : undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => { runCommand(cmd); closeOnPhone(); }}>
@@ -39,8 +44,15 @@ export function Sidebar() {
             <b>Koel</b>
             <Tool id="sidebar" icon="sidebar" />
           </div>
-          <Profiles />
+          {single ? <Inboxes onPick={closeOnPhone} /> : <Profiles />}
           <div className="navs">
+            {aiShown() && (
+              <button type="button" className="nav" aria-pressed={s.chat} onMouseDown={(e) => e.preventDefault()} onClick={() => { runCommand("ask"); closeOnPhone(); }}>
+                <Icon name="ask" />
+                <span>Ask Koel</span>
+                <Keys keys="q" />
+              </button>
+            )}
             {item({ kind: "inbox" }, "inbox", "Inbox", "go-inbox", inboxCount)}
             {item({ kind: "starred" }, "star", "Starred", "go-starred")}
             {item({ kind: "reminders" }, "clock", "Reminders", "go-reminders", reminders)}
@@ -50,6 +62,13 @@ export function Sidebar() {
             {item({ kind: "role", role: "archive" }, "done", "Done", "go-done")}
             {item({ kind: "role", role: "junk" }, "spam", "Spam", "go-spam")}
             {item({ kind: "role", role: "trash" }, "trash", "Trash", "go-trash")}
+          </div>
+          <div className="navs">
+            <div className="nav-head">Tags<Tool icon={vault.tags.length ? "settings" : "plus"} label="Tags and automations" onClick={() => { ui.set({ settings: "automations", overlay: null }); closeOnPhone(); }} /></div>
+            {vault.tags.map((t) => {
+              const v: View = { kind: "tag", id: t.id };
+              return <button key={t.id} type="button" data-menu="tag" data-id={t.id} className={cx("nav", at(v) && "on")} aria-current={at(v) ? "page" : undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => { go(v); closeOnPhone(); }}><Dot tag={t} /><span>{t.name}</span>{tags.unread[t.id] ? <span className="n">{tags.unread[t.id]}</span> : null}</button>;
+            })}
           </div>
           {custom.length > 0 && (
             <div className="navs">
@@ -68,7 +87,7 @@ export function Sidebar() {
               })}
             </div>
           )}
-          <div className="navs accounts">
+          {!single && <div className="navs accounts">
             <div className="nav-head">
               Accounts
               <Tool id="add-account" icon="plus" />
@@ -87,11 +106,12 @@ export function Sidebar() {
                 </button>
               );
             })}
-          </div>
+          </div>}
           <div className="foot">
             {!s.online && <p className="offline"><Icon name="offline" />Offline{waiting() ? `. ${waiting()} ${waiting() === 1 ? "change" : "changes"} waiting` : ""}</p>}
             {s.online && saving === "offline" && <p className="offline"><Icon name="offline" />Not synced yet</p>}
             {s.update && <Button size="s" className="update" onClick={s.update}>Reload for the new version</Button>}
+            {s.version?.next && <Button size="s" className="update" onClick={getUpdate}>Get Koel {s.version.next}</Button>}
             <div className="foot-tools">
               <Tool id="settings" icon="settings" tip="above" />
               <Tool id="agents" icon="agent" tip="above" />
@@ -109,6 +129,36 @@ export function Sidebar() {
 const closeOnPhone = () => {
   if (narrow()) ui.set({ sidebar: false });
 };
+
+/** Without profiles, the accounts are what there is to switch between. They stand where the profiles would. */
+function Inboxes({ onPick }: { onPick: () => void }) {
+  const s = useStore(ui, (x) => x);
+  useStore(mailbox, (x) => x.version);
+  useStore(session, (x) => x.vault.accounts);
+  const accounts = sortedAccounts();
+  const unread = unreadByAccount(true);
+  const many = accounts.length > 1;
+  const row = (id: string | null, name: string, face: React.ReactNode, key: string, n: number, state?: string) => {
+    const broken = state && state !== "busy" ? state : null;
+    return (
+      <button
+        key={id ?? "all"} type="button" data-menu={id ? "account" : undefined} data-id={id ?? undefined} className={cx("nav account", many && s.accountId === id && "on")} aria-pressed={many ? s.accountId === id : undefined} title={broken ?? name}
+        onMouseDown={(e) => e.preventDefault()} onClick={() => { if (broken) ui.set({ settings: "accounts", overlay: null }); else switchAccount(many ? id : null); onPick(); }}
+      >
+        {face}
+        <span className="mail">{name}</span>
+        {state === "busy" ? <Dots /> : broken ? <span className="warn">Fix</span> : n ? <span className="n">{n}</span> : many ? <Keys keys={key} /> : null}
+      </button>
+    );
+  };
+  return (
+    <div className="navs accounts first">
+      <div className="nav-head">Accounts<Tool id="add-account" icon="plus" /></div>
+      {many && row(null, "All accounts", <span className="all-face small">{accounts.slice(0, 4).map((a) => <Face key={a.id} email={a.email} size={7} look={false} />)}</span>, "ctrl+0", Object.values(unread).reduce((a, b) => a + b, 0))}
+      {accounts.map((a, i) => row(a.id, a.email, <Face email={a.email} size={16} />, i < 9 ? `ctrl+${i + 1}` : "", unread[a.id] ?? 0, s.syncing[a.id]))}
+    </div>
+  );
+}
 
 /** Work, home and anything else, one press apart. The chosen one opens up to show its name. */
 function Profiles() {

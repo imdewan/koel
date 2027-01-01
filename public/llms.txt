@@ -4,6 +4,8 @@
 
 Koel does not give out new email addresses. Mail stays with the person's own provider. Accounts and settings are kept in a vault that is encrypted on the person's device, and the server cannot open it.
 
+It sorts new mail into tabs, puts tags on it, and runs automations the person writes in plain words. An assistant can sum up everything unread and change mail when told to, after showing what it would touch. AI help is off until it is turned on, and people can use a key of their own.
+
 ## For people
 
 - [Front page](https://koel.email/): what it does, and answers to common questions

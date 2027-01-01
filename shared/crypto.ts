@@ -129,6 +129,9 @@ export async function deriveRecovery(recoveryKey: string): Promise<{ authKey: st
   return { authKey: b64(await hkdf(secret, "recovery-auth")), kek: await aesKey(await hkdf(secret, "recovery-kek")) };
 }
 
+/** What a passkey works out for this site becomes the key to its own copy of the vault key. */
+export const derivePasskey = async (secret: Bytes): Promise<CryptoKey> => aesKey(await hkdf(secret, "passkey-kek"));
+
 /* Agent keys carry their own copy of the vault key, wrapped so only the key itself can open it. */
 
 export async function wrapFor(secret: string, vaultKey: Bytes): Promise<string> {

@@ -181,6 +181,14 @@ export function remember(label: string, undo: () => void, ms = 5000): void {
   toast(label, { undo: entry.undo, ms });
 }
 
+/** Do something, and get back how to undo just that, however much happens in between. */
+export function undoable(run: () => void): (() => void) | null {
+  const before = new Set(history);
+  run();
+  const mine = history.filter((h) => !before.has(h));
+  return mine.length ? () => mine.reverse().forEach((h) => h.undo()) : null;
+}
+
 export function undoLast(): void {
   const last = history.at(-1);
   if (!last) return void toast("Nothing to undo");
@@ -300,6 +308,19 @@ export function toggleStar(ids: string[]): void {
   if (all) flag(messagesOf(ids), "starred", false);
   else flag(ids.map((id) => thread(id)?.last).filter((m): m is Msg => !!m), "starred", true);
 }
+/** One flag for many conversations, whatever it was on each of them, with a way back. */
+export function setStar(ids: string[], on: boolean): void {
+  const msgs = on ? ids.map((id) => thread(id)).filter((t) => !!t && !t.starred).map((t) => t!.last) : messagesOf(ids).filter((m) => m.starred);
+  if (!msgs.length) return;
+  flag(msgs, "starred", on);
+  remember(some(ids.length, on ? "Starred" : "Star removed"), () => flag(msgs.map((m) => message(m.id)).filter((m): m is Msg => !!m), "starred", !on));
+}
+export function setUnread(ids: string[]): void {
+  const msgs = ids.map((id) => thread(id)).filter((t) => !!t && !t.unread).map((t) => t!.inbound ?? t!.last);
+  if (!msgs.length) return;
+  flag(msgs, "seen", false);
+  remember(some(ids.length, "Marked unread"), () => flag(msgs.map((m) => message(m.id)).filter((m): m is Msg => !!m), "seen", true));
+}
 export const markAnswered = (m: Msg): void => flag([m], "answered", true);
 
 /* Reminders */
@@ -314,6 +335,11 @@ function dropReminders(ids: string[]): void {
 }
 
 export function remind(ids: string[], date: Date, ifNoReply: boolean): void {
+  remember(`${ifNoReply ? "Back if no reply by" : "Back"} ${fullDate(date.getTime())}`, park(ids, date, ifNoReply));
+}
+
+/** Out of the inbox until then. Returns how to undo it. */
+function park(ids: string[], date: Date, ifNoReply: boolean): () => void {
   const added: string[] = [];
   dropReminders(ids);
   update((v) => {
@@ -326,14 +352,23 @@ export function remind(ids: string[], date: Date, ifNoReply: boolean): void {
     }
   });
   const undo = moveMessages(messagesOf(ids).filter(inInbox), inInbox, "archive");
-  remember(`${ifNoReply ? "Back if no reply by" : "Back"} ${fullDate(date.getTime())}`, () => {
+  return () => {
     update((v) => {
       for (const id of added) v.gone[id] = Date.now();
       v.reminders = v.reminders.filter((r) => !added.includes(r.id));
     });
     undo();
-  });
+  };
 }
+
+/** What automations do: the same changes, without a note in the corner each time. */
+export const silently = {
+  read: (ids: string[]): void => flag(messagesOf(ids), "seen", true),
+  star: (ids: string[]): void => flag(ids.map((id) => thread(id)?.last).filter((m): m is Msg => !!m), "starred", true),
+  done: (ids: string[]): void => void moveMessages(messagesOf(ids).filter(inInbox), inInbox, "archive"),
+  trash: (ids: string[]): void => void moveMessages(messagesOf(ids).filter(inInbox), inInbox, "trash"),
+  remind: (ids: string[], date: Date): void => void park(ids, date, false),
+};
 
 /** Bring back whatever is due. Run by the sync loop on every device; doing it twice changes nothing. */
 export function wakeReminders(): string[] {
@@ -373,19 +408,21 @@ export function wakeReminders(): string[] {
 
 /* Senders */
 
+export const TAB: Record<Category, string> = { important: "Important", other: "Other", news: "News", promo: "Promotions" };
+
 export function sortSender(email: string, cat: Category): void {
   const id = email.toLowerCase();
   const before = vault().rules.find((r) => r.id === id);
   const apply = (next: Category | null) => {
     update((v) => {
       v.rules = v.rules.filter((r) => r.id !== id);
-      if (next) v.rules.push({ id, cat: next, t: Date.now() });
+      if (next) v.rules.push({ id, ...(next === "promo" ? { cat: "news", promo: true } : { cat: next }), t: Date.now() });
       else v.gone[id] = Date.now();
     });
     refreshRules();
   };
   apply(cat);
-  remember(`${email} now goes to ${{ important: "Important", other: "Other", news: "News" }[cat]}`, () => apply(before?.cat ?? null));
+  remember(`${email} now goes to ${TAB[cat]}`, () => apply(before ? (before.promo ? "promo" : before.cat) : null));
 }
 
 export async function unsubscribe(id: string): Promise<void> {

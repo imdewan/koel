@@ -1,27 +1,37 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AI_PROVIDERS, AI_SOURCES, type AiProvider, isModel } from "../../shared/ai.ts";
 import { MIN_PASSWORD, sha256 } from "../../shared/crypto.ts";
-import { newId, type Agent, type AgentEvent, type AgentScope, type Settings as Prefs, type Snippet } from "../../shared/types.ts";
+import { newId, type Agent, type AgentEvent, type AgentScope, type Profile, type Settings as Prefs, type Snippet } from "../../shared/types.ts";
 import { removeAccount } from "../lib/accounts.ts";
+import { TAB } from "../lib/actions.ts";
+import { aiHasKey, aiWho } from "../lib/ai.ts";
 import { api } from "../lib/api.ts";
+import { getUpdate, lookForUpdate } from "../lib/commands.ts";
 import { goToGoogle } from "../lib/google.ts";
 import { dissolve, hashSeed } from "../lib/dither.ts";
 import { messageCount } from "../lib/mailbox.ts";
 import { changePassword, deleteLogin, lock, newSecret, session, signOut, update, wrapForAgent } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
-import { toast, ui, type Ui } from "../lib/ui.ts";
+import { alone, toast, ui, type Ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
 import { Button, Choice, CopyButton, cx, Face, Field, Keys, PasswordField, Tile, Toggle, Tool } from "./bits.tsx";
+import { Automations } from "./Automations.tsx";
 import { ProfileFace } from "./Look.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { NewRecoveryKey, RecoveryKey, Strength } from "./Login.tsx";
+import { Passkeys } from "./Passkeys.tsx";
 
 type Page = NonNullable<Ui["settings"]>;
-const PAGES: { id: Page; name: string; icon: IconName }[] = [
-  { id: "general", name: "General", icon: "settings" }, { id: "accounts", name: "Accounts", icon: "mail" }, { id: "profiles", name: "Profiles and tabs", icon: "user" }, { id: "agents", name: "Agents", icon: "agent" },
-  { id: "snippets", name: "Snippets", icon: "snippet" }, { id: "ai", name: "AI help", icon: "assist" }, { id: "security", name: "Security", icon: "shield" },
+const PAGES: { id: Page; name: string; /** What it is called for someone without profiles. */ single?: string; icon: IconName }[] = [
+  { id: "general", name: "General", icon: "settings" }, { id: "accounts", name: "Accounts", icon: "mail" }, { id: "profiles", name: "Profiles and tabs", icon: "user", single: "Tabs and quiet hours" }, { id: "agents", name: "Agents", icon: "agent" },
+  { id: "snippets", name: "Snippets", icon: "snippet" }, { id: "automations", name: "Tags and automations", icon: "flow" }, { id: "ai", name: "AI help", icon: "assist" }, { id: "security", name: "Security", icon: "shield" },
 ];
 
 export function Settings({ page }: { page: Page }) {
+  const single = useStore(session, (s) => alone(s.vault));
+  const nav = useRef<HTMLElement>(null);
+  // On a phone the pages are a row that scrolls sideways.
+  useEffect(() => void nav.current?.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "center" }), [page]);
   return (
     <section className="settings" aria-label="Settings">
       <header className="bar drag">
@@ -29,8 +39,8 @@ export function Settings({ page }: { page: Page }) {
         <h1 className="view-title">Settings</h1>
       </header>
       <div className="settings-body">
-        <nav className="settings-nav" aria-label="Settings pages">
-          {PAGES.map((p) => <button key={p.id} type="button" className={cx("nav", page === p.id && "on")} aria-current={page === p.id ? "page" : undefined} onClick={() => ui.set({ settings: p.id })}><Icon name={p.icon} /><span>{p.name}</span></button>)}
+        <nav className="settings-nav" aria-label="Settings pages" ref={nav}>
+          {PAGES.map((p) => <button key={p.id} type="button" className={cx("nav", page === p.id && "on")} aria-current={page === p.id ? "page" : undefined} onClick={() => ui.set({ settings: p.id })}><Icon name={p.icon} /><span>{(single && p.single) || p.name}</span></button>)}
         </nav>
         <div className="settings-page" key={page}>
           {page === "general" && <General />}
@@ -38,6 +48,7 @@ export function Settings({ page }: { page: Page }) {
           {page === "profiles" && <Profiles />}
           {page === "agents" && <Agents />}
           {page === "snippets" && <Snippets />}
+          {page === "automations" && <Automations />}
           {page === "ai" && <AiHelp />}
           {page === "security" && <Security />}
         </div>
@@ -56,6 +67,7 @@ const Row = ({ label, note, children }: { label: string; note?: string; children
 
 function General() {
   const s = useStore(session, (x) => x.vault.settings);
+  const version = useStore(ui, (x) => x.version);
   const [login, setLogin] = useState<boolean | null>(null);
   const [links, setLinks] = useState<boolean | null>(null);
   useEffect(() => void window.koel?.loginItem.get().then(setLogin), []);
@@ -87,6 +99,7 @@ function General() {
       <Group title="On this device">
         <Row label="Mail kept for offline reading and search" note={`${messageCount().toLocaleString()} messages here now, encrypted.`}><Choice label="Mail kept" value={String(s.historyDays)} options={[{ id: "30", name: "1 month" }, { id: "90", name: "3 months" }, { id: "365", name: "1 year" }, { id: "3650", name: "All" }]} onChange={(n) => setPref({ historyDays: Number(n) })} /></Row>
         {!window.koel && matchMedia("(pointer: fine)").matches && <Row label="Koel for your computer" note="An app for Mac, Windows and Linux. New mail shows up at once, and Proton Mail works too."><a className="btn line s" href="https://koel.email/download" target="_blank" rel="noopener noreferrer"><span className="btn-text">Get the app</span></a></Row>}
+        {version && <Row label={`Version ${version.current}`} note={version.next ? `${version.next} is out. Install it over this one. Your mail and settings stay.` : "Koel looks for new versions by itself and tells you in the sidebar."}><Button size="s" onClick={() => (version.next ? getUpdate() : void lookForUpdate())}>{version.next ? "Get it" : "Check now"}</Button></Row>}
         {login !== null && <Toggle on={login} onChange={(on) => { setLogin(on); void window.koel!.loginItem.set(on); }} label="Open Koel when you log in" note="Scheduled mail and reminders need Koel to be open somewhere." />}
         {links === false && <Row label="Open email links in Koel" note="When you click an email address on a website or in another app."><Button size="s" onClick={() => void window.koel!.mailLinks.set().then(setLinks)}>Set as default</Button></Row>}
         {!window.koel && "registerProtocolHandler" in navigator && <Row label="Open email links in Koel" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/app?mailto=%s`)}>Set as default</Button></Row>}
@@ -95,22 +108,77 @@ function General() {
   );
 }
 
+const OTHER = "other";
 function AiHelp() {
   const s = useStore(session, (x) => x.vault.settings);
   const demo = useStore(session, (x) => x.demo);
+  const [by, setBy] = useState<AiProvider>(() => s.aiProvider ?? aiWho().by);
   const [key, setKey] = useState(s.aiKey ?? "");
-  if (demo) return <Group title="AI help" note="Set up Koel with your own mail to use this."><span /></Group>;
+  const [list, setList] = useState<string[] | null>(null);
+  const [model, setModel] = useState(s.aiModel ?? "");
+  const [typed, setTyped] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [use, setUse] = useState<Awaited<ReturnType<typeof api.aiUsage>> | null>(null);
+  const shared = api.config?.ai;
   const on = s.ai === "on";
+  useEffect(() => { if (on && shared && !s.aiKey && !demo) void api.aiUsage().then(setUse).catch(() => {}); }, [on, s.aiKey]);
+  if (demo) return <Group title="AI help" note="Set up Koel with your own mail to use this."><span /></Group>;
+  const src = AI_SOURCES[by];
+  const who = aiWho();
+  const models = [...new Set([src.model, ...(model ? [model] : []), ...(list ?? [])])];
+  /** Saved only once the company has accepted it, so that nobody finds out in the middle of a question. */
+  const save = async () => {
+    const clean = key.trim();
+    if (!clean) return setError("Paste the key first.");
+    const name = model.trim() || src.model;
+    if (!isModel(name)) return setError("That is not the name of a model.");
+    setBusy(true);
+    setError("");
+    try {
+      const found = await api.aiModels(by, clean);
+      setList(found);
+      if (found.length && !found.includes(name) && !typed) setError(`${src.name} does not list ${name} for this key. It is saved, but pick another model if it does not answer.`);
+      setPref({ aiKey: clean, aiProvider: by, aiModel: name, ai: "on" });
+      setModel(name);
+      toast(`Your ${src.name} key works and is saved`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const drop = () => { setPref({ aiKey: "", aiProvider: undefined, aiModel: undefined }); setKey(""); setModel(""); setList(null); toast("Your key is removed"); };
+  const part = use ? Math.min(100, Math.round((use.used / use.most) * 100)) : 0;
   return (
     <>
-      <Group title="AI help" note="Sums up conversations, drafts replies the way you write, and answers questions about your mail.">
-        <Toggle on={on} onChange={(x) => setPref({ ai: x ? "on" : "off" })} label="Use AI help" note="Only when you ask for something, the messages it needs are sent to Google's Gemini. Koel's own server passes them on and keeps nothing." />
-        {on && [["Sum up a conversation", "m"], ["Reply with AI", "w"], ["Ask about your mail", "q"], ["Write or change text while writing", "mod+j"]].map(([label, keys]) => <Row key={keys} label={label}><Keys keys={keys} /></Row>)}
+      <Group title="AI help" note="Goes through your unread mail with you, sums up conversations, drafts replies the way you write, and answers questions about your mail.">
+        <Toggle on={on} onChange={(x) => setPref({ ai: x ? "on" : "off", ...(x ? { aiOk: who.by } : {}) })} label="Use AI help" note={aiHasKey() ? `Only when you ask for something, the messages it needs are sent to ${AI_SOURCES[who.by].name}, by ${AI_SOURCES[who.by].who}. Koel's own server passes them on and keeps nothing.` : "Needs a key of your own, below."} />
+        {on && <Row label="Ask me before" note="Bigger changes are moving mail to Trash or spam, unsubscribing, anything AI picked by reading, and more than 20 conversations at once."><Choice label="Ask me before" value={s.aiAsk ?? "big"} options={[{ id: "big", name: "Bigger changes" }, { id: "all", name: "Every change" }]} onChange={(aiAsk) => setPref({ aiAsk })} /></Row>}
+        {on && [["Ask Koel", "q"], ["Sum up a conversation", "m"], ["Reply with AI", "w"], ["Write or change text while writing", "mod+j"]].map(([label, keys]) => <Row key={keys} label={label}><Keys keys={keys} /></Row>)}
       </Group>
-      <Group title="Your own Gemini key" note={api.config?.ai ? "Not needed: this server has a key to share. With your own, the shared limits do not apply to you." : "Needed here, because this copy of Koel has no key to share."}>
-        <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); setPref({ aiKey: key.trim(), ...(key.trim() ? { ai: "on" as const } : {}) }); toast(key.trim() ? "Your key is saved" : "Your key is removed"); }}>
-          <PasswordField label="Gemini key" value={key} onChange={setKey} autoComplete="off" hint="Kept in your encrypted vault. With a key on Google's free tier, Google may use what is sent to improve its products. With a paid key it does not." />
-          <div className="sheet-foot start"><Button kind="solid" type="submit">Save</Button><a className="btn line m" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"><span className="btn-text">Get a key</span></a></div>
+      {on && use && !s.aiKey && use.model && (
+        <Group title="Koel's shared AI" note={`Runs on ${AI_SOURCES[who.by].name}. Everybody gets the same amount each day. With a key of your own there is no limit from Koel.`}>
+          <div className="usage"><div className="usage-bar" role="meter" aria-valuenow={part} aria-valuemin={0} aria-valuemax={100} aria-label="Used today"><i style={{ width: `${part}%` }} /></div><small>{part}% used{use.resetAt ? `. Starts over at ${new Date(use.resetAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : " today"}</small></div>
+          {who.trains && <p className="note">This key is free of charge, so {AI_SOURCES[who.by].who.split(",")[0]} may use what is sent to improve its products. Use your own key for anything private.</p>}
+        </Group>
+      )}
+      <Group title="Your own key" note={shared ? "Not needed. With your own you choose the company and the model, and pay them for what you use." : "Needed here, because this copy of Koel has no key to share. You choose the company and the model."}>
+        <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <div className="field"><label>Company</label><div className="ideas" role="radiogroup" aria-label="Company">{AI_PROVIDERS.map((id) => <button key={id} type="button" role="radio" aria-checked={by === id} className={cx("chip", by === id && "on")} onClick={() => { setBy(id); setList(null); setError(""); setTyped(false); setModel(id === s.aiProvider ? (s.aiModel ?? "") : ""); setKey(id === (s.aiProvider ?? "google") ? (s.aiKey ?? "") : ""); }}>{AI_SOURCES[id].name}</button>)}</div></div>
+          <p className="note">Your mail goes to {src.who}. {src.note}</p>
+          <PasswordField label={`${src.name} key`} value={key} onChange={(v) => { setKey(v); setError(""); }} autoComplete="off" hint="Kept in your encrypted vault, and only sent along with a question." aside={<a className="link" href={src.keys} target="_blank" rel="noopener noreferrer">Get a key</a>} />
+          {typed ? <Field label="Model" value={model} onChange={setModel} placeholder={src.model} spellCheck={false} autoCapitalize="off" hint="Exactly as the company writes it." /> : (
+            <div className="field"><label htmlFor="ai-model">Model</label>
+              <span className="select wide"><select id="ai-model" value={model || src.model} onChange={(e) => { if (e.target.value === OTHER) { setTyped(true); setModel(""); } else setModel(e.target.value); }}>
+                {models.map((m) => <option key={m} value={m}>{m === src.model ? `${m} (small and cheap)` : m}</option>)}
+                <option value={OTHER}>Another one</option>
+              </select><Icon name="down" size={10} /></span>
+              {!list && <p className="note">Save the key to see every model it can use.</p>}
+            </div>
+          )}
+          {error && <p className="note error" role="alert">{error}</p>}
+          <div className="sheet-foot start"><Button kind="solid" type="submit" busy={busy}>Check and save</Button>{s.aiKey && <Button kind="quiet" onClick={drop}>Remove my key</Button>}</div>
         </form>
       </Group>
     </>
@@ -134,7 +202,7 @@ function Accounts() {
               <div className="card-top">
               <button type="button" className="card-head" aria-expanded={open === a.id} onClick={() => setOpen(open === a.id ? null : a.id)}>
                 <Face email={a.email} size={28} />
-                <span><b>{a.email}</b><small className={broken ? "error" : undefined}>{broken ?? `${v.profiles.find((p) => p.id === a.profileId)?.name ?? ""}, ${state === "busy" ? "syncing" : "connected"}`}</small></span>
+                <span><b>{a.email}</b><small className={broken ? "error" : undefined}>{broken ?? (alone(v) ? (state === "busy" ? "Syncing" : "Connected") : `${v.profiles.find((p) => p.id === a.profileId)?.name ?? ""}, ${state === "busy" ? "syncing" : "connected"}`)}</small></span>
                 <Icon name="down" size={12} />
               </button>
               {broken && <Button size="s" kind="solid" onClick={() => ui.set({ overlay: { kind: "add-account", accountId: a.id } })}>Connect again</Button>}
@@ -166,15 +234,24 @@ const fromTime = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5
 
 function Profiles() {
   const v = useStore(session, (x) => x.vault);
-  const [sure, setSure] = useState<string | null>(null);
   const edit = (id: string, change: object) => update((x) => { const p = x.profiles.find((y) => y.id === id); if (p) Object.assign(p, change, { t: Date.now() }); });
-  const remove = (id: string) => update((x) => {
-    x.gone[id] = Date.now();
-    x.profiles = x.profiles.filter((p) => p.id !== id);
-  });
+  const single = alone(v);
+  const quiet = (p: Profile) => (
+    <div className="quiet-hours">
+      <Toggle on={!!p.quiet} onChange={(on) => edit(p.id, { quiet: on ? { from: 18 * 60, to: 9 * 60, weekends: true } : undefined })} label="Quiet hours" note={single ? "No notifications between these times." : "No notifications from this profile."} />
+      {p.quiet && (
+        <div className="quiet-times">
+          <input type="time" aria-label="Quiet from" value={minutes(p.quiet.from)} onChange={(e) => e.target.value && edit(p.id, { quiet: { ...p.quiet!, from: fromTime(e.target.value) } })} />
+          <span>until</span>
+          <input type="time" aria-label="Quiet until" value={minutes(p.quiet.to)} onChange={(e) => e.target.value && edit(p.id, { quiet: { ...p.quiet!, to: fromTime(e.target.value) } })} />
+          <label className="check"><input type="checkbox" checked={p.quiet.weekends} onChange={(e) => edit(p.id, { quiet: { ...p.quiet!, weekends: e.target.checked } })} />And weekends</label>
+        </div>
+      )}
+    </div>
+  );
   return (
     <>
-      <Group title="Profiles" note="Each profile has its own accounts, tabs and quiet hours. Switch with Control and a number.">
+      {single ? v.profiles[0] && <Group title="Quiet hours">{quiet(v.profiles[0])}</Group> : <Group title="Profiles" note="Each profile has its own accounts, tabs and quiet hours. Switch with Control and a number.">
         <div className="cards">
           {v.profiles.map((p) => {
             const count = v.accounts.filter((a) => a.profileId === p.id).length;
@@ -184,36 +261,32 @@ function Profiles() {
                   <ProfileFace of={p} size={36} />
                   <span><b>{p.name}</b><small>{count === 1 ? "1 account" : `${count} accounts`}</small></span>
                   <Button size="s" onClick={() => ui.set({ overlay: { kind: "profile", id: p.id } })}>Edit</Button>
-                  {v.profiles.length > 1 && count === 0 && (sure === p.id ? <Button size="s" kind="solid" onClick={() => remove(p.id)}>Delete</Button> : <Tool icon="trash" label="Delete profile" onClick={() => setSure(p.id)} />)}
+                  <Tool icon="trash" label="Delete profile" onClick={() => ui.set({ overlay: { kind: "delete-profile", id: p.id } })} />
                 </div>
-                <div className="quiet-hours">
-                  <Toggle on={!!p.quiet} onChange={(on) => edit(p.id, { quiet: on ? { from: 18 * 60, to: 9 * 60, weekends: true } : undefined })} label="Quiet hours" note="No notifications from this profile." />
-                  {p.quiet && (
-                    <div className="quiet-times">
-                      <input type="time" aria-label="Quiet from" value={minutes(p.quiet.from)} onChange={(e) => e.target.value && edit(p.id, { quiet: { ...p.quiet!, from: fromTime(e.target.value) } })} />
-                      <span>until</span>
-                      <input type="time" aria-label="Quiet until" value={minutes(p.quiet.to)} onChange={(e) => e.target.value && edit(p.id, { quiet: { ...p.quiet!, to: fromTime(e.target.value) } })} />
-                      <label className="check"><input type="checkbox" checked={p.quiet.weekends} onChange={(e) => edit(p.id, { quiet: { ...p.quiet!, weekends: e.target.checked } })} />And weekends</label>
-                    </div>
-                  )}
-                </div>
+                {quiet(p)}
               </article>
             );
           })}
         </div>
         <Button icon="plus" onClick={() => ui.set({ overlay: { kind: "profile", id: null } })}>New profile</Button>
-      </Group>
-      <Group title="Tabs" note="Important, Other and News are always there. These are yours.">
+      </Group>}
+      <Group title="Tabs" note="Koel sorts your inbox by itself. Add tabs of your own for anything else.">
+        <Toggle on={v.settings.promos !== false} onChange={(on) => { setPref({ promos: on }); if (!on && ui.get().split === "promo") ui.set({ split: "important" }); }} label="Promotions" note="Offers and marketing get a tab of their own. Turned off, they stay in News and Other." />
         {v.splits.map((s) => (
-          <Row key={s.id} label={s.name} note={`${s.query}, in ${v.profiles.find((p) => p.id === s.profileId)?.name ?? "every profile"}`}>
+          <Row key={s.id} label={s.name} note={single ? s.query : `${s.query}, in ${v.profiles.find((p) => p.id === s.profileId)?.name ?? "every profile"}`}>
             <Tool icon="trash" label="Remove tab" onClick={() => { update((x) => { x.gone[s.id] = Date.now(); x.splits = x.splits.filter((y) => y.id !== s.id); }); if (ui.get().split === s.id) ui.set({ split: "important" }); }} />
           </Row>
         ))}
         <Button icon="plus" onClick={() => ui.set({ overlay: { kind: "split" } })}>Add a tab</Button>
       </Group>
+      {single && (
+        <Group title="Work and private">
+          <Row label="Keep them apart" note="Gives each side its own inbox, tabs and quiet hours."><Button size="s" onClick={() => ui.set({ overlay: { kind: "separate" } })}>Separate</Button></Row>
+        </Group>
+      )}
       {v.rules.length > 0 && (
         <Group title="Sorted senders" note="Mail from these addresses always goes where you said.">
-          {v.rules.map((r) => <Row key={r.id} label={r.id} note={`Always ${r.cat[0].toUpperCase()}${r.cat.slice(1)}`}><Tool icon="close" label="Forget this" onClick={() => update((x) => { x.gone[r.id] = Date.now(); x.rules = x.rules.filter((y) => y.id !== r.id); })} /></Row>)}
+          {v.rules.map((r) => <Row key={r.id} label={r.id} note={`Always ${TAB[r.promo ? "promo" : r.cat]}`}><Tool icon="close" label="Forget this" onClick={() => update((x) => { x.gone[r.id] = Date.now(); x.rules = x.rules.filter((y) => y.id !== r.id); })} /></Row>)}
         </Group>
       )}
     </>
@@ -242,7 +315,8 @@ export function ScopePicker({ scopes, onChange }: { scopes: AgentScope[]; onChan
 }
 export function ProfilePicker({ picked, onChange }: { picked: string[]; onChange: (ids: string[]) => void }) {
   const profiles = useStore(session, (s) => s.vault.profiles);
-  if (profiles.length < 2) return null;
+  // One that was limited to a profile that is gone still needs a way back to the mail.
+  if (profiles.length < 2 && picked.every((id) => profiles.some((p) => p.id === id))) return null;
   const all = !picked.length;
   // An empty list means every profile, so taking the last one away must not quietly open all of them.
   const pick = (id: string, on: boolean) => {
@@ -254,7 +328,7 @@ export function ProfilePicker({ picked, onChange }: { picked: string[]; onChange
       <label>Which mail it can see</label>
       <div className="ideas">
         <button type="button" className={cx("chip", all && "on")} aria-pressed={all} onClick={() => onChange([])}>Everything</button>
-        {profiles.map((p) => {
+        {profiles.length > 1 && profiles.map((p) => {
           const on = picked.includes(p.id);
           return <button key={p.id} type="button" className={cx("chip", on && "on")} aria-pressed={on} onClick={() => pick(p.id, on)}><ProfileFace of={p} size={12} />{p.name}</button>;
         })}
@@ -330,12 +404,15 @@ function Agents() {
 function AgentCard({ a, changed }: { a: Agent; changed: () => void }) {
   const profiles = useStore(session, (s) => s.vault.profiles);
   const [open, setOpen] = useState(false);
+  const names = a.profiles.map((id) => profiles.find((p) => p.id === id)?.name).filter(Boolean);
+  // Without profiles there is only one place, and it goes without saying. One that was limited to a deleted profile sees nothing.
+  const where = a.profiles.length ? (names.length ? (profiles.length > 1 ? `in ${names.join(", ")}` : "") : "but the profile it was limited to is gone, so it sees no mail") : profiles.length > 1 ? "in every profile" : "";
   const save = (scopes: AgentScope[], ids: string[]) => void api.updateAgent(a.id, { scopes, profiles: ids }).then(changed).catch((e: Error) => toast(e.message, { tone: "error" }));
   return (
     <article className={cx("card", open && "open")}>
       <button type="button" className="card-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Tile seed={hashSeed(a.name)} size={28} />
-        <span><b>{a.name}</b><small>{a.scopes.map((s) => SCOPE_TEXT[s][0].toLowerCase()).join(", ")} in {a.profiles.length ? a.profiles.map((id) => profiles.find((p) => p.id === id)?.name).filter(Boolean).join(", ") : "every profile"}. {a.lastUsed ? `Used ${shortDate(a.lastUsed)}` : "Not used yet"}</small></span>
+        <span><b>{a.name}</b><small>{a.scopes.map((s) => SCOPE_TEXT[s][0].toLowerCase()).join(", ")} {where}. {a.lastUsed ? `Used ${shortDate(a.lastUsed)}` : "Not used yet"}</small></span>
         <Icon name="down" size={12} />
       </button>
       <div className={cx("unfold", open && "open")}><div><div className="stack card-body">
@@ -433,6 +510,7 @@ function Security() {
   const [error, setError] = useState<string | null>(null);
   const [recovery, setRecovery] = useState<string | null>(null);
   const [renew, setRenew] = useState(false);
+  const [hasKeys, setHasKeys] = useState(false);
   const [closing, setClosing] = useState(false);
   const [closePass, setClosePass] = useState("");
   const [closeError, setCloseError] = useState<string | null>(null);
@@ -459,13 +537,13 @@ function Security() {
     }
   };
   if (demo) return <Group title="Security"><p className="lead">The demo has no login. Everything in it disappears when you close it.</p></Group>;
-  const change = async () => {
-    if (!current) return setError("Type your current password too.");
+  const change = async (byPasskey = false) => {
+    if (!current && !byPasskey) return setError("Type your current password too.");
     if (next.length < MIN_PASSWORD) return setError(`Use at least ${MIN_PASSWORD} characters.`);
     setBusy(true);
     setError(null);
     try {
-      setRecovery(await changePassword(current, next));
+      setRecovery(await changePassword(byPasskey ? null : current, next));
       setCurrent("");
       setNext("");
     } catch (err) {
@@ -497,13 +575,16 @@ function Security() {
         )}
         <div className="sheet-foot start"><Button icon="lock" onClick={() => void lock()}>Lock now</Button><Button kind="quiet" onClick={() => void signOut()}>Sign out and clear this device</Button></div>
       </Group>
+      <Group title="Passkeys" note="Sign in and unlock with a fingerprint, face, phone or security key. Each one also gets you back in if you forget your master password. Add as many as you like.">
+        <Passkeys onList={(n) => setHasKeys(n > 0)} />
+      </Group>
       <Group title="Change master password" note="You also get a new recovery key. The old one stops working.">
         {recovery ? <RecoveryKey value={recovery} email={email} onDone={() => { setRecovery(null); toast("Your master password is changed"); }} /> : (
           <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); void change(); }}>
             <PasswordField label="Current password" value={current} onChange={(v) => { setCurrent(v); setError(null); }} autoComplete="current-password" />
             <PasswordField label="New password" value={next} onChange={(v) => { setNext(v); setError(null); }} autoComplete="new-password" error={error} />
             <Strength value={next} />
-            <div className="sheet-foot start"><Button type="submit" busy={busy}>Change password</Button></div>
+            <div className="sheet-foot start"><Button type="submit" busy={busy}>Change password</Button>{hasKeys && <Button kind="quiet" disabled={busy} onClick={() => void change(true)}>I forgot it, use a passkey</Button>}</div>
           </form>
         )}
       </Group>

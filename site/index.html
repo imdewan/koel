@@ -27,23 +27,21 @@
           <h2 id="demo-title">This is the app. Try it.</h2>
           <p>The mail is made up, everything else is real. <kbd>J</kbd> <kbd>K</kbd> to move, <kbd>E</kbd> when you are done with one, <kbd>⌘</kbd><kbd>K</kbd> for everything else.</p>
         </div>
-        <div class="screen" id="screen">
-          <img src="/shot.png" width="2560" height="1600" alt="Koel's inbox: profiles on the left, a list of conversations on the right" loading="lazy" decoding="async" />
-          <button type="button" class="screen-start"><span class="btn solid l">Use it here</span></button>
-        </div>
-        <a class="btn line l only-small" href="/app?demo">Open the demo</a>
-      </section>
-
-      <section class="works" aria-label="Works with">
-        <ul>
+        <ul class="works" aria-label="Works with">
           <li><!-- brand:gmail -->Gmail</li>
           <li><!-- brand:outlook -->Outlook</li>
           <li><!-- brand:icloud -->iCloud</li>
           <li><!-- brand:zoho -->Zoho</li>
           <li><!-- brand:yahoo -->Yahoo</li>
           <li><!-- brand:fastmail -->Fastmail</li>
-          <li class="any">and any other address with IMAP</li>
+          <li class="any">any address with IMAP</li>
         </ul>
+        <canvas class="dots streams" aria-hidden="true"></canvas>
+        <div class="screen" id="screen">
+          <img src="/shot.png" width="2560" height="1600" alt="Koel's inbox: profiles on the left, a list of conversations on the right" loading="lazy" decoding="async" />
+          <button type="button" class="screen-start"><span class="btn solid l">Use it here</span></button>
+        </div>
+        <a class="btn line l only-small" href="/app?demo">Open the demo</a>
       </section>
 
       <section class="speed" aria-labelledby="speed-title">
@@ -55,13 +53,14 @@
           <div class="bar"><span>Move to the next conversation</span><b>5 ms</b><canvas data-bar="5"></canvas></div>
           <div class="bar"><span>Search 20,000 messages</span><b>12 ms</b><canvas data-bar="12"></canvas></div>
           <div class="bar"><span>Open a conversation</span><b>15 ms</b><canvas data-bar="15"></canvas></div>
-          <p class="fine">Typical time until the answer is ready to draw. The line marks one frame. Measured in Chrome on a MacBook, with 20,000 messages.</p>
+          <p class="fine">Typical time until the answer is ready to draw. The line marks one frame. Shown here 130 times slower. Measured in Chrome on a MacBook, with 20,000 messages.</p>
         </div>
       </section>
 
       <section class="sheet" aria-label="What it does">
         <article>
           <div class="piece" data-profiles>
+            <canvas class="dots sky" aria-hidden="true"></canvas>
             <div class="seg" role="group" aria-label="Profile">
               <button type="button" aria-pressed="true" data-p="work"><canvas data-tile="4211" width="16" height="16"></canvas>Work</button>
               <button type="button" aria-pressed="false" data-p="home"><canvas data-tile="902" width="16" height="16"></canvas>Private</button>
@@ -72,16 +71,15 @@
               <li class="home"><b>Mum</b><span>Sunday lunch</span></li>
               <li class="work"><b>Priya Raman</b><span>Intro: Alex &lt;&gt; Jonas</span></li>
               <li class="home"><b>Nadia, Oli</b><span>Cabin weekend, dates?</span></li>
-              <li class="work"><b>Sam Okoro</b><span>Contract, second draft</span></li>
-              <li class="home"><b>City Library</b><span>Two holds are ready to collect</span></li>
             </ul>
           </div>
           <h3>Work stops at six</h3>
-          <p>Put each account in a profile. You see one at a time, or all of them together, and the others stay quiet.</p>
+          <p>Put each account in a profile. You see one at a time, or all of them together, and the others stay quiet. One kind of mail only? Then skip profiles, and Koel goes by account.</p>
         </article>
         <article>
           <div class="piece">
-            <div class="palette" data-type="tomorrow 8am|Tomorrow, 8:00 AM;friday 3pm|Friday, 3:00 PM;in 2 hours|Two hours from now;next monday at 9|Monday, 9:00 AM">
+            <canvas class="dots clock" aria-hidden="true"></canvas>
+            <div class="palette" data-type="tomorrow 8am|Tomorrow, 8:00 AM|480;friday 3pm|Friday, 3:00 PM|900;in 2 hours|Two hours from now|+120;next monday at 9|Monday, 9:00 AM|540">
               <p><!-- icon:clock --><span class="typed">friday 3pm</span><i></i></p>
               <p class="answer"><span>Friday, 3:00 PM</span><kbd>↵</kbd></p>
             </div>
@@ -90,25 +88,43 @@
           <p>Press <kbd>H</kbd> and say when, in your own words. The conversation leaves the inbox and returns on time, or only if nobody has replied.</p>
         </article>
         <article>
-          <div class="piece">
+          <div class="piece" data-ask>
+            <canvas class="dots pile" aria-hidden="true"></canvas>
+            <p class="said">clear out my newsletters</p>
+            <div class="offer"><p aria-live="polite">Take 27 newsletters out of your inbox?</p><button type="button" class="btn solid">Yes</button></div>
+          </div>
+          <h3>Say it, then approve it</h3>
+          <p>Ask for a summary of everything unread, across all your accounts, or tell Koel what to clear out. It shows you exactly which mail it would touch, and waits for your yes.</p>
+        </article>
+        <article>
+          <div class="piece" data-sort>
+            <canvas class="dots sorter" aria-hidden="true"></canvas>
+            <ul class="bins"><li><i style="background:#b0563a"></i>Needs reply</li><li><i style="background:#5b7a3a"></i>Receipts</li><li><i style="background:#3d6bab"></i>Travel</li></ul>
+          </div>
+          <h3>Mail that sorts itself</h3>
+          <p>Describe a tag, and new mail gets it by itself. Or write a rule the way you would say it, such as "tag cold pitches and take them out of my inbox", and check it before you turn it on.</p>
+        </article>
+        <article>
+          <div class="piece short">
+            <canvas class="dots thread" aria-hidden="true"></canvas>
             <div class="brief">
               <p>Everything for Thursday is finished except your announcement. Legal wants the word "beta" in its first paragraph.</p>
               <ul><li><i></i>Send Maya the draft</li><li><i></i>Mention "beta" at the start</li></ul>
             </div>
           </div>
           <h3>The long thread, in two sentences</h3>
-          <p>Koel can sum up a conversation, draft a reply that sounds like you, or answer a question about your mail. It only reads what you point it at, and never sends anything by itself.</p>
+          <p>Koel can sum up a conversation, draft a reply that sounds like you, or answer a question about your mail. It never sends anything by itself.</p>
         </article>
         <article>
           <div class="piece">
             <ul class="senders">
-              <li><b>GitHub</b><!-- seal:gold --><span>Verified by the Koel team</span></li>
-              <li><b>Your bank</b><!-- seal --><span>Owns this logo, certificate checked</span></li>
-              <li class="off"><b>GitHub Support</b><span>Not from github.com. Be careful.</span></li>
+              <li><canvas class="dots" data-stamp="<!-- path:github -->" aria-hidden="true"></canvas><b>GitHub</b><!-- seal:gold --><span>Verified by the Koel team</span></li>
+              <li><canvas class="dots" data-stamp="<!-- path:bank -->" aria-hidden="true"></canvas><b>Your bank</b><!-- seal --><span>Owns this logo, certificate checked</span></li>
+              <li class="off"><canvas class="dots" data-stamp="<!-- path:github -->" data-false aria-hidden="true"></canvas><b>GitHub Support</b><span>Not from github.com. Be careful.</span></li>
             </ul>
           </div>
           <h3>Know who is writing</h3>
-          <p>A check mark means the sender's address and logo both hold up. Gold is for more than 300 companies on <a href="https://github.com/imdewan/koel/blob/main/shared/known.ts">a list anyone can read</a>.</p>
+          <p>A check mark means the sender's address and logo both hold up. Gold is for about 900 companies on <a href="https://github.com/imdewan/koel/blob/main/shared/known.ts">a list anyone can read</a>.</p>
         </article>
       </section>
 
@@ -118,6 +134,7 @@
           <p>Claude, ChatGPT, Muse, Cursor or a script of your own can find, sort and draft mail in Koel. Each one gets its own key, and you decide which profiles it sees and whether it may send.</p>
           <a class="more" href="/agents">How to connect one</a>
         </div>
+<!-- include:key -->
         <div class="agents-body">
 <!-- include:guides -->
 <!-- include:scopes -->
@@ -134,7 +151,7 @@
 profiles   Work, Private
 snippets   "Thanks, I'll look today."
 agents     Claude, reads Work</pre></figure>
-          <figure><figcaption>On our server</figcaption><pre data-cipher aria-label="Unreadable encrypted text"></pre></figure>
+          <figure><canvas class="dots lock" aria-hidden="true"></canvas><figcaption>On our server</figcaption><pre data-cipher aria-label="Unreadable encrypted text"></pre></figure>
         </div>
         <div class="vault-text">
           <p>Your master password never leaves your device. It locks a vault with your accounts and settings, and the server keeps that vault without being able to open it.</p>
@@ -149,24 +166,24 @@ agents     Claude, reads Work</pre></figure>
           <p>Koel is open source under the Apache 2.0 licence. Check how it treats your mail, change it, or run it on your own computer.</p>
           <a class="btn line l" href="https://github.com/imdewan/koel"><!-- github -->See the code</a>
         </div>
-        <div class="code big"><pre>git clone https://github.com/imdewan/koel
+        <div class="code big" data-run><pre>git clone https://github.com/imdewan/koel
 cd koel
 npm install
 npm run build
-npm start</pre></div>
+npm start</pre><p>Koel is running at http://localhost:4180</p></div>
       </section>
 
       <section class="faq" id="questions" aria-labelledby="faq-title">
-        <h2 id="faq-title">Questions</h2>
+        <div class="faq-head"><h2 id="faq-title">Questions</h2><canvas class="dots listener" aria-hidden="true"></canvas></div>
         <div>
           <details><summary>Is it really free?</summary><p>Yes. There is no paid plan, no ads and no tracking. You can also run it yourself.</p></details>
           <details><summary>Do I get a new email address?</summary><p>No. Koel works with the addresses you already have. Your mail stays with Gmail, Outlook or whoever holds it now, and anything you do in Koel happens there too.</p></details>
-          <details><summary>What if I forget my master password?</summary><p>You get a recovery key when you start. It lets you choose a new password. Without either of them nobody can open your vault, and that includes us.<!-- if:codes --> You can then erase it and start over with a code we email you.<!-- end --> Your mail itself is still safe with your provider.</p></details>
+          <details><summary>What if I forget my master password?</summary><p>You get a recovery key when you start, and it lets you choose a new password. A passkey, such as Face ID or a fingerprint, does the same. Add one in Settings. Without any of them nobody can open your vault, and that includes us.<!-- if:codes --> You can then erase it and start over with a code we email you.<!-- end --> Your mail itself is still safe with your provider.</p></details>
           <details><summary>Does it work without a connection?</summary><p>Yes. Recent mail is kept encrypted on your device, so you can read, search, sort and write. It all goes through when you are back online.</p></details>
           <details><summary>Is there an app to install?</summary><p>Yes, for <a href="/download">Mac, Windows and Linux</a>. On a phone, open koel.email in the browser and add it to your home screen from the menu or share button.</p></details>
-          <details><summary>Does it have to stay open?</summary><p>Not to receive mail, which waits with your provider. Scheduled mail and reminders do need Koel open on one of your devices, and the desktop app counts even with its window closed. If it was closed at the time, they happen when you open it again.</p></details>
+          <details><summary>Does it have to stay open?</summary><p>Not to receive mail, which waits with your provider. Scheduled mail, reminders and automations do need Koel open on one of your devices, and the desktop app counts even with its window closed. If it was closed at the time, they happen when you open it again.</p></details>
           <details><summary>Does it work with Proton Mail?</summary><p>Not on koel.email. Proton only opens to its own Bridge program on your computer, so it works in the <a href="/download">desktop app</a>.</p></details>
-          <details><summary>What happens to my mail when I use AI help?</summary><p>The messages it needs go to Google's Gemini, only when you ask for something. It is off until you say yes, and you can use a Gemini key of your own. <a href="/privacy#ai">More about that</a></p></details>
+          <details><summary>What happens to my mail when I use AI help?</summary><p>The messages it needs go to Google's Gemini when you ask for something, and it is off until you say yes. Sorting new mail by AI is a second switch, because it sends the first lines of every new message. You can use a key of your own instead, from Claude, OpenAI, Gemini, Mistral, OpenRouter and others. <a href="/privacy#ai">More about that</a></p></details>
         </div>
       </section>
 

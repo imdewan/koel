@@ -8,6 +8,7 @@ import type { MailAccess } from "../../shared/types.ts";
 import { SECURITY_HEADERS } from "../../server/env.ts";
 import { closeAll } from "../../server/mail/pool.ts";
 import { Host } from "./host.ts";
+import { Updates } from "./update.ts";
 import { Watcher } from "./watch.ts";
 
 /** Filled in by the build, from the person who builds it. Empty is fine: app passwords work without them. */
@@ -53,6 +54,8 @@ function command(name: string, value?: string): void {
 const send = (channel: string, value: unknown) => win?.webContents.send(channel, value);
 
 const watcher = new Watcher((id) => send("mail", id));
+const updates = new Updates(app.getVersion(), (v) => send("version", v), process.env.KOEL_RELEASES);
+const getUpdate = () => openLink("https://koel.email/download");
 
 /** Where an agent waits for its answer. Only these may be opened besides ordinary links. */
 const returns = new Set<string>();
@@ -60,6 +63,7 @@ const host = new Host({
   dir: app.getPath("userData"),
   migrations: join(app.getAppPath(), "build", "drizzle"),
   port: Number(process.env.KOEL_PORT) || PORT,
+  online: () => net.isOnline(),
   clients: CLIENTS,
   // The bridge is started by other programs, so it has to be a plain file outside the app's archive.
   bridge: { command: process.execPath, args: [join(app.getAppPath(), "build", "bridge.cjs").replace("app.asar", "app.asar.unpacked"), file("agents.json")], env: { ELECTRON_RUN_AS_NODE: "1" } },
@@ -103,11 +107,18 @@ function createWindow(): void {
   win = new BrowserWindow({
     width: place.width, height: place.height, ...(seen ? { x: place.x, y: place.y } : {}),
     minWidth: 400, minHeight: 480, show: false, title: NAME, backgroundColor: light ? "#ffffff" : "#0a0a0a",
-    ...(mac ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 14 } } : { autoHideMenuBar: true, icon: join(app.getAppPath(), "build", "icon.png") }),
+    ...(mac ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 19 } } : { autoHideMenuBar: true, icon: join(app.getAppPath(), "build", "icon.png") }),
     webPreferences: { preload: join(app.getAppPath(), "build", "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, backgroundThrottling: false },
   });
   if (place.max) win.maximize();
   const { webContents } = win;
+  if (mac) {
+    // The page leaves room for the window's buttons, which are not there in full screen.
+    const full = () => { if (win) webContents.send("full", win.isFullScreen()); };
+    win.on("enter-full-screen", full);
+    win.on("leave-full-screen", full);
+    webContents.on("dom-ready", full);
+  }
   // Shown once there is something to see, so it never opens as an empty box.
   win.once("ready-to-show", () => { if (!(mac && app.getLoginItemSettings().wasOpenedAtLogin)) show(); });
   win.on("close", (e) => {
@@ -147,7 +158,7 @@ function createWindow(): void {
 
 /* The page's files and its server */
 
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json" };
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json" };
 const root = join(app.getAppPath(), "build", "ui");
 const { "Strict-Transport-Security": _web, ...HEADERS } = SECURITY_HEADERS;
 
@@ -201,6 +212,9 @@ answer("server:get", () => host.syncServer);
 answer("server:set", (url: string) => host.setSyncServer(String(url)));
 answer("login:get", () => app.getLoginItemSettings().openAtLogin);
 answer("login:set", (open: boolean) => app.setLoginItemSettings({ openAtLogin: !!open }));
+answer("version:get", () => updates.now);
+answer("version:check", () => updates.check());
+on("version:download", getUpdate);
 answer("links:get", () => app.isDefaultProtocolClient("mailto"));
 answer("links:set", () => app.setAsDefaultProtocolClient("mailto") && app.isDefaultProtocolClient("mailto"));
 
@@ -277,13 +291,13 @@ function menus(): void {
   const item = (label: string, name: string, accelerator?: string): MenuItemConstructorOptions => ({ label, accelerator, click: () => { show(); command(name); } });
   const line: MenuItemConstructorOptions = { type: "separator" };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(mac ? [{ label: NAME, submenu: [{ role: "about" }, line, item("Settings…", "settings", "Cmd+,"), item("Lock", "lock", "Cmd+Shift+L"), line, { role: "services" }, line, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, line, { role: "quit" }] } as MenuItemConstructorOptions] : []),
+    ...(mac ? [{ label: NAME, submenu: [{ role: "about" }, item("Check for Updates…", "updates"), line, item("Settings…", "settings", "Cmd+,"), item("Lock", "lock", "Cmd+Shift+L"), line, { role: "services" }, line, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, line, { role: "quit" }] } as MenuItemConstructorOptions] : []),
     { label: "File", submenu: [item("New Message", "compose", "CmdOrCtrl+N"), item("Add an Email Account…", "add-account"), item("New Profile…", "new-profile"), line, mac ? { role: "close" } : { role: "quit" }] },
     { role: "editMenu" },
     { label: "Mail", submenu: [item("Check for New Mail", "refresh", "CmdOrCtrl+R"), item("Search", "search", "CmdOrCtrl+F"), item("Command Palette", "palette", "CmdOrCtrl+K"), line, item("Inbox", "go-inbox"), item("Starred", "go-starred"), item("Reminders", "go-reminders"), item("Scheduled", "go-scheduled"), item("Drafts", "go-drafts"), item("Sent", "go-sent"), item("Done", "go-done"), line, item("Next Profile", "next-profile"), item("Everything", "all-profiles")] },
     { label: "View", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, line, { role: "togglefullscreen" }, ...(app.isPackaged ? [] : [{ role: "toggleDevTools" } as MenuItemConstructorOptions])] },
     { role: "windowMenu" },
-    { role: "help", submenu: [item("Keyboard Shortcuts", "shortcuts"), item("Connect an AI Agent", "agents")] },
+    { role: "help", submenu: [item("Keyboard Shortcuts", "shortcuts"), item("Connect an AI Agent", "agents"), ...(mac ? [] : [line, item("Check for Updates…", "updates")])] },
   ]));
 }
 
@@ -297,6 +311,7 @@ function makeTray(): void {
     { type: "separator" },
     { label: `Open ${NAME}`, click: show },
     { label: "New Message", click: () => { show(); command("compose"); } },
+    ...(updates.now.next ? [{ label: `Get ${NAME} ${updates.now.next}…`, click: getUpdate }] : []),
     { type: "separator" },
     { label: `Quit ${NAME}`, click: () => app.quit() },
   ]);
@@ -334,6 +349,7 @@ else {
   // Everything here finishes at once, so quitting never has to be held up and asked for again.
   app.on("will-quit", () => {
     watcher.set([]);
+    updates.stop();
     closeAll();
     rmSync(temp, { recursive: true, force: true });
     host.stop();
@@ -366,10 +382,13 @@ else {
     menus();
     if (!unseen) makeTray();
     createWindow();
+    updates.start();
     const link = mailLink(process.argv);
     if (link) command("mailto", link);
     // After sleep the old connections look alive but are not.
-    const back = () => { closeAll(); setTimeout(() => watcher.restart(), 1500); };
+    const back = () => { closeAll(); setTimeout(() => { watcher.restart(); updates.again(); }, 1500); };
     powerMonitor.on("resume", back);
+    // The page hears from the system when there is a connection again.
+    on("back-online", back);
   });
 }

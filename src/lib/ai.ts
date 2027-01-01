@@ -1,3 +1,4 @@
+import { AI_SOURCES, type AiProvider } from "../../shared/ai.ts";
 import type { AiAnswer, AiFind, AiJob, AiLine, AiSummary, Body } from "../../shared/types.ts";
 import { api, ApiError } from "./api.ts";
 import { allThreads, bodyNow, type Msg, type Thread, wroteIt } from "./mailbox.ts";
@@ -6,29 +7,40 @@ import { compile, haystack } from "./search.ts";
 import { session, vault } from "./session.ts";
 import { createStore } from "./store.ts";
 import { ensureBodies, searchServers } from "./sync.ts";
-import { scope, ui } from "./ui.ts";
+import { ui } from "./ui.ts";
 
 /**
- * AI help. It only ever runs when asked, sends just the messages the question needs, and what comes
- * back is shown as plain text. It cannot send, move or delete anything.
+ * AI help. It sends just the messages a question needs, and what comes back is shown as plain text.
+ * Nothing here sends, moves or deletes mail: that is up to chat.ts and automate.ts, which have rules of their own.
  */
 
 const settings = () => session.get().vault.settings;
 export const aiShown = (): boolean => (settings().ai ?? "ask") !== "off" && !session.get().demo;
 export const aiHasKey = (): boolean => !!settings().aiKey || !!api.config?.ai;
+/** Who would read the mail, and whether they may learn from it. */
+export function aiWho(): { by: AiProvider; own: boolean; trains: boolean } {
+  const s = settings();
+  const shared = api.config?.ai;
+  if (s.aiKey) return { by: s.aiProvider ?? "google", own: true, trains: false };
+  return shared && typeof shared === "object" ? { ...shared, own: false } : { by: "google", own: false, trains: true };
+}
+
+/** The yes was given for one company. When the server moves to another, the question comes back. */
+export const aiAgreed = (): boolean => settings().ai === "on" && (!!settings().aiKey || (settings().aiOk ?? "google") === aiWho().by);
+export const aiReady = (): boolean => aiShown() && aiHasKey() && aiAgreed();
 
 /** Runs now, or after the person has read what gets sent and said yes. */
 export function withAi(run: () => void): void {
-  if (settings().ai === "on" && aiHasKey()) return run();
+  if (aiReady()) return run();
   ui.set({ overlay: { kind: "ai-consent", run } });
 }
 
 type Done<T> = { model: string; data: T };
 
-async function ask<T = string>(job: AiJob, data: object, signal: AbortSignal, onText?: (all: string, model: string) => void): Promise<Done<T>> {
-  const key = settings().aiKey;
+export async function ask<T = string>(job: AiJob, data: object, signal: AbortSignal, onText?: (all: string, model: string) => void): Promise<Done<T>> {
+  const { aiKey: key, aiProvider: provider, aiModel } = settings();
   const me = vault().accounts.find((a) => a.name)?.name ?? "";
-  const res = await api.ai(job, { me, today: dayName(new Date()), language: tongue(), ...data, ...(key ? { key } : {}) }, !!key, signal);
+  const res = await api.ai(job, { me, today: dayName(new Date()), language: tongue(), ...data, ...(key ? { key, provider: provider ?? "google", model: aiModel || undefined } : {}) }, !!key, signal);
   let model = "";
   let all = "";
   let kept = "";
@@ -77,20 +89,20 @@ export function plainOf(body: Body | undefined, quoted = false): string {
   return (at < 0 ? lines : lines.slice(0, at)).join("\n").trim();
 }
 
-const asMail = (m: Msg, max: number, quoted = false) => ({
+export const mailFor = (m: Msg, max: number, quoted = false) => ({
   from: wroteIt(m) ? `${m.from.name || m.from.email} (the reader)` : name(m.from), to: m.to.slice(0, 4).map(name).join(", "), date: stamp(m.date), subject: m.subject,
   text: (plainOf(bodyNow(m.id), quoted) || m.snippet).slice(0, max),
 });
 
 /** Wait for the messages, but not for ever: a slow mail server must not hold up an answer. */
-const settle = (msgs: Msg[], ms: number): Promise<unknown> => Promise.race([ensureBodies(msgs).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
+export const settle = (msgs: Msg[], ms: number): Promise<unknown> => Promise.race([ensureBodies(msgs).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
 
 /** The newest messages of a conversation that fit, oldest first. */
 function newest(msgs: Msg[], budget: number, each: number) {
-  const out: ReturnType<typeof asMail>[] = [];
+  const out: ReturnType<typeof mailFor>[] = [];
   for (const m of [...msgs].reverse()) {
     // Only the oldest message can hold history that is not here already.
-    const x = asMail(m, Math.min(each, budget), m === msgs[0] && msgs.length < 3);
+    const x = mailFor(m, Math.min(each, budget), m === msgs[0] && msgs.length < 3);
     budget -= x.text.length + 150;
     out.unshift(x);
     if (budget < 300 || out.length >= 40) break;
@@ -120,7 +132,7 @@ export async function summarize(t: Thread): Promise<void> {
   }
 }
 export const closeSummary = (t: Thread): void => put(summaryKey(t), undefined);
-export const said = (err: unknown): string => ((err as Error).name === "TimeoutError" ? "Gemini took too long. Try again." : (err as Error).message);
+export const said = (err: unknown): string => ((err as Error).name === "TimeoutError" ? `${AI_SOURCES[aiWho().by].name} took too long. Try again.` : (err as Error).message);
 
 /* Writing */
 
@@ -145,10 +157,6 @@ export async function write(w: Writing, signal: AbortSignal, onText: (all: strin
 export const rewrite = async (text: string, how: string, signal: AbortSignal, onText: (all: string) => void): Promise<string> => (await ask("rewrite", { text, how }, signal, onText)).model;
 
 /* Questions about the whole inbox */
-
-export type Asked = { question: string; step: string | null; answer?: string; error?: string; model?: string; sources: Msg[] };
-export const asked = createStore<{ now: Asked | null }>({ now: null });
-let asking: AbortController | null = null;
 
 const STOP = new Set(
   "a about after all am an and any anything are as at be been before but by can could did do does done for from get give go got had has have he her his how i if in into is it its just last let like mail mails email emails me message messages my need needs new next no not of on or our out over please say said says send sent she should show so some tell than that the their them then there they this to today told tomorrow up us was we week were what when where which who why will with would yesterday you your month year ever still inbox find know much many".split(" "),
@@ -189,69 +197,52 @@ function rank(q: string, accs: Set<string>, max: number): Msg[] {
 function lately(accs: Set<string>, max: number): Msg[] {
   const from = Date.now() - 21 * 86_400_000;
   const out: Msg[] = [];
-  for (const t of allThreads()) if (reachable(t, accs) && t.roles.has("inbox") && t.cat !== "news" && t.date > from) out.push(t.msgs.findLast((m) => !m.draft) ?? t.last);
+  for (const t of allThreads()) if (reachable(t, accs) && t.roles.has("inbox") && t.cat !== "news" && t.cat !== "promo" && t.date > from) out.push(t.msgs.findLast((m) => !m.draft) ?? t.last);
   return out.sort((a, b) => b.date - a.date).slice(0, max);
 }
 
-function ranges(now = new Date()): string {
+export function ranges(now = new Date()): string {
   const at = (y: number, m: number, d: number) => iso(new Date(y, m, d));
   const [y, m, d, w] = [now.getFullYear(), now.getMonth(), now.getDate(), (now.getDay() + 6) % 7];
-  return `In numbers that is ${iso(now)}. This week began ${at(y, m, d - w)}, last week began ${at(y, m, d - w - 7)}, this month began ${at(y, m, 1)}, last month began ${at(y, m - 1, 1)}, this year began ${at(y, 0, 1)}.`;
+  return `In numbers that is ${iso(now)}. This week began ${at(y, m, d - w)}, last week began ${at(y, m, d - w - 7)}, this month began ${at(y, m, 1)}, last month began ${at(y, m - 1, 1)}, this year began ${at(y, 0, 1)}. A week ago was ${at(y, m, d - 7)}, 30 days ago was ${at(y, m, d - 30)}, a year ago was ${at(y - 1, m, d)}.`;
 }
 
-export const stopAsking = (): void => {
-  asking?.abort();
-  asking = null;
-};
+export type Found = { answer: string; sources: Msg[]; model?: string };
 
-export async function askInbox(question: string): Promise<void> {
-  stopAsking();
-  const mine = (asking = new AbortController());
-  const signal = AbortSignal.any([mine.signal, AbortSignal.timeout(120_000)]);
-  const show = (x: Partial<Asked>) => !mine.signal.aborted && asked.set((s) => ({ now: { ...(s.now ?? { question, step: "", sources: [] }), ...x } }));
-  asked.set({ now: { question, step: "Looking through your mail", sources: [] } });
-  // Only the profile on screen: a question about work never reaches private mail.
-  const accs = new Set(scope().map((a) => a.id));
+/** Answers a question from the mail in these accounts. `show` says what it is doing. */
+export async function answerFrom(question: string, accs: Set<string>, before: string, signal: AbortSignal, show: (step: string) => void): Promise<Found> {
+  show("Looking through your mail");
   const read = async (msgs: Msg[]) => {
-    show({ step: msgs.length === 1 ? "Reading 1 message" : `Reading ${msgs.length} messages` });
+    show(msgs.length === 1 ? "Reading 1 message" : `Reading ${msgs.length} messages`);
     await settle(msgs, 6000);
     const each = msgs.length > 14 ? 1800 : 4000;
-    const r = await ask<AiAnswer>("answer", { question, mails: msgs.map((m) => asMail(m, each)) }, signal);
+    const r = await ask<AiAnswer>("answer", { question, before, mails: msgs.map((m) => mailFor(m, each)) }, signal);
     return { ...r, sources: r.data.sources.map((n) => msgs[n - 1]).filter(Boolean) };
   };
-  try {
-    const recent = LATELY.test(question) || !wordsOf(question).length;
-    const first = [...new Set([...rank(question, accs, recent ? 8 : 14), ...(recent ? lately(accs, 22) : [])])];
-    let got = first.length ? await read(first) : null;
-    if (!got?.sources.length) {
-      // Nothing close by. Let the model choose better words, and look on the mail servers as well.
-      show({ step: "Looking further back" });
-      const { data: f } = await ask<AiFind>("find", { question, ranges: ranges() }, signal);
-      const about = `${f.from ? ` from:${f.from.split(/\s+/)[0]}` : ""}${f.after ? ` after:${f.after}` : ""}${f.before ? ` before:${f.before}` : ""}`;
-      const queries = (f.words.length ? f.words : [""]).slice(0, 4).map((w) => (w + about).trim()).filter(Boolean);
-      const found = new Set<Msg>();
-      const gather = () => {
-        for (const q of queries) {
-          const fits = compile(q);
-          for (const t of allThreads()) if (reachable(t, accs) && fits(t)) for (const m of t.msgs) if (!m.draft) found.add(m);
-        }
-      };
-      await Promise.race([Promise.all(queries.slice(0, 3).map((q) => searchServers(q, signal))), new Promise((r) => setTimeout(r, 7000))]);
-      gather();
-      const extra = [...found].filter((m) => !first.includes(m)).sort((a, b) => b.date - a.date).slice(0, 16);
-      if (extra.length) got = await read(extra);
+  const recent = LATELY.test(question) || !wordsOf(question).length;
+  const first = [...new Set([...rank(question, accs, recent ? 8 : 14), ...(recent ? lately(accs, 22) : [])])];
+  let got = first.length ? await read(first) : null;
+  if (!got?.sources.length) {
+    // Nothing close by. Let the model choose better words, and look on the mail servers as well.
+    show("Looking further back");
+    const { data: f } = await ask<AiFind>("find", { question, ranges: ranges() }, signal);
+    const about = `${f.from ? ` from:${f.from.split(/\s+/)[0]}` : ""}${f.after ? ` after:${f.after}` : ""}${f.before ? ` before:${f.before}` : ""}`;
+    const queries = (f.words.length ? f.words : [""]).slice(0, 4).map((w) => (w + about).trim()).filter(Boolean);
+    const found = new Set<Msg>();
+    await Promise.race([Promise.all(queries.slice(0, 3).map((q) => searchServers(q, signal))), new Promise((r) => setTimeout(r, 7000))]);
+    for (const q of queries) {
+      const fits = compile(q);
+      for (const t of allThreads()) if (reachable(t, accs) && fits(t)) for (const m of t.msgs) if (!m.draft) found.add(m);
     }
-    show({ step: null, answer: got?.data.answer ?? "I could not find any mail about that.", model: got?.model, sources: [...new Set(got?.sources ?? [])] });
-  } catch (err) {
-    if (!mine.signal.aborted) show({ step: null, error: said(err) });
+    const extra = [...found].filter((m) => !first.includes(m)).sort((a, b) => b.date - a.date).slice(0, 16);
+    if (extra.length) got = await read(extra);
   }
+  return { answer: got?.data.answer ?? "I could not find any mail about that.", model: got?.model, sources: [...new Set(got?.sources ?? [])] };
 }
 
 /** Nothing said about someone's mail outlives the open vault. */
 session.subscribe(() => {
   if (session.get().status === "open") return;
-  stopAsking();
-  if (asked.get().now) asked.set({ now: null });
   if (Object.keys(summaries.get().by).length) summaries.set({ by: {} });
 });
 

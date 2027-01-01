@@ -9,9 +9,6 @@ export type Provider = {
   /** How people sign in here. `app-password` needs a password made just for Koel. */
   method: "password" | "app-password" | "oauth" | "bridge";
   oauth?: "google" | "microsoft";
-  /** Where to create the app password. */
-  link?: string;
-  steps?: string[];
   /** What the generated password looks like, to catch someone pasting their normal one. */
   shape?: { pattern: RegExp; hint: string };
   /** The server files its own copy of sent mail, so we must not add a second one. */
@@ -34,12 +31,6 @@ export const PROVIDERS: Provider[] = [
     smtp: tls("smtp.gmail.com", 465),
     method: "app-password",
     oauth: "google",
-    link: "https://myaccount.google.com/apppasswords",
-    steps: [
-      "Turn on 2-Step Verification for your Google Account, if it is off.",
-      "Open App passwords, type Koel as the name, and press Create.",
-      "Copy the 16 letters Google shows and paste them here.",
-    ],
     shape: { pattern: /^[a-z]{16}$/i, hint: "A Google app password is 16 letters. Your normal password will not work here." },
     savesSent: true,
   },
@@ -60,12 +51,6 @@ export const PROVIDERS: Provider[] = [
     imap: tls("imap.mail.me.com", 993),
     smtp: starttls("smtp.mail.me.com", 587),
     method: "app-password",
-    link: "https://account.apple.com/account/manage",
-    steps: [
-      "Open your Apple Account page and choose App-Specific Passwords.",
-      "Press the plus button, type Koel, and create the password.",
-      "Paste it here. It looks like abcd-efgh-ijkl-mnop.",
-    ],
     shape: { pattern: /^[a-z]{4}-?[a-z]{4}-?[a-z]{4}-?[a-z]{4}$/i, hint: "An app-specific password looks like abcd-efgh-ijkl-mnop." },
   },
   {
@@ -75,8 +60,6 @@ export const PROVIDERS: Provider[] = [
     imap: tls("imap.mail.yahoo.com", 993),
     smtp: tls("smtp.mail.yahoo.com", 465),
     method: "app-password",
-    link: "https://login.yahoo.com/account/security",
-    steps: ["Open Account security at Yahoo.", "Choose Generate app password and name it Koel.", "Paste the password here."],
     savesSent: true,
   },
   {
@@ -86,8 +69,6 @@ export const PROVIDERS: Provider[] = [
     imap: tls("imap.aol.com", 993),
     smtp: tls("smtp.aol.com", 465),
     method: "app-password",
-    link: "https://login.aol.com/account/security",
-    steps: ["Open Account security at AOL.", "Choose Generate app password and name it Koel.", "Paste the password here."],
     savesSent: true,
   },
   {
@@ -97,8 +78,6 @@ export const PROVIDERS: Provider[] = [
     imap: tls("imap.fastmail.com", 993),
     smtp: tls("smtp.fastmail.com", 465),
     method: "app-password",
-    link: "https://app.fastmail.com/settings/security/apps",
-    steps: ["Open Settings, Privacy & Security, then App passwords.", "Create one with access to Mail.", "Paste it here."],
   },
   {
     id: "proton",
@@ -107,12 +86,6 @@ export const PROVIDERS: Provider[] = [
     imap: { host: "127.0.0.1", port: 1143, security: "starttls" },
     smtp: { host: "127.0.0.1", port: 1025, security: "starttls" },
     method: "bridge",
-    link: "https://proton.me/mail/bridge",
-    steps: [
-      "Install Proton Mail Bridge and sign in to it. Bridge needs a paid Proton plan.",
-      "In Bridge, open your mailbox details.",
-      "Copy the password Bridge shows and paste it here. It is not your Proton password.",
-    ],
     savesSent: true,
     nearby: true,
   },
@@ -123,8 +96,6 @@ export const PROVIDERS: Provider[] = [
     imap: tls("imap.zoho.com", 993),
     smtp: tls("smtp.zoho.com", 465),
     method: "app-password",
-    link: "https://accounts.zoho.com/home#security/app_password",
-    steps: ["In Zoho Mail, open Settings, Mail Accounts, and tick IMAP Access for your address.", "If you use two-step sign-in, create an app-specific password under Security. Otherwise your normal password works.", "Paste it here."],
     savesSent: true,
   },
   {
@@ -134,7 +105,6 @@ export const PROVIDERS: Provider[] = [
     imap: tls("imap.gmx.com", 993),
     smtp: starttls("mail.gmx.com", 587),
     method: "password",
-    steps: ["Turn on POP3 and IMAP in GMX settings first."],
   },
   {
     id: "yandex",
@@ -143,8 +113,6 @@ export const PROVIDERS: Provider[] = [
     imap: tls("imap.yandex.com", 993),
     smtp: tls("smtp.yandex.com", 465),
     method: "app-password",
-    link: "https://id.yandex.com/security/app-passwords",
-    steps: ["Create an app password for Mail in Yandex ID.", "Paste it here."],
     savesSent: true,
   },
 ];
@@ -172,8 +140,11 @@ function zoho(p: Provider, domain: string, mx: string): Provider {
   return p.domains.includes(domain) ? { ...p, ...pair("") } : { ...p, ...pair("pro"), alt: [pair("")] };
 }
 
+/** Microsoft sends mail for work and school addresses through a server of its own. */
+const outlook = (p: Provider, domain: string): Provider => (p.domains.includes(domain) ? p : { ...p, smtp: starttls("smtp.office365.com", 587) });
+
 /** A provider's settings for one address. `mx` is the mail host of a domain of one's own, when it is known. */
-export const settingsFor = (p: Provider, domain: string, mx = ""): Provider => (p.id === "zoho" ? zoho(p, domain.toLowerCase(), mx) : p);
+export const settingsFor = (p: Provider, domain: string, mx = ""): Provider => (p.id === "zoho" ? zoho(p, domain.toLowerCase(), mx) : p.id === "outlook" ? outlook(p, domain.toLowerCase()) : p);
 
 export function providerForDomain(domain: string): Provider | undefined {
   const d = domain.toLowerCase();

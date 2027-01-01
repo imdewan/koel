@@ -81,6 +81,27 @@ export async function allow({ q, t }: Db, key: string, max: number, windowMs: nu
   return row.count <= max;
 }
 
+/** Add to a sum that starts over after a while. Less than zero gives back. */
+export async function spend({ q, t }: Db, key: string, amount: number, windowMs: number): Promise<{ count: number; resetAt: number }> {
+  const now = Date.now();
+  const n = Math.round(amount);
+  const { count, resetAt } = t.limits;
+  const [row] = await q.insert(t.limits).values({ key, count: Math.max(0, n), resetAt: now + windowMs })
+    .onConflictDoUpdate({
+      target: t.limits.key,
+      set: {
+        count: sql`case when ${resetAt} < ${now} then ${Math.max(0, n)} when ${count} + ${n} < 0 then 0 else ${count} + ${n} end`,
+        resetAt: sql`case when ${resetAt} < ${now} then ${now + windowMs} else ${resetAt} end`,
+      },
+    })
+    .returning({ count, resetAt });
+  return row;
+}
+export async function tally({ q, t }: Db, key: string): Promise<{ count: number; resetAt: number } | null> {
+  const [row] = await q.select({ count: t.limits.count, resetAt: t.limits.resetAt }).from(t.limits).where(eq(t.limits.key, key));
+  return row && row.resetAt > Date.now() ? row : null;
+}
+
 /** Clear out what has expired. Called now and then, not on a schedule, so it works on any host. */
 export async function sweep({ q, t }: Db): Promise<void> {
   const now = Date.now();

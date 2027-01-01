@@ -1,17 +1,20 @@
 import type { Split, Vault } from "../../shared/types.ts";
 import { allThreads, mailbox, type Thread } from "./mailbox.ts";
+import { tagsOf } from "./noted.ts";
 import { compile } from "./search.ts";
 import { session, vault } from "./session.ts";
 import { scope, type Ui, ui, type View } from "./ui.ts";
 
 export type Tab = { id: string; name: string };
-export const BUILT_IN: Tab[] = [{ id: "important", name: "Important" }, { id: "other", name: "Other" }, { id: "news", name: "News" }];
+const BUILT_IN: Tab[] = [{ id: "important", name: "Important" }, { id: "other", name: "Other" }, { id: "news", name: "News" }, { id: "promo", name: "Promotions" }];
+/** The tabs everybody has. Promotions can be turned off, and then that mail stays in News and Other. */
+export const builtIn = (v: Vault): Tab[] => (v.settings.promos === false ? BUILT_IN.slice(0, 3) : BUILT_IN);
 
 export function splitsFor(v: Vault, profileId: string | null): Split[] {
   return v.splits.filter((s) => !s.profileId || !profileId || s.profileId === profileId);
 }
 
-export const tabsFor = (v: Vault, profileId: string | null): Tab[] => [BUILT_IN[0], ...splitsFor(v, profileId), ...BUILT_IN.slice(1)];
+export const tabsFor = (v: Vault, profileId: string | null): Tab[] => [BUILT_IN[0], ...splitsFor(v, profileId), ...builtIn(v).slice(1)];
 
 /** Which tab an inbox conversation belongs to. The person's own splits win over the automatic ones. */
 function tabOf(t: Thread, splits: Split[]): string {
@@ -76,6 +79,7 @@ export function listing(state: Ui = ui.get()): Listing {
           : view.role === "drafts" ? t.msgs.some((m) => m.draft && !t.roles.has("trash")) : t.roles.has(view.role);
         break;
       case "folder": show = t.acc === view.acc && t.msgs.some((m) => m.at[view.path] !== undefined); break;
+      case "tag": show = !t.roles.has("trash") && !t.roles.has("junk") && tagsOf(t).some((x) => x.id === view.id); break;
       case "search": show = test!(t); break;
     }
     if (show && (state.filter === "all" || (state.filter === "unread" ? t.unread : t.starred) || kept?.has(t.id))) out.push(t);
@@ -89,16 +93,17 @@ export function listing(state: Ui = ui.get()): Listing {
   return value;
 }
 
-/** Unread important mail per profile, for the switcher and the app badge. */
-export function unreadByProfile(): Record<string, number> {
-  const v = session.get().vault;
-  const profileOf = new Map(v.accounts.map((a) => [a.id, a.profileId]));
+/** Unread mail in the inbox per account: what is important, or all of it, like the number next to Inbox. */
+export function unreadByAccount(all = false): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const t of allThreads()) {
-    if (!t.unread || t.cat !== "important" || !t.roles.has("inbox")) continue;
-    const p = profileOf.get(t.acc);
-    if (p) out[p] = (out[p] ?? 0) + 1;
-  }
+  for (const t of allThreads()) if (t.unread && (all || t.cat === "important") && t.roles.has("inbox")) out[t.acc] = (out[t.acc] ?? 0) + 1;
+  return out;
+}
+/** The same per profile, for the switcher and the app badge. */
+export function unreadByProfile(): Record<string, number> {
+  const n = unreadByAccount();
+  const out: Record<string, number> = {};
+  for (const a of session.get().vault.accounts) if (n[a.id]) out[a.profileId] = (out[a.profileId] ?? 0) + n[a.id];
   return out;
 }
 
@@ -110,6 +115,7 @@ export const viewTitle = (view: View): string => {
     case "scheduled": return "Scheduled";
     case "role": return { sent: "Sent", drafts: "Drafts", archive: "Done", trash: "Trash", junk: "Spam" }[view.role];
     case "folder": return view.name;
+    case "tag": return vault().tags.find((t) => t.id === view.id)?.name ?? "Tag";
     case "search": return "Search";
   }
 };

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lookup } from "node:dns/promises";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
@@ -20,6 +21,8 @@ export type HostOptions = {
   port: number;
   clients: OAuthClients;
   bridge: Config["bridge"];
+  /** Whether this computer has any connection, as far as the system knows. */
+  online: () => boolean;
   onSignIn: (result: unknown) => void;
   /** An agent asked to be let in. The app shows the question. */
   onConnect: (query: string, returnsTo: string) => void;
@@ -28,6 +31,7 @@ export type HostOptions = {
 /** What the small door lets through. Everything else on it, the login included, does not exist. */
 const DOOR = /^\/(mcp|openapi\.json|oauth\/[a-z]+|\.well-known\/[a-z0-9/-]+|api\/tools\/[a-z_]+)$/;
 const SIGN_IN = /^\/api\/oauth\/callback\/(google|microsoft)$/;
+const OFFLINE = () => Response.json({ error: "You seem to be offline.", code: "offline" }, { status: 503 });
 const HERE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 
 export class Host {
@@ -37,7 +41,7 @@ export class Host {
   #secret!: string;
   #door!: ServerType;
   #jar: Record<string, Record<string, string>> = {};
-  #settings: { syncServer?: string; ai?: boolean; codes?: boolean } = {};
+  #settings: { syncServer?: string; ai?: Config["ai"]; codes?: boolean } = {};
   port = 0;
 
   constructor(options: HostOptions) {
@@ -93,7 +97,7 @@ export class Host {
     const server = this.#settings.syncServer;
     this.#app = createApp({
       mode: "desktop", db: this.#db, secret: this.#secret, publicUrl: url, mcpUrl: `${server ?? url}/mcp`, onSignIn: this.#o.onSignIn,
-      ...(server ? { syncServer: server, ai: !!this.#settings.ai, codes: !!this.#settings.codes } : { bridge: this.#o.bridge }),
+      ...(server ? { syncServer: server, ai: this.#settings.ai || false, codes: !!this.#settings.codes } : { bridge: this.#o.bridge }),
     });
   }
 
@@ -110,10 +114,15 @@ export class Host {
       method: req.method, body, redirect: "manual",
       headers: { "x-koel": req.headers.get("x-koel") ?? "", "content-type": req.headers.get("content-type") ?? "application/json", ...(cookies ? { cookie: cookies } : {}) },
     };
+    const mail = pathname.startsWith("/api/mail/");
+    // Old connections still look alive, and would be waited for.
+    if ((away || (mail && !this.#nearby(body))) && !this.#o.online()) return OFFLINE();
     let res: Response;
     try {
       res = away ? await fetch(base + pathname + search, init) : await this.#app.fetch(new Request(base + pathname + search, init));
+      if (!away && mail && res.status >= 500 && /^(connect|timeout)$/.test(((await res.clone().json().catch(() => ({}))) as { code?: string }).code ?? "") && !this.#nearby(body) && (await this.#cutOff())) return OFFLINE();
     } catch {
+      if (await this.#cutOff()) return OFFLINE();
       return Response.json({ error: `Could not reach ${new URL(base).host}. Check your connection.`, code: "connect" }, { status: 502 });
     }
     this.#keep(away ? server : "local", res);
@@ -123,6 +132,21 @@ export class Host {
       if (value) headers.set(name, value);
     }
     return new Response(res.body, { status: res.status, headers });
+  }
+
+  /** There is a network, such as a hotel's, but no way out of it. */
+  async #cutOff(): Promise<boolean> {
+    if (!this.#o.online()) return true;
+    const { hostname } = new URL(this.#settings.syncServer ?? "https://koel.email");
+    return lookup(hostname).then(() => false, () => true);
+  }
+  /** A mail server on this computer, such as Proton's Bridge, needs no connection to be reached. */
+  #nearby(body: ArrayBuffer | undefined): boolean {
+    try {
+      return HERE.test((JSON.parse(new TextDecoder().decode(body)) as { access: MailAccess }).access.imap.host);
+    } catch {
+      return false;
+    }
   }
 
   /** A Google or Microsoft sign-in made on the server can only be renewed there. */
@@ -177,7 +201,7 @@ export class Host {
       this.#settings = {};
     } else {
       let url: URL;
-      let ai = false;
+      let ai: Config["ai"] = false;
       let codes = false;
       try {
         url = new URL(/^https?:\/\//i.test(raw) ? raw : `${HERE.test(raw.split("/")[0]) ? "http" : "https"}://${raw}`);
@@ -189,7 +213,7 @@ export class Host {
         const res = await fetch(`${url.origin}/api/config`, { signal: AbortSignal.timeout(8000), redirect: "error" });
         const config = (await res.json()) as Partial<Config>;
         if (config.mode !== "web") return { ok: false, error: "There is no Koel server at that address." };
-        ai = !!config.ai;
+        ai = config.ai || false;
         codes = !!config.codes;
         if (!config.sync) return { ok: false, error: "That server has no database, so it cannot keep a login." };
       } catch {

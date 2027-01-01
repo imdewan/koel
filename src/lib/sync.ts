@@ -1,6 +1,7 @@
 import type { Account, Role, SyncRequest } from "../../shared/types.ts";
 import { retryNow, wakeReminders } from "./actions.ts";
 import { api, ApiError } from "./api.ts";
+import { forgetFiles } from "./files.ts";
 import {
   allThreads, applySync, bodyNow, cachedBody, folderByRole, hasBody, index, localCount, message, messagesIn, type Msg, saveBody, setFolders, thread, upsert,
 } from "./mailbox.ts";
@@ -26,6 +27,9 @@ const MAX_LOCAL = 20_000;
 const running = new Map<string, Promise<void>>();
 const again = new Map<string, Set<string>>();
 let generation = 0;
+/** What looks at new mail before anybody is told about it. */
+let whenFresh: (a: Account, fresh: Msg[]) => void = () => {};
+export const onFresh = (fn: typeof whenFresh): void => void (whenFresh = fn);
 
 const status = (acc: string, value: "busy" | string | undefined) => ui.set((s) => ({ syncing: { ...s.syncing, [acc]: value } }));
 
@@ -72,7 +76,10 @@ export function syncAccount(a: Account, depth: "quick" | "full" = "quick", extra
       }
       const fresh = await pass(a, depth === "full" || first ? COMMON : FAST, extra);
       if (mine !== generation) return;
-      if (fresh.length) notify(a, fresh);
+      if (fresh.length) {
+        whenFresh(a, fresh);
+        notify(a, fresh);
+      }
       if (depth === "full" || first) await pass(a, REST);
       status(a.id, undefined);
       if (!ui.get().online) ui.set({ online: true });
@@ -178,14 +185,16 @@ export function loadMore(): Promise<boolean> {
 
 /** Ask the mail servers too, for anything older than what is kept here. */
 export async function searchServers(text: string, signal: AbortSignal): Promise<{ failed: string[] }> {
-  const terms = remoteTerms(text);
+  const ways = remoteTerms(text).filter((t) => Object.values(t).some((v) => v !== undefined));
   const failed: string[] = [];
-  if (!Object.values(terms).some((v) => v !== undefined)) return { failed };
+  if (!ways.length) return { failed };
   await Promise.all(scope().map(async (a) => {
     try {
-      const results = await api.mail.search(a, terms, 60);
-      if (signal.aborted || !vault().accounts.some((x) => x.id === a.id)) return;
-      for (const r of results) upsert(a.id, r.path, r.headers);
+      for (const terms of ways) {
+        const results = await api.mail.search(a, terms, 60);
+        if (signal.aborted || !vault().accounts.some((x) => x.id === a.id)) return;
+        for (const r of results) upsert(a.id, r.path, r.headers);
+      }
     } catch {
       failed.push(a.email);
     }
@@ -326,7 +335,7 @@ function beat(): void {
   const now = Date.now();
   const hidden = document.hidden;
   // The desktop app is told about new mail the moment it lands, so it only needs a slow safety net.
-  const every = window.koel ? 120_000 : hidden ? 120_000 : 25_000;
+  const every = !ui.get().online ? 20_000 : window.koel ? 120_000 : hidden ? 120_000 : 25_000;
   if (now - lastFull > 5 * 60_000) {
     lastFull = lastQuick = now;
     void syncAll("full");
@@ -350,6 +359,7 @@ const wake = () => {
 };
 const cameBack = () => {
   ui.set({ online: true });
+  window.koel?.backOnline();
   lastQuick = 0;
   wake();
 };
@@ -380,6 +390,7 @@ export function stopSync(): void {
   again.clear();
   fetching.clear();
   filling.clear();
+  forgetFiles();
   document.removeEventListener("visibilitychange", wake);
   window.removeEventListener("focus", wake);
   window.removeEventListener("online", cameBack);

@@ -1,7 +1,8 @@
 import type { SearchObject } from "imapflow";
+import { isPromotion } from "../../shared/classify.ts";
 import type { Address, AgentScope, Account, Header, Outgoing, Profile, Role, Vault } from "../../shared/types.ts";
 import { newId } from "../../shared/types.ts";
-import { parseQuery } from "../../shared/query.ts";
+import { alternatives, parseQuery } from "../../shared/query.ts";
 import { markdownToHtml, escapeHtml } from "../../shared/markdown.ts";
 import { MailError } from "../mail/errors.ts";
 import { fetchBodies, fetchPart, headersByUid, listFolders, performOps, searchMail, syncFolders, type SearchTerms } from "../mail/imap.ts";
@@ -75,6 +76,7 @@ const toAddress = (s: string): Address => {
   return m ? { name: m[1].trim(), email: m[2] } : { name: "", email: s.trim() };
 };
 
+const category = (h: Header): string => (isPromotion(h) ? "promotions" : h.cat);
 function brief(a: Account, path: string, h: Header) {
   return {
     id: makeId(a, path, h.uid),
@@ -86,7 +88,7 @@ function brief(a: Account, path: string, h: Header) {
     snippet: h.snippet,
     unread: !h.seen,
     starred: h.starred,
-    category: h.cat,
+    category: category(h),
     attachments: h.files,
     // Whether the person's mail provider could confirm the domain in "from". Left out when it did not say.
     ...(h.auth ? { sender: h.auth === "pass" ? "confirmed" : "could not be confirmed, may be fake" } : {}),
@@ -247,7 +249,7 @@ export const TOOLS: Tool[] = [
       properties: {
         folder: { type: "string", enum: ["inbox", "sent", "drafts", "archive", "trash", "junk"], default: "inbox" },
         unread_only: { type: "boolean" },
-        category: { type: "string", enum: ["important", "other", "news"], description: "important: written by people. other: automated. news: newsletters and lists." },
+        category: { type: "string", enum: ["important", "other", "news", "promotions"], description: "important: written by people. other: automated. news: newsletters and lists. promotions: offers and marketing." },
         limit: { type: "integer", minimum: 1, maximum: 100, default: 25 },
         ...WHERE,
       },
@@ -269,7 +271,7 @@ export const TOOLS: Tool[] = [
           if (r.error) throw new Error(r.error);
           headers = r.added;
         }
-        return headers.filter((h) => !cat || h.cat === cat).map((h) => brief(a, folder.path, h));
+        return headers.filter((h) => !cat || category(h) === cat).map((h) => brief(a, folder.path, h));
       });
       const messages = items.sort((x, y) => y.date.localeCompare(x.date)).slice(0, limit);
       return { data: { messages, ...(problems.length ? { problems } : {}) }, summary: `Listed ${messages.length} in ${role}` };
@@ -279,7 +281,7 @@ export const TOOLS: Tool[] = [
     name: "search_mail",
     title: "Search mail",
     description:
-      'Search every account at once, including old mail. Supports from:, to:, subject:, is:unread, is:starred, has:attachment, after:2026-01-31, before:, and "exact phrases". Example: from:sam has:attachment invoice after:30d',
+      'Search every account at once, including old mail. Supports from:, to:, subject:, is:unread, is:starred, has:attachment, after:2026-01-31, before:, "exact phrases" and OR. Example: from:sam has:attachment invoice after:30d',
     scope: "read",
     input: {
       type: "object",
@@ -290,13 +292,16 @@ export const TOOLS: Tool[] = [
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (args, ctx) => {
       const limit = clamp(args.limit, 20, 50);
-      const q = parseQuery(str(args.query));
-      const terms: SearchTerms = {
-        text: q.words.join(" ") || undefined, from: q.from[0], to: q.to[0], subject: q.subject[0],
-        after: q.after, before: q.before, unread: q.unread, starred: q.starred, attachment: q.attachment,
-      };
+      const ways = alternatives(str(args.query)).slice(0, 6).map((text): SearchTerms => {
+        const q = parseQuery(text);
+        return {
+          text: q.words.join(" ") || undefined, from: q.from[0], to: q.to[0], subject: q.subject[0],
+          after: q.after, before: q.before, unread: q.unread, starred: q.starred, attachment: q.attachment,
+        };
+      });
       const { items, problems } = await across(pick(ctx, args), async (a) => {
-        const found = await searchMail(a, terms, [], limit);
+        const found: Awaited<ReturnType<typeof searchMail>> = [];
+        for (const terms of ways) found.push(...(await searchMail(a, terms, [], limit)));
         const seen = new Set<string>();
         return found.flatMap(({ path, headers }) => headers.filter((h) => !seen.has(h.mid) && seen.add(h.mid)).map((h) => brief(a, path, h)));
       });

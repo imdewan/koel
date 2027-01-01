@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createApp } from "./app.ts";
-import { envPostman } from "./codes.ts";
+import { envPostman } from "./letters.ts";
 import { openPostgres, openSqlite } from "./db/index.ts";
 import { envOAuthClients, SECURITY_HEADERS } from "./env.ts";
 import { setAllowPrivate } from "./mail/guard.ts";

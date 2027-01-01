@@ -13,7 +13,7 @@ import { origin } from "./http.ts";
  * keys and only one of them, good for nothing but proving who you are, is ever sent here. The other
  * opens the vault, and stays on the device. So Google can say who you are, but not open your mail.
  */
-export type LoginOptions = { secret: string; publicUrl?: string; google?: { id: string; secret?: string } };
+export type LoginOptions = { secret: string; publicUrl?: string; google?: { id: string; secret?: string }; /** A Google account was added to this login. */ joined?(userId: string): Promise<void> | void };
 type Ready = Omit<LoginOptions, "google"> & { google?: { id: string; secret: string } };
 
 const DAY = 86_400;
@@ -57,7 +57,7 @@ const build = (db: Db, base: string, o: Ready) => betterAuth({
   // A Google account is only ever joined to a login by someone who is signed in to that login. Matching
   // by address alone would let a stranger who registered your address first share a login with you.
   account: { accountLinking: { enabled: true, disableImplicitLinking: true, allowDifferentEmails: true } },
-  databaseHooks: { account: { create: { before: forget }, update: { before: forget } } },
+  databaseHooks: { account: { create: { before: forget, after: async (a) => { if (a.providerId === "google") await o.joined?.(a.userId); } }, update: { before: forget } } },
   session: { expiresIn: 90 * DAY, updateAge: DAY },
   onAPIError: { errorURL: "/app?signin=google" },
   advanced: {

@@ -1,8 +1,9 @@
+import { mergeNoted } from "./automations.ts";
 import type { Scheduled, Vault } from "./types.ts";
 import { DEFAULT_SETTINGS, emptyVault } from "./types.ts";
 
 type Item = { id: string; t: number };
-const LISTS = ["profiles", "accounts", "snippets", "splits", "reminders", "scheduled", "rules"] as const;
+const LISTS = ["profiles", "accounts", "snippets", "splits", "reminders", "scheduled", "rules", "tags", "automations"] as const;
 
 /** Tombstones older than this can no longer matter: every device has synced or been reset. */
 const TOMBSTONE_LIFE = 180 * 24 * 3600_000;
@@ -51,11 +52,14 @@ export function mergeVaults(a: Vault, b: Vault, now = Date.now()): Vault {
   for (const key of LISTS) {
     (out as Record<string, unknown>)[key] = mergeList(a[key] as Item[], b[key] as Item[], gone);
   }
+  out.noted = mergeNoted(a.noted, b.noted);
   out.scheduled = mergeScheduled(a.scheduled, b.scheduled, gone);
   out.settings = { ...DEFAULT_SETTINGS, ...(a.settings.t >= b.settings.t ? a.settings : b.settings) };
   out.profiles.sort((x, y) => x.order - y.order);
   out.accounts.sort((x, y) => x.order - y.order);
   out.splits.sort((x, y) => x.order - y.order);
+  out.tags.sort((x, y) => x.order - y.order);
+  out.automations.sort((x, y) => x.order - y.order);
   return out;
 }
 

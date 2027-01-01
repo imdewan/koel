@@ -8,11 +8,12 @@ import type { Config, MailAccess, MailOp, Outgoing, OutgoingAttachment, SyncRequ
 import { type AgentDeps, cleanScopes, type VaultStore } from "./agents/access.ts";
 import { mcpRoutes } from "./agents/mcp.ts";
 import { oauthRoutes } from "./agents/oauth.ts";
-import { aiRoutes, sharedKey } from "./ai.ts";
+import { aiRoutes, sharedAi } from "./ai.ts";
 import { authRoutes } from "./auth.ts";
-import { createCodes, type Postman } from "./codes.ts";
+import { createCodes } from "./codes.ts";
 import { allow, type Db, getVault, putVault } from "./db/index.ts";
 import { body, clientIp, hash, type Json, origin } from "./http.ts";
+import { createNotices, type Later, type Postman } from "./letters.ts";
 import { createLogin } from "./login.ts";
 import { discover } from "./mail/discover.ts";
 import { MailError } from "./mail/errors.ts";
@@ -41,11 +42,13 @@ export type AppOptions = {
   bridge?: Config["bridge"];
   mcpUrl?: string;
   /** Desktop: the server it syncs with has AI help to share. */
-  ai?: boolean;
+  ai?: Config["ai"];
   /** Desktop: the server it syncs with asks for a code from an email. */
   codes?: boolean;
   /** Sends Koel's own emails. Without it nobody is asked to confirm their address. */
   postman?: Postman;
+  /** How an email is sent without anybody waiting for it, where the server needs to be told. */
+  later?: Later;
   /** Desktop: the browser that signs in is not the app, so the answer goes to the app this way. */
   onSignIn?: (result: unknown) => void;
 };
@@ -78,6 +81,9 @@ export const notice = (title: string, text: string): string => {
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${safe(title)}</title><style>html{background:#0a0a0a;color:#ededed;font:15px/1.5 Geist,-apple-system,"Segoe UI",sans-serif}body{min-height:90vh;margin:0;display:grid;place-content:center;text-align:center;gap:6px;padding:24px}h1{font-size:20px;font-weight:600;margin:0}p{margin:0;color:#a6a6a6}</style><h1>${safe(title)}</h1><p>${safe(text)}</p>`;
 };
 
+/** The directory Microsoft keeps personal accounts in. Any other one belongs to a company or a school. */
+const PERSONAL = "9188040d-6c67-4c5b-b112-36a304b66dad";
+
 export function createApp(options: AppOptions): Hono {
   const { mode, db, secret } = options;
   const app = new Hono();
@@ -101,8 +107,10 @@ export function createApp(options: AppOptions): Hono {
     if (c.req.path.startsWith("/api/")) c.header("Cache-Control", "no-store");
   });
 
-  const login = db ? createLogin(db, { secret, publicUrl: options.publicUrl, google: hosted ? oauthClients().google : undefined }) : null;
-  const codes = db && options.postman ? createCodes(db, secret, options.postman, options.publicUrl?.replace(/\/$/, "")) : null;
+  const home = options.publicUrl?.replace(/\/$/, "");
+  const tell = db && options.postman ? createNotices(db, options.postman, home, options.later) : null;
+  const login = db ? createLogin(db, { secret, joined: (userId) => tell?.google(userId, true), publicUrl: options.publicUrl, google: hosted ? oauthClients().google : undefined }) : null;
+  const codes = db && options.postman ? createCodes(db, secret, options.postman, home) : null;
   const config: Omit<Config, "mcp"> = {
     version: VERSION,
     mode,
@@ -111,7 +119,7 @@ export function createApp(options: AppOptions): Hono {
     oauth: { google: !!oauthClients().google, microsoft: !!oauthClients().microsoft },
     googleLogin: !!login?.google,
     codes: options.codes ?? !!codes,
-    ai: options.ai ?? (hosted && !!db && !!sharedKey()),
+    ai: options.ai ?? (hosted && !!db && sharedAi()),
     nearby: allowsPrivate(),
     maxAttachmentBytes: hosted ? (db ? 20 : 3) * 1024 * 1024 : 25 * 1024 * 1024,
     ...(options.bridge ? { bridge: options.bridge } : {}),
@@ -129,8 +137,8 @@ export function createApp(options: AppOptions): Hono {
   app.use("/mcp", upTo(12 * 1024 * 1024));
   app.use("/oauth/*", upTo(64 * 1024));
 
-  const agents: AgentDeps | null = db && login ? { db, login, vaults: options.vaults ?? dbVaults(db), publicUrl: options.publicUrl } : null;
-  if (db && login) app.route("/api", authRoutes(db, login, secret, codes));
+  const agents: AgentDeps | null = db && login ? { db, login, vaults: options.vaults ?? dbVaults(db), publicUrl: options.publicUrl, tell } : null;
+  if (db && login) app.route("/api", authRoutes(db, login, secret, codes, tell, options.publicUrl));
   if (agents) {
     app.route("/", mcpRoutes(agents));
     app.route("/", oauthRoutes(agents));
@@ -406,7 +414,7 @@ export function createApp(options: AppOptions): Hono {
     const claims = JSON.parse(Buffer.from(String(json.id_token).split(".")[1] ?? "", "base64url").toString("utf8") || "{}");
     const refresh = json.refresh_token;
     const picture = await ownPicture(provider, claims, async () => String((await exchange(provider, { grant_type: "refresh_token", refresh_token: refresh, scope: OAUTH[provider].also })).access_token));
-    return page({ ok: true, state: kept.state, provider, client: oauthClients()[provider]!.id, refresh, email: claims.email ?? claims.preferred_username ?? "", name: claims.name ?? "", picture });
+    return page({ ok: true, state: kept.state, provider, client: oauthClients()[provider]!.id, refresh, email: claims.email ?? claims.preferred_username ?? "", name: claims.name ?? "", picture, ...(provider === "microsoft" ? { personal: claims.tid === PERSONAL } : {}) });
   });
 
   /* Agents, as the app manages them */
@@ -436,6 +444,7 @@ export function createApp(options: AppOptions): Hono {
       const id = randomBytes(9).toString("base64url");
       await q.insert(t.agents).values({ id, userId: user, name: String(b.name).slice(0, 60), ...reach(b), via: "key", createdAt: Date.now() });
       await q.insert(t.agentTokens).values({ hash: b.hash, agentId: id, kind: "key", wrap: b.wrap });
+      await tell?.agent(user, String(b.name), cleanScopes(b.scopes));
       return c.json({ id });
     });
     app.patch("/api/agents/:id", async (c) => {

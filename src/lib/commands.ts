@@ -1,12 +1,14 @@
-import { markDone, markRead, moveTo, returnToInbox, sortSender, spam, toggleRead, toggleStar, trash, undoLast, unsubscribe } from "./actions.ts";
+import type { Vault } from "../../shared/types.ts";
+import { markAllRead, markDone, markRead, moveTo, returnToInbox, sortSender, spam, TAB, toggleRead, toggleStar, trash, undoLast, unsubscribe } from "./actions.ts";
 import { aiShown, summarize, withAi } from "./ai.ts";
+import { closeChat, openChat } from "./chat.ts";
 import { dissolve } from "./dither.ts";
-import { index, message, thread, type Thread } from "./mailbox.ts";
+import { allThreads, index, message, thread, type Thread } from "./mailbox.ts";
 import { compose, newMessage, openDraft, reply, undoSend } from "./outbox.ts";
 import { lock, session, update, vault } from "./session.ts";
 import { setup } from "./setup.ts";
 import { syncAll, warm } from "./sync.ts";
-import { go, scope, toast, ui } from "./ui.ts";
+import { alone, go, scope, toast, ui } from "./ui.ts";
 import { keepListed, listing, tabsFor } from "./view.ts";
 
 /** Everything Koel can do, in one list. The palette, the keyboard and the buttons all read from here. */
@@ -130,11 +132,48 @@ export function switchProfile(id: string | null): void {
   dissolve(() => ui.set({ profileId: id, accountId: null, view: { kind: "inbox" }, split: "important", open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all" }));
 }
 export const sortedProfiles = () => [...vault().profiles].sort((a, b) => a.order - b.order);
+export const sortedAccounts = () => [...vault().accounts].sort((a, b) => a.order - b.order);
+
+/** The same move for someone without profiles: one account, or null for all of them. */
+export function switchAccount(id: string | null): void {
+  const s = ui.get();
+  if (s.accountId === id && !s.settings && s.view.kind === "inbox") return;
+  dissolve(() => ui.set({ profileId: vault().profiles[0]?.id ?? null, accountId: id, view: { kind: "inbox" }, split: "important", open: null, focus: null, selected: new Set(), overlay: null, settings: null, filter: "all" }));
+}
+/** What the number keys switch between. */
+const places = (): { id: string }[] => (alone() ? sortedAccounts() : sortedProfiles());
 const cycle = (step: number): void => {
-  const ids = [...sortedProfiles().map((p) => p.id), ...(vault().profiles.length > 1 ? [null] : [])];
-  const i = ids.indexOf(ui.get().profileId);
-  switchProfile(ids[(i + step + ids.length) % ids.length]);
+  const ids = [...places().map((p) => p.id), null];
+  const s = ui.get();
+  const i = ids.indexOf(alone() ? s.accountId : s.profileId);
+  (alone() ? switchAccount : switchProfile)(ids[(i + step + ids.length) % ids.length]);
 };
+
+/** Delete a profile. Its accounts and tabs are never lost: they move to another one. */
+export function deleteProfile(id: string, to: string): void {
+  const list = sortedProfiles();
+  const gone = list.find((p) => p.id === id);
+  const heir = list.find((p) => p.id === to && p.id !== id);
+  if (!gone || !heir) return;
+  const kept = structuredClone(gone);
+  const of = <T extends { id: string; profileId: string | null }>(xs: T[]) => new Set(xs.filter((x) => x.profileId === id).map((x) => x.id));
+  const accounts = of(vault().accounts), tabs = of(vault().splits);
+  const hand = (v: Vault, to: string) => { for (const x of [...v.accounts, ...v.splits]) if (accounts.has(x.id) || tabs.has(x.id)) Object.assign(x, { profileId: to, t: Date.now() }); };
+  update((v) => {
+    v.gone[id] = Date.now();
+    v.profiles = v.profiles.filter((p) => p.id !== id);
+    hand(v, heir.id);
+  });
+  if (ui.get().profileId === id || alone()) ui.set({ profileId: heir.id, accountId: null, open: null, focus: null, selected: new Set() });
+  const n = accounts.size;
+  const moved = n === 1 ? " Its account" : ` Its ${n} accounts`;
+  toast(`${kept.name} is deleted.${n ? `${moved} ${alone() ? (n === 1 ? "is" : "are") + " still here" : `moved to ${heir.name}`}.` : ""}`, { ms: 9000, undo: () => update((v) => {
+    delete v.gone[id];
+    v.profiles.push({ ...kept, t: Date.now() });
+    v.profiles.sort((a, b) => a.order - b.order);
+    hand(v, id);
+  }) });
+}
 
 export function back(): void {
   const s = ui.get();
@@ -156,8 +195,26 @@ const write = (mode: "reply" | "replyAll" | "forward") => {
   const t = current();
   if (t) answer(t.id, mode, ui.get().open === t.id ? reader?.focused() : undefined);
 };
+/** Unread mail in every inbox, whatever is on screen. */
+const everyUnread = (): string[] => [...allThreads()].filter((t) => t.unread && t.roles.has("inbox")).map((t) => t.id);
 const canWrite = () => vault().accounts.length > 0;
 const sender = () => current()?.inbound?.from.email;
+
+/* A newer desktop app */
+
+export function getUpdate(): void {
+  window.koel?.version.download();
+  toast("The download page is open in your browser. Install the new version over this one.");
+}
+export async function lookForUpdate(): Promise<void> {
+  try {
+    const version = await window.koel!.version.check();
+    ui.set({ version });
+    toast(version.next ? `Koel ${version.next} is out. Get it in the sidebar.` : `Koel ${version.current} is the newest version.`);
+  } catch {
+    toast("Could not look for a new version. Check your connection and try again.", { tone: "error" });
+  }
+}
 
 const BASE: Command[] = [
   { id: "reply-all", title: "Reply to all", group: "Conversation", keys: ["enter", "a"], when: reading, run: () => write("replyAll") },
@@ -188,12 +245,13 @@ const BASE: Command[] = [
   { id: "trash", title: "Move to Trash", group: "Conversation", keys: ["#", "backspace", "delete"], words: "delete remove", when: has, run: () => act(trash) },
   { id: "spam", title: "Report spam", group: "Conversation", keys: ["!"], words: "junk", when: has, run: () => act(spam) },
   { id: "move", title: "Move to folder", group: "Conversation", keys: ["v", "l"], words: "label file", when: has, run: () => ui.set({ overlay: { kind: "move", threads: targets() } }) },
+  { id: "tag", title: "Tag", group: "Conversation", keys: ["t"], words: "label category", when: has, run: () => ui.set({ overlay: { kind: "tag", threads: targets() } }) },
   { id: "unsubscribe", title: "Unsubscribe", group: "Conversation", keys: ["mod+u"], when: () => !!current()?.msgs.some((m) => m.unsub), run: () => {
     const t = current();
     if (t) act((ids) => ids.forEach((id) => void unsubscribe(id)), [t.id]);
   } },
-  ...(["important", "other", "news"] as const).map((cat): Command => ({
-    id: `sort-${cat}`, title: () => `Always send ${sender() ?? "this sender"} to ${cat[0].toUpperCase() + cat.slice(1)}`, group: "Conversation", words: "sort sender rule split", when: () => !!sender() && current()!.cat !== cat, run: () => act(() => sortSender(sender()!, cat)),
+  ...(["important", "other", "news", "promo"] as const).map((cat): Command => ({
+    id: `sort-${cat}`, title: () => `Always send ${sender() ?? "this sender"} to ${TAB[cat]}`, group: "Conversation", words: "sort sender rule split category", when: () => (cat !== "promo" || vault().settings.promos !== false) && !!sender() && current()!.cat !== cat, run: () => act(() => sortSender(sender()!, cat)),
   })),
   { id: "select", title: "Select", group: "View", keys: ["x"], when: () => !!ui.get().focus && !reading(), run: () => toggleSelect(ui.get().focus!) },
   { id: "select-from", title: "Select from here down", group: "View", keys: ["mod+a"], when: () => !reading(), run: () => {
@@ -237,10 +295,12 @@ const BASE: Command[] = [
     if (v.kind !== "search") go({ kind: "search", text: "" });
     setTimeout(() => document.querySelector<HTMLInputElement>(".search input")?.select());
   } },
-  { id: "ask", title: "Ask about your mail", group: "Go to", keys: ["q"], words: "ai gemini question find answer", when: aiShown, run: () => withAi(() => ui.set({ overlay: { kind: "ask" } })) },
+  { id: "ask", title: "Ask Koel", group: "Go to", keys: ["q"], words: "ai chat assistant question find answer unread summary", when: aiShown, run: () => (ui.get().chat && document.activeElement?.closest(".chat") ? closeChat() : withAi(() => openChat())) },
+  { id: "read-everywhere", title: () => (vault().accounts.length > 1 ? "Mark everything read in all accounts" : "Mark everything read"), group: "Conversation", words: "all unread inbox clear", when: () => everyUnread().length > 0, run: () => markAllRead(everyUnread()) },
   { id: "go-inbox", title: "Go to Inbox", group: "Go to", keys: ["g i"], run: () => go({ kind: "inbox" }, { split: "important" }) },
   { id: "go-other", title: "Go to Other", group: "Go to", keys: ["g o"], run: () => go({ kind: "inbox" }, { split: "other" }) },
   { id: "go-news", title: "Go to News", group: "Go to", keys: ["g n"], run: () => go({ kind: "inbox" }, { split: "news" }) },
+  { id: "go-promo", title: "Go to Promotions", group: "Go to", keys: ["g p"], words: "offers marketing ads", when: () => vault().settings.promos !== false, run: () => go({ kind: "inbox" }, { split: "promo" }) },
   { id: "go-starred", title: "Go to Starred", group: "Go to", keys: ["g s"], run: () => go({ kind: "starred" }) },
   { id: "go-reminders", title: "Go to Reminders", group: "Go to", keys: ["g h"], run: () => go({ kind: "reminders" }) },
   { id: "go-scheduled", title: "Go to Scheduled", group: "Go to", keys: ["g l"], run: () => go({ kind: "scheduled" }) },
@@ -250,16 +310,18 @@ const BASE: Command[] = [
   { id: "go-spam", title: "Go to Spam", group: "Go to", keys: ["g !"], run: () => go({ kind: "role", role: "junk" }) },
   { id: "go-trash", title: "Go to Trash", group: "Go to", keys: ["g #"], run: () => go({ kind: "role", role: "trash" }) },
 
-  { id: "next-profile", title: "Next profile", group: "Profiles", keys: ["`"], when: () => vault().profiles.length > 1, run: () => cycle(1) },
-  { id: "all-profiles", title: "Show every profile together", group: "Profiles", keys: ["ctrl+0"], typing: true, when: () => vault().profiles.length > 1, run: () => switchProfile(null) },
-  { id: "new-profile", title: "New profile", group: "Profiles", run: () => ui.set({ overlay: { kind: "profile", id: null } }) },
+  { id: "next-profile", title: () => (alone() ? "Next account" : "Next profile"), group: "Profiles", keys: ["`"], when: () => places().length > 1, run: () => cycle(1) },
+  { id: "all-profiles", title: () => (alone() ? "Show every account together" : "Show every profile together"), group: "Profiles", keys: ["ctrl+0"], typing: true, when: () => places().length > 1, run: () => (alone() ? switchAccount : switchProfile)(null) },
+  { id: "new-profile", title: () => (alone() ? "Separate work and private mail" : "New profile"), group: "Profiles", words: "profile split apart", run: () => ui.set({ overlay: alone() ? { kind: "separate" } : { kind: "profile", id: null } }) },
   { id: "add-account", title: "Add an email account", group: "Profiles", words: "connect gmail outlook icloud", run: () => ui.set({ overlay: { kind: "add-account", profileId: ui.get().profileId ?? undefined } }) },
   { id: "new-split", title: "Add a tab", group: "Profiles", words: "split inbox", run: () => ui.set({ overlay: { kind: "split" } }) },
 
   { id: "palette", title: "Command palette", group: "App", keys: ["mod+k"], typing: true, hidden: true, run: () => ui.set((s) => ({ overlay: s.overlay?.kind === "palette" ? null : { kind: "palette" } })) },
   { id: "shortcuts", title: "Keyboard shortcuts", group: "App", keys: ["?"], words: "help keys", run: () => ui.set({ overlay: { kind: "shortcuts" } }) },
-  { id: "refresh", title: "Check for new mail", group: "App", keys: ["mod+r"], words: "sync refresh", when: () => !!window.koel || !ui.get().overlay, run: () => void syncAll("full").then(() => toast("Up to date")) },
+  { id: "refresh", title: "Check for new mail", group: "App", keys: ["mod+r"], words: "sync refresh", when: () => !!window.koel || !ui.get().overlay, run: () => void syncAll("full").then(() => toast(ui.get().online ? "Up to date" : "You are offline. What was loaded before is still here.")) },
+  { id: "updates", title: "Check for updates", group: "App", words: "new version upgrade", when: () => !!window.koel, run: () => void lookForUpdate() },
   { id: "settings", title: "Settings", group: "App", keys: ["mod+,"], typing: true, run: () => ui.set({ settings: "general", overlay: null }) },
+  { id: "automations", title: "Tags and automations", group: "App", words: "rules filters labels ai sort", run: () => ui.set({ settings: "automations", overlay: null }) },
   { id: "agents", title: "Connect an AI agent", group: "App", words: "mcp claude chatgpt cursor", run: () => ui.set({ settings: "agents", overlay: null }) },
   { id: "light", title: () => (vault().settings.light ? "Switch to dark mode" : "Switch to light mode"), group: "App", words: "theme look appearance dark light", run: () => dissolve(() => update((v) => { v.settings = { ...v.settings, light: !v.settings.light, t: Date.now() }; })) },
   { id: "lock", title: "Lock Koel", group: "App", keys: ["mod+shift+l"], when: () => !session.get().demo, run: () => dissolve(() => void lock()) },
@@ -267,19 +329,28 @@ const BASE: Command[] = [
 // On the web, the browser keeps its own reload key.
 if (!window.koel) delete BASE.find((c) => c.id === "refresh")!.keys;
 
+/** What a group is called on screen. */
+export const groupName = (g: string): string => (g === "Profiles" && alone() ? "Accounts" : g);
+
 /** The fixed commands plus the ones that depend on this person's profiles and folders. */
 export function commands(): Command[] {
+  const number = (i: number) => (i < 9 ? [`ctrl+${i + 1}`] : undefined);
+  if (alone()) {
+    const list = sortedAccounts();
+    return [...BASE, ...(list.length > 1 ? list : []).map((a, i): Command => ({ id: `account-${a.id}`, title: `Switch to ${a.email}`, group: "Profiles", keys: number(i), typing: true, words: "account inbox", run: () => switchAccount(a.id) }))];
+  }
   const profiles = sortedProfiles().map((p, i): Command => ({
-    id: `profile-${p.id}`, title: `Switch to ${p.name}`, group: "Profiles", keys: i < 9 ? [`ctrl+${i + 1}`] : undefined, typing: true, words: "profile", run: () => switchProfile(p.id),
+    id: `profile-${p.id}`, title: `Switch to ${p.name}`, group: "Profiles", keys: number(i), typing: true, words: "profile", run: () => switchProfile(p.id),
   }));
   return [...BASE, ...profiles];
 }
 
 export function folderCommands(): Command[] {
   const accounts = scope({ ...ui.get(), accountId: null });
-  return accounts.flatMap((a) => index(a.id).folders.filter((f) => !f.role).map((f): Command => ({
+  const tags = vault().tags.map((t): Command => ({ id: `tag-${t.id}`, title: `Go to ${t.name}`, group: "Go to", words: "tag label", run: () => go({ kind: "tag", id: t.id }) }));
+  return tags.concat(accounts.flatMap((a) => index(a.id).folders.filter((f) => !f.role).map((f): Command => ({
     id: `folder-${a.id}-${f.path}`, title: `Go to ${f.name}`, group: "Go to", words: `folder label ${a.email}`, run: () => go({ kind: "folder", acc: a.id, path: f.path, name: f.name }),
-  })));
+  }))));
 }
 
 export const command = (id: string): Command => commands().find((c) => c.id === id)!;
@@ -343,6 +414,10 @@ export function handleKey(e: KeyboardEvent): void {
       else ui.set({ overlay: null });
     }
     return;
+  }
+  if (s.chat && typed === "escape" && (e.target as HTMLElement | null)?.closest?.(".chat")) {
+    e.preventDefault();
+    return closeChat();
   }
   if (s.settings) {
     if (typed === "escape" && !field) {
