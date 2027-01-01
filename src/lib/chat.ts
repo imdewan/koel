@@ -1,3 +1,4 @@
+import { ROW_STYLES } from "./rows.ts";
 import { ACTS, type Sketch } from "../../shared/automations.ts";
 import type { Account, AiDigest, AiPlan, AiStep, Automation, Category, Settings } from "../../shared/types.ts";
 import { newId } from "../../shared/types.ts";
@@ -471,6 +472,10 @@ function setting(what: string, value: string): Setting | null {
   const v = value.trim().toLowerCase();
   if (/^(look|theme)/.test(w)) { const light = v === "light"; return { keys: ["light"], to: { light }, text: light ? "Koel is light now." : "Koel is dark now." }; }
   if (/spacing|density/.test(w)) { const density = v === "compact" ? "compact" : "comfortable"; return { keys: ["density"], to: { density }, text: density === "compact" ? "The list is compact now." : "The list has more room now." }; }
+  if (/^(list|sender|logo)/.test(w)) {
+    const style = ROW_STYLES.find((r) => r.name.toLowerCase().replace(/\W+/g, " ") === v.replace("profile", "account").replace(/\W+/g, " "));
+    return style ? { keys: ["rows"], to: { rows: style.id }, text: `The list shows "${style.name}" now.` } : null;
+  }
   if (/^undo/.test(w)) { const n = [0, 5, 10, 20, 30].reduce((a, b) => (Math.abs(b - Number.parseInt(v, 10)) < Math.abs(a - Number.parseInt(v, 10)) ? b : a), 0); return Number.isNaN(Number.parseInt(v, 10)) ? null : { keys: ["undoSeconds"], to: { undoSeconds: n }, text: n ? `You have ${n} seconds to take back a sent mail.` : "Mail goes out at once now." }; }
   if (/^images/.test(w)) { const images = v === "ask" || !onOff(v) ? "ask" : "load"; return { keys: ["images"], to: { images }, text: images === "load" ? "Images in mail show by themselves now." : "Koel asks before it shows images now." }; }
   if (/^pictures/.test(w)) { const pictures = onOff(v); return { keys: ["pictures"], to: { pictures }, text: pictures ? "Pictures of senders are on." : "Pictures of senders are off." }; }

@@ -173,6 +173,8 @@ export type Noted = {
   t: number;
 };
 
+export type RowStyle = "logo-home" | "logo" | "home-name" | "home-logo" | "name-home" | "name";
+
 export type Settings = {
   /** What the person is called in Koel itself. Mail goes out with the name of its account. */
   name?: string;
@@ -182,6 +184,8 @@ export type Settings = {
   autoLockMinutes: number;
   notifications: boolean;
   density: "comfortable" | "compact";
+  /** What stands before the subject in the list. Left out means the sender's logo, with the account near the date. */
+  rows?: RowStyle;
   historyDays: number;
   /** Koel is dark unless someone turns this on. The system setting is not followed. */
   light: boolean;

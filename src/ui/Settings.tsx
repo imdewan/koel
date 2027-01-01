@@ -6,7 +6,9 @@ import { removeAccount } from "../lib/accounts.ts";
 import { everyTab, firstTab, isOn, moveTab, noteOf, setTabs, showTab, tabName } from "../lib/tabs.ts";
 import { aiHasKey, aiWho, useAi } from "../lib/ai.ts";
 import { api } from "../lib/api.ts";
-import { getUpdate, lookForUpdate } from "../lib/commands.ts";
+import { ROW_STYLES, rowStyle } from "../lib/rows.ts";
+import { HomeMark, Sender } from "./List.tsx";
+import { getUpdate, lookForUpdate, sortedAccounts } from "../lib/commands.ts";
 import { goToGoogle } from "../lib/google.ts";
 import { dissolve, hashSeed } from "../lib/dither.ts";
 import { messageCount } from "../lib/mailbox.ts";
@@ -86,6 +88,7 @@ function General() {
       {!demo && <Group title="You"><Field label="Your name" value={s.name ?? ""} onChange={(name) => setPref({ name })} placeholder={nameFrom(accounts, email)} autoComplete="name" hint="Koel shows it at the bottom of the sidebar, to you only." /></Group>}
       <Group title="Look">
         <Toggle on={s.light} onChange={(light) => dissolve(() => setPref({ light }))} label="Light mode" note="Koel is dark until you turn this on." />
+        <RowLooks />
       </Group>
       <Group title="Reading">
         <Row label="After finishing a conversation"><Choice label="After finishing a conversation" value={s.autoAdvance} options={[{ id: "next", name: "Open the next" }, { id: "list", name: "Back to the list" }]} onChange={(autoAdvance) => setPref({ autoAdvance })} /></Row>
@@ -109,6 +112,39 @@ function General() {
         {!window.koel && "registerProtocolHandler" in navigator && <Row label="Open email links in Koel" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/app?mailto=%s`)}>Set as default</Button></Row>}
       </Group>
     </>
+  );
+}
+
+/** Six ways to draw a line in the list, each shown with the person's own accounts. */
+function RowLooks() {
+  const { rows, byAccount } = useStore(session, (s) => s.vault.settings);
+  const { accounts, profiles } = useStore(session, (s) => s.vault);
+  const on = rowStyle(rows).id;
+  const own = alone() ? sortedAccounts().map((a) => a.email) : [...profiles].sort((a, b) => a.order - b.order);
+  const [one, two] = [own[0] ?? "you@example.com", own[1] ?? own[0] ?? "work@example.com"];
+  const step = (by: number) => setPref({ rows: ROW_STYLES[(ROW_STYLES.findIndex((r) => r.id === on) + by + ROW_STYLES.length) % ROW_STYLES.length].id });
+  return (
+    <div className="row-looks">
+      <div><b id="row-looks">Mail in the list</b><small>{accounts.length > 1 ? `The round picture is the ${alone() || byAccount ? "account" : "profile"} a mail came to.` : "With a second account you also see which one a mail came to."}</small></div>
+      <div role="radiogroup" aria-labelledby="row-looks" onKeyDown={(e) => {
+        const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!by) return;
+        e.preventDefault();
+        step(by);
+        const box = e.currentTarget;
+        requestAnimationFrame(() => box.querySelector<HTMLElement>("[aria-checked=true]")?.focus());
+      }}>
+        {ROW_STYLES.map((r) => (
+          <button key={r.id} type="button" role="radio" aria-checked={on === r.id} tabIndex={on === r.id ? 0 : -1} onClick={() => setPref({ rows: r.id })}>
+            <span className="sample" aria-hidden="true">
+              <span><Sender email="care@koel.email" name="Koel" mark={one} look={r.id} /><HomeMark mark={one} look={r.id} /><time>9:41</time></span>
+              <span><Sender email="maya@example.com" name="Maya Okafor" mark={two} look={r.id} /><HomeMark mark={two} look={r.id} /><time>Fri</time></span>
+            </span>
+            <span className="name">{alone() ? r.name : r.name.replace("Account", "Profile")}{on === r.id && <Icon name="done" size={13} />}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

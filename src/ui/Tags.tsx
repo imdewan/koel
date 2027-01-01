@@ -27,13 +27,14 @@ export function TagChips({ t }: { t: Thread }) {
 }
 
 /** Under a subject: every tag, each one removable. */
-export function TagLine({ t }: { t: Thread }) {
+export function TagLine({ t, children }: { t: Thread; children?: React.ReactNode }) {
   useStore(session, (s) => s.vault.noted);
   const some = useStore(session, (s) => s.vault.tags).length > 0;
   const tags = tagsOf(t);
-  if (!some) return null;
+  if (!some) return children ? <div className="tag-line">{children}</div> : null;
   return (
     <div className="tag-line">
+      {children}
       {tags.map((x) => (
         <span key={x.id} className="label big">
           <button type="button" onClick={() => go({ kind: "tag", id: x.id })}><Dot tag={x} />{x.name}</button>

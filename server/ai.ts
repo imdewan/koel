@@ -78,7 +78,7 @@ const voice = (b: Json): string => {
 };
 
 /** What can be changed by asking. Anything about safety stays in Settings. */
-const SETTINGS = 'look: dark or light; spacing: comfortable or compact; undo: seconds to take back a sent mail, 0, 5, 10, 20 or 30; notifications: on or off; images in mail: show or ask; pictures of senders: on or off; after: what opens after finishing a mail, next or list; check first: always or big, when you ask before doing something; name: what Koel calls the reader; signature: the text below their mail';
+const SETTINGS = 'look: dark or light; spacing: comfortable or compact; list (what stands before each subject): logo, logo only, account first, account then logo, name or name only; undo: seconds to take back a sent mail, 0, 5, 10, 20 or 30; notifications: on or off; images in mail: show or ask; pictures of senders: on or off; after: what opens after finishing a mail, next or list; check first: always or big, when you ask before doing something; name: what Koel calls the reader; signature: the text below their mail';
 
 const S = { type: "string" };
 

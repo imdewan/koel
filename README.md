@@ -52,6 +52,7 @@
 - **Keyboard first.** <kbd>⌘</kbd> <kbd>K</kbd> does everything, <kbd>?</kbd> lists the rest, and undo works on every action, even Send.
 - **Fast.** Mail is kept encrypted on your device, so nothing waits for a server.
 - **Sorted tabs.** Important, Other, News and Promotions, plus All. Transactions and Social are there if you want them. Hide, rename and reorder them, and choose which one opens first.
+- **A list the way you like it.** Six looks: with logos or only names, and with the account or profile a mail came to in front, near the date or not at all.
 - **The rest.** Search with `OR`, snippets, one-press unsubscribe, right-click menus, offline use, dark and light.
 
 | With 20,000 messages | Time |

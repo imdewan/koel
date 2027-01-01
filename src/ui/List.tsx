@@ -13,6 +13,8 @@ import { listing, viewTitle } from "../lib/view.ts";
 import { fullDate, shortDate } from "../lib/when.ts";
 import { Button, cx, Dots, Face, Tool, useMedia } from "./bits.tsx";
 import { type Look, ProfileFace } from "./Look.tsx";
+import type { RowStyle } from "../../shared/types.ts";
+import { rowStyle } from "../lib/rows.ts";
 import { TagChips } from "./Tags.tsx";
 import { Icon } from "./icons.tsx";
 import { Horizon } from "./scene.tsx";
@@ -33,8 +35,26 @@ export function who(t: Thread, sent: boolean): string {
 /** Everyone can see it is a reply. The subject says more without the prefix. */
 export const bare = (subject: string): string => subject.replace(/^((re|fwd?|aw|sv|antw)(\[\d+\])?:\s*)+/i, "");
 
-type RowProps = { t: Thread; y: number; focused: boolean; selected: boolean; selecting: boolean; sent: boolean; mark: Look | string | null; due?: number; leaving?: boolean; tall: boolean };
-const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, due, leaving, tall }: RowProps) {
+type Mark = Look | string | null;
+const Home = ({ of, size, front }: { of: Mark; size: number; front?: boolean }) => of && (
+  <span className={cx("kept", front && "front")} title={`In ${typeof of === "string" ? of : of.name}`}>{typeof of === "string" ? <Face email={of} size={size} /> : <ProfileFace of={of} size={size} />}</span>
+);
+/** Who it is from, drawn the way somebody chose in Settings. */
+export function Sender({ email, auth, name, n = 1, mark, look }: { email: string; auth?: "pass" | "fail"; name: string; n?: number; mark: Mark; look: RowStyle }) {
+  const style = rowStyle(look);
+  return (
+    <span className="from">
+      {style.home === "front" && mark && <><Home of={mark} size={style.logo ? 16 : 18} front /><Icon name="next" size={10} /></>}
+      {style.logo && <Face email={email} size={18} auth={auth} />}
+      <span className="names">{name}</span>
+      {n > 1 && <span className="n">{n}</span>}
+    </span>
+  );
+}
+export const HomeMark = ({ mark, look }: { mark: Mark; look: RowStyle }) => (rowStyle(look).home === "end" ? <Home of={mark} size={14} /> : null);
+
+type RowProps = { t: Thread; y: number; focused: boolean; selected: boolean; selecting: boolean; sent: boolean; mark: Mark; look: RowStyle; due?: number; leaving?: boolean; tall: boolean };
+const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, look, due, leaving, tall }: RowProps) {
   const lead = t.inbound && !sent ? t.inbound : t.last;
   const drafted = t.msgs.some((m) => m.draft);
   const swipe = useSwipe(t.id);
@@ -55,11 +75,7 @@ const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, 
         <button type="button" className="pick" tabIndex={-1} aria-label={selected ? "Deselect" : "Select"} onClick={(e) => { e.stopPropagation(); toggleSelect(t.id); }}>
           <i>{selected && <Icon name="done" size={12} />}</i>
         </button>
-        <span className="from">
-          <Face email={(sent ? t.last.to[0]?.email : lead.from.email) ?? ""} size={18} auth={sent ? undefined : lead.auth} />
-          <span className="names">{who(t, sent)}</span>
-          {t.msgs.length > 1 && <span className="n">{t.msgs.length}</span>}
-        </span>
+        <Sender email={(sent ? t.last.to[0]?.email : lead.from.email) ?? ""} auth={sent ? undefined : lead.auth} name={who(t, sent)} n={t.msgs.length} mark={mark} look={look} />
         <span className="what">
           {drafted && <span className="tag">Draft</span>}
           <span className="subject">{bare(lead.subject) || "No subject"}</span>
@@ -69,7 +85,7 @@ const Row = memo(function Row({ t, y, focused, selected, selecting, sent, mark, 
           <TagChips t={t} />
           {t.starred && <Icon name="star" size={13} fill />}
           {t.files > 0 && <Icon name="attach" size={13} />}
-          {mark && <span className="kept" title={`In ${typeof mark === "string" ? mark : mark.name}`}>{typeof mark === "string" ? <Face email={mark} size={14} /> : <ProfileFace of={mark} size={14} />}</span>}
+          <HomeMark mark={mark} look={look} />
           {due ? <span className="due"><Icon name="clock" size={12} />{shortDate(due)}</span> : <time dateTime={new Date(lead.date).toISOString()}>{shortDate(lead.date)}</time>}
         </span>
         <span className="quick" onClick={(e) => e.stopPropagation()}>
@@ -205,6 +221,7 @@ export function List({ covered }: { covered: boolean }) {
     return () => clearTimeout(timer);
   }, [ghosts]);
 
+  const look = vault.settings.rows ?? "logo-home";
   const accounts = scope(s, vault);
   const marks = useMemo(() => {
     // Where a conversation came in: its profile among profiles, or its account for someone without them.
@@ -222,10 +239,10 @@ export function List({ covered }: { covered: boolean }) {
       <div className="scroller" ref={box} onScroll={measure} role="listbox" aria-label={viewTitle(s.view)} aria-multiselectable="true" aria-activedescendant={s.focus ? `t-${s.focus}` : undefined} tabIndex={0}>
         {s.view.kind === "scheduled" ? <ScheduledList /> : (
           <div className="rows" key={key} style={{ height: threads.length * H }}>
-            {ghosts.map((g) => <Row key={g.t.id} t={g.t} y={g.y} focused={false} selected={false} selecting={false} sent={sent} mark={marks.get(g.t.acc) ?? null} leaving tall={phone} />)}
+            {ghosts.map((g) => <Row key={g.t.id} t={g.t} y={g.y} focused={false} selected={false} selecting={false} sent={sent} mark={marks.get(g.t.acc) ?? null} look={look} leaving tall={phone} />)}
             {threads.slice(from, to).map((t, i) => (
               <Row
-                key={t.id} t={t} y={(from + i) * H} focused={s.focus === t.id} selected={s.selected.has(t.id)} selecting={s.selected.size > 0} sent={sent} mark={marks.get(t.acc) ?? null} tall={phone}
+                key={t.id} t={t} y={(from + i) * H} focused={s.focus === t.id} selected={s.selected.has(t.id)} selecting={s.selected.size > 0} sent={sent} mark={marks.get(t.acc) ?? null} look={look} tall={phone}
                 due={dues ? Math.min(...t.msgs.map((m) => dues.get(m.id) ?? Infinity)) : undefined}
               />
             ))}

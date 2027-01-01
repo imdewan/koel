@@ -1,5 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Address, AttachmentInfo, Body } from "../../shared/types.ts";
+import type { Account, Address, AttachmentInfo, Body } from "../../shared/types.ts";
 import { api } from "../lib/api.ts";
 import { composeTo } from "../lib/boot.ts";
 import { handleKey, moveFocus, openThread, runCommand, setReader } from "../lib/commands.ts";
@@ -11,7 +11,7 @@ import { session, vault } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { ensureBodies } from "../lib/sync.ts";
 import { isDark } from "../lib/theme.ts";
-import { go, ui } from "../lib/ui.ts";
+import { alone, go, homeOf, ui } from "../lib/ui.ts";
 import { listing } from "../lib/view.ts";
 import { fullDate, shortDate } from "../lib/when.ts";
 import { Button, bytes, cx, Face, Keys, Tool, useCopy, Verified } from "./bits.tsx";
@@ -20,6 +20,7 @@ import { Summary } from "./Assist.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon } from "./icons.tsx";
 import { bare } from "./List.tsx";
+import { ProfileFace } from "./Look.tsx";
 import { TagLine } from "./Tags.tsx";
 import { menuFrom } from "./menus.ts";
 
@@ -89,6 +90,7 @@ function Conversation({ t }: { t: Thread }) {
   }, [t]);
   const account = vault().accounts.find((a) => a.id === t.acc);
   const inInbox = t.roles.has("inbox");
+  const several = useStore(session, (s) => s.vault.accounts.length > 1);
 
   return (
     <section className="reading" data-menu="thread" data-id={t.id} aria-label={t.last.subject || "Conversation"}>
@@ -113,7 +115,7 @@ function Conversation({ t }: { t: Thread }) {
         <div className="page" ref={scroller}>
           <div className="column">
             <h1 className="title">{bare(t.inbound?.subject || t.msgs[0].subject) || "No subject"}</h1>
-            <TagLine t={t} />
+            <TagLine t={t}>{account && several && <Home a={account} />}</TagLine>
             <Summary t={t} />
             {t.msgs.map((m) => m.draft ? (Object.values(drafts).some((d) => d.sourceId === m.id && d.id === active) ? null : <DraftCard key={m.id} m={m} />) : (
               <Message key={m.id} m={m} open={open.has(m.id)} on={on === m.id && count > 1} flip={flip} focus={setOn} />
@@ -221,6 +223,18 @@ function Content({ m }: { m: Msg }) {
       {body.html ? <Html m={m} body={body} /> : <Plain text={body.text ?? ""} />}
       {files.length > 0 && <div className="files">{files.map((f) => <FileChip key={f.part} m={m} f={f} among={files} />)}</div>}
     </>
+  );
+}
+
+/** Which of someone's accounts a conversation is in, said in words: on the message itself it only says "to me". */
+function Home({ a }: { a: Account }) {
+  const profile = alone() ? undefined : vault().profiles.find((p) => p.id === a.profileId);
+  return (
+    <button type="button" className="home" data-menu="account" data-id={a.id} aria-label={`In ${a.email}${profile ? `, ${profile.name}` : ""}. Show this inbox`} title="Show this inbox" onClick={() => go({ kind: "inbox" }, { profileId: homeOf(a.profileId), accountId: a.id })}>
+      <Face email={a.email} size={18} />
+      <span>{a.email}</span>
+      {profile && <span className="in"><ProfileFace of={profile} size={14} />{profile.name}</span>}
+    </button>
   );
 }
 
