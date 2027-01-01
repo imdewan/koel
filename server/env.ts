@@ -2,7 +2,7 @@ import type { OAuthClients } from "./mail/oauth-token.ts";
 
 export function envOAuthClients(env: Record<string, string | undefined> = process.env): OAuthClients {
   const out: OAuthClients = {};
-  if (env.GOOGLE_CLIENT_ID) out.google = { id: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET };
+  if (env.GOOGLE_CLIENT_ID) out.google = { id: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET, verified: env.GOOGLE_VERIFIED === "1" };
   if (env.MICROSOFT_CLIENT_ID) out.microsoft = { id: env.MICROSOFT_CLIENT_ID, secret: env.MICROSOFT_CLIENT_SECRET };
   return out;
 }

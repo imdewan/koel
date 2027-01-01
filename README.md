@@ -166,7 +166,7 @@ At [console.cloud.google.com](https://console.cloud.google.com/apis/credentials)
    - `https://YOUR-ADDRESS/api/oauth/callback/google` for connecting Gmail
 4. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
-While the project is in "Testing", Google ends each Gmail connection after 7 days. Full Gmail access is a [restricted scope](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification), so opening the app to the public needs Google's review.
+While the project is in "Testing", Google ends each Gmail connection after 7 days. Full Gmail access is a [restricted scope](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification), so opening the app to the public needs Google's review. Until then Google shows a warning on that page and lets in at most 100 new people, so Koel suggests an app password first. Set `GOOGLE_VERIFIED=1` once the review is done.
 
 </details>
 

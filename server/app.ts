@@ -119,6 +119,7 @@ export function createApp(options: AppOptions): Hono {
     sync: !!db,
     ...(options.syncServer ? { syncServer: options.syncServer } : {}),
     oauth: { google: !!oauthClients().google, microsoft: !!oauthClients().microsoft },
+    ...(oauthClients().google && !oauthClients().google!.verified ? { googleWarns: true } : {}),
     googleLogin: !!login?.google,
     codes: options.codes ?? !!codes,
     ai: options.ai ?? (hosted && !!db && sharedAi()),

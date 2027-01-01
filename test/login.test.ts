@@ -39,7 +39,8 @@ class Browser {
     const url = new URL((await start.json()).url);
     assert.equal(url.host, "accounts.google.com");
     assert.equal(url.searchParams.get("redirect_uri"), `${base}/api/auth/callback/google`);
-    assert.equal(url.searchParams.get("scope")!.includes("mail.google.com"), false);
+    assert.deepEqual(url.searchParams.get("scope")!.split(" ").sort(), ["email", "openid", "profile"]);
+    assert.equal(url.searchParams.get("include_granted_scopes"), null);
     who = account;
     return this.go("GET", `/api/auth/callback/google?${new URLSearchParams({ code: "one-time", state: url.searchParams.get("state")! })}`);
   }

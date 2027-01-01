@@ -55,8 +55,9 @@ const build = (db: Db, base: string, o: Ready) => betterAuth({
     schema: { user: db.t.users, session: db.t.sessions, account: db.t.logins, verification: db.t.verifications },
   }),
   emailAndPassword: { enabled: true, minPasswordLength: 20, maxPasswordLength: 100 },
+  // Signing in asks Google for a name and an address, never for the mail access somebody gave Koel elsewhere.
   socialProviders: o.google
-    ? { google: { clientId: o.google.id, clientSecret: o.google.secret, prompt: "select_account", mapProfileToUser: () => ({ name: "", image: undefined }) } }
+    ? { google: { clientId: o.google.id, clientSecret: o.google.secret, prompt: "select_account", includeGrantedScopes: false, mapProfileToUser: () => ({ name: "", image: undefined }) } }
     : {},
   // A Google account is only ever joined to a login by someone who is signed in to that login. Matching
   // by address alone would let a stranger who registered your address first share a login with you.

@@ -5,7 +5,7 @@ import { MailError, passing } from "./errors.ts";
 type OAuth = Extract<Credentials, { type: "oauth" }>;
 
 export type OAuthClient = { id: string; secret?: string };
-export type OAuthClients = { google?: OAuthClient; microsoft?: OAuthClient };
+export type OAuthClients = { google?: OAuthClient & { /** Google has reviewed this app for Gmail, so nobody meets its warning. */ verified?: boolean }; microsoft?: OAuthClient };
 
 export const OAUTH = {
   google: {

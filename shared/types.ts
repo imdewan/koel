@@ -343,6 +343,8 @@ export type Config = {
   syncServer?: string;
   /** Which providers can add an email account by signing in. */
   oauth: { google: boolean; microsoft: boolean };
+  /** Google still warns people who connect Gmail on its own page, so the app password comes first. */
+  googleWarns?: boolean;
   /** Whether the master login itself can start with a Google account. */
   googleLogin: boolean;
   /** Whether a new login is confirmed with a code from an email. It also lets someone who lost both keys start over. */
