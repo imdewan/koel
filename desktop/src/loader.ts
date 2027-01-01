@@ -3,27 +3,12 @@ import { join } from "node:path";
 import { app } from "electron";
 import { LEVEL, publicKey } from "./pack.ts";
 import { Shelf } from "./shelf.ts";
+import type { Starter } from "./starter.ts";
 
 /**
  * The first thing that runs, and the part a small update cannot change. It starts the newest version of Koel that it
  * can trust: one that was fetched and signed, or the one that was installed. It holds the key that tells them apart.
  */
-export type Starter = {
-  level: number;
-  /** What was installed, and what is running now. */
-  installed: string;
-  running: string;
-  /** Where the installed files are. */
-  home: string;
-  has(version: string): "ready" | "bad" | null;
-  put(data: Buffer, version: string): "ready" | "full";
-  /** This version is up and can be used. */
-  good(): void;
-  /** This version does not work. Starts the one before it, and says whether it does: the installed version has none before it. */
-  failed(why: string): boolean;
-  /** Ends the app and starts it again, if `quiet` without a window. */
-  restart(quiet: boolean): void;
-};
 
 /** The public half of the update key, filled in by the build. */
 declare const UPDATE_PUB: string;

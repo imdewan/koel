@@ -1,5 +1,5 @@
 import { later } from "./later.ts";
-import type { Starter } from "./loader.ts";
+import type { Starter } from "./starter.ts";
 
 /**
  * Looks for a newer Koel. A small update is fetched right away and used from the next start. If there is none for this

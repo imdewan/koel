@@ -9,7 +9,7 @@ import { VERSION } from "../../server/app.ts";
 import { SECURITY_HEADERS } from "../../server/env.ts";
 import { closeAll } from "../../server/mail/pool.ts";
 import { Host } from "./host.ts";
-import type { Starter } from "./loader.ts";
+import type { Starter } from "./starter.ts";
 import { Updates } from "./update.ts";
 import { Watcher } from "./watch.ts";
 
