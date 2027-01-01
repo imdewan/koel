@@ -53,6 +53,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   const twoWays = oauthReady && p!.method !== "oauth";
   const asking = twoWays && !way;
   const useOauth = oauthReady && (!twoWays || way === "window");
+  const home = api.config?.syncServer;
   const stuck = p?.nearby && !api.config?.nearby ? "nearby" : p?.method === "oauth" && !oauthReady ? "oauth" : null;
   // iCloud lets in only the @icloud.com name, even for mail on a domain of one's own.
   const needsLogin = p?.id === "icloud" && domain.includes(".") && !p.domains.includes(domain);
@@ -230,7 +231,9 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
         {!fixing && <button type="button" className="link" onClick={reset}>Choose another</button>}
       </div>
       {stuck === "nearby" && <div className="help"><p>{p!.name} only opens to a program called Bridge, which has to run on the same computer as Koel. This Koel runs on a server, so it cannot reach it. Add this account in <a className="link" href="https://koel.email/download" target="_blank" rel="noopener noreferrer">the Koel app for your computer</a>.</p></div>}
-      {stuck === "oauth" && <div className="help"><p>{p!.name} only lets apps in through Microsoft's own sign-in page, and this Koel has not been registered with Microsoft yet. Whoever runs it can add that. The README lists the steps.</p></div>}
+      {stuck === "oauth" && <div className="help"><p>{p!.name} only lets apps in through Microsoft's own sign-in page, {api.config?.mode !== "desktop" ? "and this Koel has not been registered with Microsoft yet. Whoever runs it can add that. The README lists the steps."
+        : home ? <>which this app cannot use yet. Connect it on <a className="link" href={`${home}/app`} target="_blank" rel="noopener noreferrer">{new URL(home).host}</a> in your browser, with the same Koel login. It then shows up here too.</>
+        : <>which this app cannot use yet. For now it needs a login on <a className="link" href="https://koel.email/app" target="_blank" rel="noopener noreferrer">koel.email</a>.</>}</p></div>}
       {asking && (
         <>
           {error && <p className="note error" role="alert">{error.text}</p>}

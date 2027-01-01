@@ -325,6 +325,7 @@ const BASE: Command[] = [
   { id: "agents", title: "Connect an AI agent", group: "App", words: "mcp claude chatgpt cursor", run: () => ui.set({ settings: "agents", overlay: null }) },
   { id: "light", title: () => (vault().settings.light ? "Switch to dark mode" : "Switch to light mode"), group: "App", words: "theme look appearance dark light", run: () => dissolve(() => update((v) => { v.settings = { ...v.settings, light: !v.settings.light, t: Date.now() }; })) },
   { id: "lock", title: "Lock Koel", group: "App", keys: ["mod+shift+l"], when: () => !session.get().demo, run: () => dissolve(() => void lock()) },
+  { id: "sign-out", title: "Sign out", group: "App", words: "log out logout leave switch login", when: () => !session.get().demo, run: () => ui.set({ overlay: { kind: "sign-out" } }) },
 ];
 // On the web, the browser keeps its own reload key.
 if (!window.koel) delete BASE.find((c) => c.id === "refresh")!.keys;

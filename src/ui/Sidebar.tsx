@@ -9,14 +9,16 @@ import { useStore } from "../lib/store.ts";
 import { alone, go, narrow, scope, ui, type View } from "../lib/ui.ts";
 import { listing, unreadByAccount, unreadByProfile } from "../lib/view.ts";
 import { Button, cx, Dots, Face, Keys, Tool } from "./bits.tsx";
+import { Edge } from "./Edge.tsx";
 import { ProfileFace } from "./Look.tsx";
+import { openLogin } from "./menus.ts";
 import { Dot } from "./Tags.tsx";
 import { Icon, type IconName, Mark } from "./icons.tsx";
 
 export function Sidebar() {
   const version = useStore(mailbox, (x) => x.version);
   const s = useStore(ui, (x) => x);
-  const { vault, saving } = useStore(session, (x) => x);
+  const { vault, saving, email } = useStore(session, (x) => x);
   const [folders, setFolders] = useState(false);
   const single = alone(vault);
   const accounts = scope({ ...s, accountId: null }, vault);
@@ -112,6 +114,13 @@ export function Sidebar() {
             {s.online && saving === "offline" && <p className="offline"><Icon name="offline" />Not synced yet</p>}
             {s.update && <Button size="s" className="update" onClick={s.update}>Reload for the new version</Button>}
             {s.version?.next && <Button size="s" className="update" onClick={getUpdate}>Get Koel {s.version.next}</Button>}
+            {!session.get().demo && (
+              <button type="button" className="nav account" data-menu="login" aria-haspopup="menu" title="Your Koel login" onClick={(e) => openLogin(e.currentTarget)}>
+                <Icon name="user" />
+                <span className="mail">{email}</span>
+                <Icon name="more" size={14} />
+              </button>
+            )}
             <div className="foot-tools">
               <Tool id="settings" icon="settings" tip="above" />
               <Tool id="agents" icon="agent" tip="above" />
@@ -120,6 +129,7 @@ export function Sidebar() {
             </div>
           </div>
         </div>
+        <Edge panel="side" />
       </nav>
       <div className="sidebar-scrim" onClick={() => ui.set({ sidebar: false })} />
     </>

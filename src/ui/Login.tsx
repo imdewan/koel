@@ -279,7 +279,7 @@ export function Recover({ email: known, back }: { email?: string; back: () => vo
 }
 
 export function Locked() {
-  const email = useStore(session, (s) => s.email);
+  const { email, synced } = useStore(session, (s) => s);
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -325,7 +325,7 @@ export function Locked() {
           <WithPasskey />
           <div className="lock-links">
             <button type="button" className="link" onClick={() => setLost(true)}>Forgot your password?</button>
-            {sure ? <button type="button" className="link" onClick={() => void signOut()}>Yes, clear this device</button> : <button type="button" className="link" onClick={() => setSure(true)}>Sign out</button>}
+            {sure ? <button type="button" className="link" onClick={() => void signOut()}>{synced ? "Yes, clear this device" : "Yes, delete it for good"}</button> : <button type="button" className="link" onClick={() => setSure(true)}>Sign out</button>}
           </div>
         </form>
       )}

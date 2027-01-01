@@ -86,7 +86,7 @@ export async function start(): Promise<void> {
   const [record, stored, seen] = await idb.getMany<unknown>("meta", ["login", "key", "seen"]).catch(() => []);
   if (!record) return session.set({ status: "new" });
   saved = record as Saved;
-  if (!stored) return session.set({ status: "locked", email: saved.email });
+  if (!stored) return session.set({ status: "locked", email: saved.email, synced: saved.synced });
   key = stored as CryptoKey;
   try {
     const v = normaliseVault(await openJson<Vault>(key, saved.vault));
@@ -96,7 +96,7 @@ export async function start(): Promise<void> {
     for (const fn of hooks.open) fn();
   } catch {
     key = null;
-    session.set({ status: "locked", email: saved.email });
+    session.set({ status: "locked", email: saved.email, synced: saved.synced });
   }
 }
 
@@ -198,7 +198,7 @@ async function clearDevice(): Promise<void> {
   saved = null;
   for (const fn of hooks.close) fn();
   await idb.clear("meta", "index", "bodies");
-  for (const k of ["koel:setup", "koel:ui", "koel:here"]) localStorage.removeItem(k);
+  for (const k of ["koel:setup", "koel:ui", "koel:here", "koel:widths"]) localStorage.removeItem(k);
 }
 
 async function wipe(): Promise<void> {

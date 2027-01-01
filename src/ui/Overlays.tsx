@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { markdownToHtml } from "../../shared/markdown.ts";
 import { providerForDomain } from "../../shared/providers.ts";
 import { newId, type Profile } from "../../shared/types.ts";
-import { remind } from "../lib/actions.ts";
+import { remind, waiting } from "../lib/actions.ts";
 import { aiShown, withAi } from "../lib/ai.ts";
 import { api } from "../lib/api.ts";
 import { setTag, tagNamed } from "../lib/automate.ts";
@@ -10,8 +10,8 @@ import { openChat } from "../lib/chat.ts";
 import { tagsOf } from "../lib/noted.ts";
 import { act, type Command, commands, deleteProfile, editor, folderCommands, groupName, moveCommand, sortedAccounts, sortedProfiles, switchProfile, titleOf } from "../lib/commands.ts";
 import { index, people, thread } from "../lib/mailbox.ts";
-import { compose, newMessage, patchDraft, sendLater } from "../lib/outbox.ts";
-import { session, update, vault } from "../lib/session.ts";
+import { compose, newMessage, outboxCount, patchDraft, sendLater } from "../lib/outbox.ts";
+import { lock, session, signOut, update, vault } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { dismiss, go, toast, ui, type Toast } from "../lib/ui.ts";
 import { parseWhen, presets, fullDate } from "../lib/when.ts";
@@ -43,6 +43,7 @@ export function Overlays() {
     case "separate": return <SeparateSheet />;
     case "delete-profile": return <DeleteProfile id={o.id} />;
     case "split": return <SplitSheet />;
+    case "sign-out": return <SignOut />;
     case "tag": return <TagSheet threads={o.threads} />;
     case "ai-sort": return <SortConsent run={o.run} />;
     case "ai-consent": return <AiConsent run={o.run} />;
@@ -311,6 +312,31 @@ function DeleteProfile({ id }: { id: string }) {
         {n > 0 && others.length > 1 && <div className="field"><label>Move {n === 1 ? "it" : "them"} to</label><Choice label="Move the accounts to" value={to} options={others.map((p) => ({ id: p.id, name: p.name }))} onChange={setTo} /></div>}
         {others.length === 1 && <p className="note">{heir} is the only one left then, so Koel goes by account and stops showing profiles.</p>}
         <div className="sheet-foot"><Button kind="quiet" onClick={close}>Cancel</Button><Button kind="solid" type="submit">Delete</Button></div>
+      </form>
+    </Sheet>
+  );
+}
+
+/** A login that lives on this device only is gone once it is cleared, so that is said in other words. */
+function SignOut() {
+  const { email, synced, saving } = useStore(session, (s) => s);
+  const [busy, setBusy] = useState(false);
+  const mails = outboxCount();
+  const changes = waiting();
+  const left = [mails && `${mails} unsent ${mails === 1 ? "email" : "emails"}`, changes ? `${changes} ${changes === 1 ? "change" : "changes"} to your mail` : synced && saving === "offline" && "your latest settings"].filter(Boolean).join(" and ");
+  return (
+    <Sheet label="Sign out" className="small" onClose={close}>
+      <form noValidate className="stack" onSubmit={(e) => { e.preventDefault(); setBusy(true); void signOut().then(close); }}>
+        <h2>{synced ? "Sign out of Koel?" : "Delete this login?"}</h2>
+        <p className="lead">{synced
+          ? `This device forgets your login and the mail saved here. Your accounts and settings stay with ${email}, for when you sign in again.`
+          : "It exists on this device only, so signing out deletes it for good, with your accounts, tags and settings. Your mail stays with your email providers. To keep the login, lock Koel instead."}</p>
+        {left && <p className="note error" role="alert">Still waiting for a connection: {left}. You lose {mails + changes === 1 ? "it" : "them"} if you sign out now.</p>}
+        <div className="sheet-foot">
+          <Button kind="quiet" onClick={close}>Cancel</Button>
+          {!synced && <Button icon="lock" onClick={() => { close(); void lock(); }}>Lock instead</Button>}
+          <Button kind="solid" type="submit" busy={busy}>{synced ? "Sign out" : "Delete and sign out"}</Button>
+        </div>
       </form>
     </Sheet>
   );

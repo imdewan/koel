@@ -178,6 +178,15 @@ function accountMenu(id: string): MenuContent | null {
   };
 }
 
+/** Who is signed in to Koel, and the way out. */
+function loginMenu(): MenuContent {
+  return { title: session.get().email, items: [row("settings", "settings"), row("shortcuts", "keyboard"), null, row("lock", "lock"), row("sign-out", "leave")] };
+}
+export const openLogin = (el: HTMLElement): void => {
+  const r = el.getBoundingClientRect();
+  openMenu(loginMenu(), r.left, r.top - 4, el);
+};
+
 function profileMenu(id: string): MenuContent {
   const p = vault().profiles.find((x) => x.id === id);
   const accounts = new Set(vault().accounts.filter((a) => !p || a.profileId === p.id).map((a) => a.id));
@@ -313,6 +322,7 @@ function contentFor(el: Element, frame: HTMLIFrameElement | null, x: number, y: 
     : d?.menu === "place" ? placeMenu(id)
     : d?.menu === "folder" ? folderMenu(id, d.path!)
     : d?.menu === "tag" ? tagMenu(id)
+    : d?.menu === "login" ? loginMenu()
     : outer.closest(".app") && !outer.closest(".scrim, .compose-scrim, .composer, .settings, .chat") ? appMenu() : null;
   return content && { content, held: d?.menu === "message" || held?.classList.contains("reading") ? null : held };
 }

@@ -10,7 +10,7 @@ import { getUpdate, lookForUpdate } from "../lib/commands.ts";
 import { goToGoogle } from "../lib/google.ts";
 import { dissolve, hashSeed } from "../lib/dither.ts";
 import { messageCount } from "../lib/mailbox.ts";
-import { changePassword, deleteLogin, lock, newSecret, session, signOut, update, wrapForAgent } from "../lib/session.ts";
+import { changePassword, deleteLogin, lock, newSecret, session, update, wrapForAgent } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
 import { alone, toast, ui, type Ui } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
@@ -41,6 +41,7 @@ export function Settings({ page }: { page: Page }) {
       <div className="settings-body">
         <nav className="settings-nav" aria-label="Settings pages" ref={nav}>
           {PAGES.map((p) => <button key={p.id} type="button" className={cx("nav", page === p.id && "on")} aria-current={page === p.id ? "page" : undefined} onClick={() => ui.set({ settings: p.id })}><Icon name={p.icon} /><span>{(single && p.single) || p.name}</span></button>)}
+          {!session.get().demo && <button type="button" className="nav leave" onClick={() => ui.set({ overlay: { kind: "sign-out" } })}><Icon name="leave" /><span>Sign out</span></button>}
         </nav>
         <div className="settings-page" key={page}>
           {page === "general" && <General />}
@@ -573,7 +574,7 @@ function Security() {
             <div className="sheet-foot start"><Button kind="solid" type="submit">Turn on Touch ID</Button><Button kind="quiet" onClick={() => setTouchPass(null)}>Cancel</Button></div>
           </form>
         )}
-        <div className="sheet-foot start"><Button icon="lock" onClick={() => void lock()}>Lock now</Button><Button kind="quiet" onClick={() => void signOut()}>Sign out and clear this device</Button></div>
+        <div className="sheet-foot start"><Button icon="lock" onClick={() => void lock()}>Lock now</Button><Button icon="leave" onClick={() => ui.set({ overlay: { kind: "sign-out" } })}>Sign out</Button></div>
       </Group>
       <Group title="Passkeys" note="Sign in and unlock with a fingerprint, face, phone or security key. Each one also gets you back in if you forget your master password. Add as many as you like.">
         <Passkeys onList={(n) => setHasKeys(n > 0)} />

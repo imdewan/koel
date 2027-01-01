@@ -30,6 +30,7 @@ export type Overlay =
   | { kind: "separate" }
   | { kind: "delete-profile"; id: string }
   | { kind: "split" }
+  | { kind: "sign-out" }
   | { kind: "tag"; threads: string[] }
   | { kind: "ai-sort"; run: () => void }
   | { kind: "ai-consent"; run: () => void }

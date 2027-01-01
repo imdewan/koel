@@ -12,6 +12,7 @@ import { useStore } from "../lib/store.ts";
 import { narrow } from "../lib/ui.ts";
 import { shortDate } from "../lib/when.ts";
 import { Button, cx, Dots, Face, Tool } from "./bits.tsx";
+import { Edge } from "./Edge.tsx";
 import { Icon } from "./icons.tsx";
 
 /** The assistant, next to the mail. What it may do on its own and what it asks about is decided in lib/chat.ts. */
@@ -56,6 +57,7 @@ export function Chat() {
   const places = [...(profiles.length > 1 ? [...profiles].sort((a, b) => a.order - b.order).map((p) => ({ id: p.id, name: p.name })) : []), ...(accounts.length > 1 ? [...accounts].sort((a, b) => a.order - b.order).map((a) => ({ id: a.id, name: a.email })) : [])];
   return (
     <aside className="chat" aria-label="Ask Koel">
+      <Edge panel="chat" />
       <header className="bar drag">
         <h2 className="view-title">Ask Koel</h2>
         <div className="bar-tools">
