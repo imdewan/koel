@@ -214,7 +214,8 @@ function Content({ m }: { m: Msg }) {
   }, [m, body, tries]);
   if (error) return <div className="body-note"><p>{error}</p><Button size="s" onClick={() => setTries((n) => n + 1)}>Try again</Button></div>;
   if (!body) return slow ? <div className="body-wait" role="status" aria-label="Loading message"><i /><i /><i /></div> : <div className="body-gap" />;
-  const files = body.attachments.filter((a) => !a.inline);
+  // Google sends an invitation twice in one mail: once for calendars to read, and once as a file.
+  const files = body.attachments.filter((a, _, all) => !a.inline && !(a.type === "text/calendar" && all.some((b) => b.type === "application/ics")));
   return (
     <>
       {body.html ? <Html m={m} body={body} /> : <Plain text={body.text ?? ""} />}
@@ -268,19 +269,55 @@ function Html({ m, body }: { m: Msg; body: Body }) {
     return () => window.removeEventListener("koel:theme", fn);
   }, []);
   const images = policy === "load" || allow;
-  const ready = useMemo(() => prepareHtml(body.html!, { images, dark }), [body.html, images, dark]);
+  const [day, setDay] = useState(pale.has(m.id));
+  const ready = useMemo(() => prepareHtml(body.html!, { images, dark, day }), [body.html, images, dark, day]);
+  const unreadable = useCallback(() => { pale.add(m.id); setDay(true); }, [m.id]);
   return (
     <>
       {!images && ready.remoteImages > 0 && <div className="body-note slim"><p>Images are off, so the sender cannot see that you opened this.</p><Button size="s" onClick={() => setAllow(true)}>Show images</Button></div>}
-      <Frame m={m} html={ready.html} framed={ready.styled && dark} parts={body.attachments} />
+      <Frame m={m} html={ready.html} framed={ready.styled && dark} night={ready.night} onPale={unreadable} parts={body.attachments} />
       {ready.trackers > 0 && <p className="tracker"><Icon name="shield" size={12} />{ready.trackers === 1 ? "1 tracker blocked" : `${ready.trackers} trackers blocked`}</p>}
     </>
   );
 }
 
 const heights = new Map<string, number>();
+/** Mail whose own dark look cannot be read. */
+const pale = new Set<string>();
 
-function Frame({ m, html, framed, parts }: { m: Msg; html: string; framed: boolean; parts: AttachmentInfo[] }) {
+type Rgb = [number, number, number, number];
+const rgb = (c: string): Rgb => { const n = (c.match(/[\d.]+/g) ?? []).map(Number); return [n[0] ?? 0, n[1] ?? 0, n[2] ?? 0, n[3] ?? 1]; };
+const light = ([r, g, b]: Rgb): number => { const f = (v: number) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+/** Whether most of the text stands out from what is behind it. Some dark looks only change half of a mail. */
+function legible(doc: Document, page: Rgb): boolean {
+  const view = doc.defaultView!;
+  const behind = new Map<Element | null, Rgb | null>([[null, page]]);
+  const ground = (el: Element | null): Rgb | null => {
+    if (behind.has(el)) return behind.get(el)!;
+    const s = view.getComputedStyle(el!);
+    const c = rgb(s.backgroundColor);
+    const found = s.backgroundImage !== "none" ? null : c[3] > 0.5 ? c : ground(el!.parentElement);
+    behind.set(el, found);
+    return found;
+  };
+  let all = 0;
+  let lost = 0;
+  const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(), i = 0; n && i < 400; n = walk.nextNode()) {
+    const el = n.parentElement;
+    const words = Math.min(80, (n.nodeValue ?? "").trim().length);
+    if (words < 2 || !el || el.tagName === "STYLE" || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    i++;
+    const back = ground(el);
+    if (!back) continue;
+    const [a, b] = [light(rgb(view.getComputedStyle(el).color)), light(back)].sort((x, y) => y - x);
+    all += words;
+    if ((a + 0.05) / (b + 0.05) < 2) lost += words;
+  }
+  return lost <= all * 0.04;
+}
+
+function Frame({ m, html, framed, night, onPale, parts }: { m: Msg; html: string; framed: boolean; night: boolean; onPale: () => void; parts: AttachmentInfo[] }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(heights.get(m.id) ?? 0);
   const [shown, setShown] = useState(false);
@@ -293,6 +330,9 @@ function Frame({ m, html, framed, parts }: { m: Msg; html: string; framed: boole
       const doc = frame.contentDocument;
       if (!doc?.body || done || doc.URL === "about:blank") return;
       done = true;
+      // Without this the browser puts a grey page of its own behind a dark mail.
+      frame.style.colorScheme = night ? "dark" : "";
+      if (night && !legible(doc, rgb(getComputedStyle(document.body).backgroundColor))) return onPale();
       const fit = () => {
         const el = doc.documentElement;
         const wide = doc.body.scrollWidth;
@@ -301,6 +341,10 @@ function Frame({ m, html, framed, parts }: { m: Msg; html: string; framed: boole
         const h = Math.ceil(doc.body.getBoundingClientRect().height * 1);
         if (h && Math.abs(h - (heights.get(m.id) ?? 0)) > 1) heights.set(m.id, h);
         setHeight(h);
+        // A mail with a dark look of its own. White behind it would show at the round corners.
+        const ground = getComputedStyle(doc.body).backgroundColor;
+        if (framed && !/^rgba\(.*, 0\)$|^transparent$/.test(ground)) frame.style.background = ground;
+        else frame.style.background = night ? "transparent" : "";
       };
       const quote = [...doc.querySelectorAll<HTMLElement>(QUOTES)].find((q) => !q.parentElement?.closest(QUOTES));
       if (quote && (doc.body.textContent ?? "").trim().length > (quote.textContent ?? "").trim().length + 1) {
@@ -357,7 +401,7 @@ function Frame({ m, html, framed, parts }: { m: Msg; html: string; framed: boole
       frame.removeEventListener("load", setUp);
       urls.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [html, m, parts]);
+  }, [html, m, parts, framed, night, onPale]);
   return <iframe ref={ref} className={cx("frame", framed && "framed", shown && "shown")} title={`Message from ${m.from.name || m.from.email}`} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={html} style={{ height }} />;
 }
 

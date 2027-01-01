@@ -8,11 +8,14 @@ import DOMPurify from "dompurify";
 
 const FORBID_TAGS = ["script", "iframe", "object", "embed", "form", "input", "button", "select", "textarea", "link", "meta", "base", "video", "audio", "source", "svg", "math", "dialog", "template"];
 
+/** Only addresses are checked against the list of allowed kinds. These say how something looks, and much mail is laid out with nothing else. */
+const LOOKS = ["width", "height", "align", "valign", "bgcolor", "border", "cellpadding", "cellspacing", "colspan", "rowspan", "color", "face", "size", "dir", "lang", "hspace", "vspace", "nowrap", "span", "start", "type", "media", "scope", "clear", "noshade", "reversed", "hidden"];
+
 const TRACKERS =
   /(^|\.)(list-manage\.com|mailchimp\.com|sendgrid\.net|mandrillapp\.com|mailgun\.(org|net)|hubspotemail\.net|hs-analytics\.net|klclick\d?\.com|klaviyomail\.com|customeriomail\.com|intercom-mail\.com|mixpanel\.com|google-analytics\.com|doubleclick\.net|mailtrack\.io|yesware\.com|superhuman\.com|streak\.com|bananatag\.com|getnotify\.com|pstmrk\.it|exct\.net|rs6\.net|sailthru\.com|braze\.com|iterable\.com)$/i;
 const PIXEL_PATH = /\/(open|track(ing)?|pixel|beacon|o|wf\/open|ss\/o|e\/o)([./?_-]|$)/i;
 
-export type Prepared = { html: string; trackers: number; remoteImages: number; styled: boolean };
+export type Prepared = { html: string; trackers: number; remoteImages: number; styled: boolean; /** It brings a dark look of its own, which is the one shown. */ night: boolean };
 
 const px = (v: string | null | undefined): number => (v && /^\s*\d/.test(v) ? parseFloat(v) : NaN);
 
@@ -33,10 +36,14 @@ function isTracker(img: HTMLImageElement): boolean {
   }
 }
 
-/** The whole message, ready for its frame. */
-export function prepareHtml(raw: string, options: { images: boolean; dark: boolean }): Prepared {
+/** Senders who made a dark look say so with one of these. They count on the page behind it being dark too. */
+const NIGHT = /prefers-color-scheme\s*:\s*dark|<meta[^>]+(supported-)?color-schemes?[^>]+\bdark\b/i;
+
+/** The whole message, ready for its frame. With `day` it is shown the way it looks on white, in the dark too. */
+export function prepareHtml(raw: string, options: { images: boolean; dark: boolean; day?: boolean }): Prepared {
+  const night = options.dark && !options.day && NIGHT.test(raw);
   const doc = DOMPurify.sanitize(raw, {
-    WHOLE_DOCUMENT: true, RETURN_DOM: true, FORBID_TAGS, FORBID_ATTR: ["srcset", "ping", "action", "formaction", "autofocus"], ADD_TAGS: ["style", "center"], ADD_ATTR: ["bgcolor", "background", "align", "valign"],
+    WHOLE_DOCUMENT: true, RETURN_DOM: true, FORBID_TAGS, FORBID_ATTR: ["srcset", "ping", "action", "formaction", "autofocus"], ADD_TAGS: ["style", "center"], ADD_ATTR: ["bgcolor", "background", "align", "valign"], ADD_URI_SAFE_ATTR: LOOKS,
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|cid:|data:image\/|blob:|#)/i,
   }) as unknown as HTMLElement;
   let trackers = 0;
@@ -62,14 +69,16 @@ export function prepareHtml(raw: string, options: { images: boolean; dark: boole
     a.setAttribute("target", "_blank");
     a.setAttribute("rel", "noopener noreferrer");
   }
-  for (const style of doc.querySelectorAll("style")) style.textContent = (style.textContent ?? "").replace(/@import[^;]+;?/gi, "");
+  // Koel can be dark on a light computer, and the other way round. The mail goes by Koel.
+  const shade = (_: string, which: string) => ((which.toLowerCase() === "dark") === night ? "(min-width:0px)" : "(max-width:0px)");
+  for (const style of doc.querySelectorAll("style")) style.textContent = (style.textContent ?? "").replace(/@import[^;]+;?/gi, "").replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/gi, shade);
   for (const el of doc.querySelectorAll<HTMLElement>('[style*="fixed"],[style*="sticky"]')) if (/fixed|sticky/.test(el.style.position)) el.style.position = "static";
   const html = doc.innerHTML;
   const styled = /bgcolor=|background(-color|-image)?\s*:|<table|(^|[^-])color\s*:/i.test(html);
-  const plainDark = options.dark && !styled;
+  const plainDark = night || (options.dark && !styled);
   const images = options.images ? "https: data: blob:" : "data: blob:";
   return {
-    trackers, remoteImages, styled,
+    trackers, remoteImages, styled, night,
     html: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${images}; style-src 'unsafe-inline'"><meta name="referrer" content="no-referrer"><style>
 :root{color-scheme:${plainDark ? "dark" : "light"}}
 html,body{margin:0;padding:0;overflow-x:auto;overflow-y:hidden}
@@ -86,7 +95,7 @@ pre{white-space:pre-wrap}p:first-child{margin-top:0}
 
 /** Part of someone else's message placed inside one being written: no styles sheets, no trackers, no scripts. */
 export function cleanFragment(raw: string): string {
-  const box = DOMPurify.sanitize(raw, { RETURN_DOM: true, FORBID_TAGS: [...FORBID_TAGS, "style"], FORBID_ATTR: ["class", "id", "srcset"], ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|data:image\/)/i }) as unknown as HTMLElement;
+  const box = DOMPurify.sanitize(raw, { RETURN_DOM: true, FORBID_TAGS: [...FORBID_TAGS, "style"], FORBID_ATTR: ["class", "id", "srcset"], ADD_URI_SAFE_ATTR: LOOKS, ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|data:image\/)/i }) as unknown as HTMLElement;
   for (const img of box.querySelectorAll("img")) if (isTracker(img) || !img.getAttribute("src")) img.remove();
   return box.innerHTML;
 }
