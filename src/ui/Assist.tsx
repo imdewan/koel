@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AI_SOURCES, modelName } from "../../shared/ai.ts";
 import type { Thread } from "../lib/mailbox.ts";
 import { remind } from "../lib/actions.ts";
-import { aiHasKey, aiWho, closeSummary, rewrite, said, summaries, summarize, summaryKey, withAi, write } from "../lib/ai.ts";
+import { aiHasKey, aiShown, aiWho, closeSummary, rewrite, said, summaries, summarize, summaryKey, withAi, write } from "../lib/ai.ts";
 import { act } from "../lib/commands.ts";
 import { calm } from "../lib/dither.ts";
 import { thread } from "../lib/mailbox.ts";
@@ -83,7 +83,7 @@ const dueFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "nume
 
 export function Summary({ t }: { t: Thread }) {
   const s = useStore(summaries, (x) => x.by[summaryKey(t)]);
-  if (!s) return null;
+  if (!s || !aiShown()) return null;
   return (
     <section className="brief" aria-label="Summary" aria-busy={s.state === "busy"}>
       {s.state === "busy" && <div className="brief-wait" role="status"><i /><i /><span>Reading {t.msgs.length === 1 ? "this message" : `${t.msgs.length} messages`}</span></div>}

@@ -4,10 +4,10 @@ import { api, ApiError } from "./api.ts";
 import { allThreads, bodyNow, type Msg, type Thread, wroteIt } from "./mailbox.ts";
 import { htmlToPlain } from "./outbox.ts";
 import { compile, haystack } from "./search.ts";
-import { session, vault } from "./session.ts";
+import { session, vault, update } from "./session.ts";
 import { createStore } from "./store.ts";
 import { ensureBodies, searchServers } from "./sync.ts";
-import { ui } from "./ui.ts";
+import { toast, ui } from "./ui.ts";
 
 /**
  * AI help. It sends just the messages a question needs, and what comes back is shown as plain text.
@@ -15,6 +15,14 @@ import { ui } from "./ui.ts";
  */
 
 const settings = () => session.get().vault.settings;
+/** Somebody who wants nothing to do with AI. Every trace of it is gone then, except the switch that brings it back. */
+export const aiOff = (): boolean => settings().ai === "off";
+export function useAi(on: boolean): void {
+  const s = settings();
+  // Whoever agreed to it before does not have to again.
+  update((v) => Object.assign(v.settings, { ai: on ? (s.aiOk ? "on" : "ask") : "off", t: Date.now() }));
+  if (!on) ui.set({ chat: false, chatWide: false, ...(ui.get().settings === "ai" || ui.get().settings === "agents" ? { settings: "general" as const } : {}) });
+}
 export const aiShown = (): boolean => (settings().ai ?? "ask") !== "off" && !session.get().demo;
 export const aiHasKey = (): boolean => !!settings().aiKey || !!api.config?.ai;
 /** Who would read the mail, and whether they may learn from it. */
@@ -32,6 +40,7 @@ export const aiReady = (): boolean => aiShown() && aiHasKey() && aiAgreed();
 /** Runs now, or after the person has read what gets sent and said yes. */
 export function withAi(run: () => void): void {
   if (aiReady()) return run();
+  if (aiOff()) return void toast("This needs AI, which you turned off in Settings.");
   ui.set({ overlay: { kind: "ai-consent", run } });
 }
 

@@ -1,6 +1,6 @@
 import type { Vault } from "../../shared/types.ts";
 import { markAllRead, markDone, markRead, moveTo, returnToInbox, sortSender, spam, TAB, toggleRead, toggleStar, trash, undoLast, unsubscribe } from "./actions.ts";
-import { aiShown, summarize, withAi } from "./ai.ts";
+import { aiOff, aiShown, summarize, withAi } from "./ai.ts";
 import { closeChat, openChat } from "./chat.ts";
 import { dissolve } from "./dither.ts";
 import { allThreads, index, message, thread, type Thread } from "./mailbox.ts";
@@ -322,7 +322,7 @@ const BASE: Command[] = [
   { id: "updates", title: "Check for updates", group: "App", words: "new version upgrade", when: () => !!window.koel, run: () => void lookForUpdate() },
   { id: "settings", title: "Settings", group: "App", keys: ["mod+,"], typing: true, run: () => ui.set({ settings: "general", overlay: null }) },
   { id: "automations", title: "Tags and automations", group: "App", words: "rules filters labels ai sort", run: () => ui.set({ settings: "automations", overlay: null }) },
-  { id: "agents", title: "Connect an AI agent", group: "App", words: "mcp claude chatgpt cursor", run: () => ui.set({ settings: "agents", overlay: null }) },
+  { id: "agents", title: "Connect an AI agent", group: "App", words: "mcp claude chatgpt cursor", when: () => !aiOff(), run: () => ui.set({ settings: "agents", overlay: null }) },
   { id: "light", title: () => (vault().settings.light ? "Switch to dark mode" : "Switch to light mode"), group: "App", words: "theme look appearance dark light", run: () => dissolve(() => update((v) => { v.settings = { ...v.settings, light: !v.settings.light, t: Date.now() }; })) },
   { id: "lock", title: "Lock Koel", group: "App", keys: ["mod+shift+l"], when: () => !session.get().demo, run: () => dissolve(() => void lock()) },
   { id: "sign-out", title: "Sign out", group: "App", words: "log out logout leave switch login", when: () => !session.get().demo, run: () => ui.set({ overlay: { kind: "sign-out" } }) },

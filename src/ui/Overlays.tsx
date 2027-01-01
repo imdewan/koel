@@ -226,17 +226,18 @@ function SnippetSheet() {
 const COMPOSE_KEYS: [string, string][] = [
   ["Send", "mod+enter"], ["Send and mark done", "mod+shift+enter"], ["Send later", "mod+shift+l"], ["Remind me if nobody replies", "mod+shift+h"], ["Insert a snippet", "mod+;"], ["Write with AI", "mod+j"], ["Attach files", "mod+shift+a"], ["Move an introduction to Bcc", "mod+shift+i"], ["Edit To, Cc or Bcc", "mod+shift+o"], ["Discard the draft", "mod+shift+,"], ["Close and keep the draft", "escape"],
 ];
+const AI_KEYS = new Set(["ask", "summarize", "write-ai"]);
 function Shortcuts() {
   const groups = new Map<string, [string, string[]][]>();
   const seen = new Set<string>();
   for (const c of commands()) {
-    if (!c.keys || seen.has(c.id) || (c.group === "Profiles" && c.when && !c.when())) continue;
+    if (!c.keys || seen.has(c.id) || (AI_KEYS.has(c.id) && !aiShown()) || (c.group === "Profiles" && c.when && !c.when())) continue;
     seen.add(c.id);
     const names: Record<string, string> = { star: "Star", read: "Mark read or unread", "filter-unread": "Unread only", "filter-starred": "Starred only", sidebar: "Show or hide the sidebar" };
     groups.set(c.group, [...(groups.get(c.group) ?? []), [names[c.id] ?? titleOf(c), c.keys.slice(0, 1)]]);
   }
   const sections = ["Conversation", "Go to", "View", "Write", "Profiles", "App"].map((g): [string, [string, string[]][]] => [g, groups.get(g) ?? []]);
-  sections.splice(3, 0, ["While writing", COMPOSE_KEYS.map(([a, b]) => [a, [b]])]);
+  sections.splice(3, 0, ["While writing", COMPOSE_KEYS.filter(([a]) => a !== "Write with AI" || aiShown()).map(([a, b]) => [a, [b]])]);
   return (
     <Sheet label="Keyboard shortcuts" className="shortcuts" onClose={close}>
       <header className="sheet-top"><h2>Keyboard shortcuts</h2><button type="button" className="tool close" aria-label="Close" onClick={close}><Icon name="close" /></button></header>

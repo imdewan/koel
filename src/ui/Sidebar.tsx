@@ -2,7 +2,7 @@ import { useState } from "react";
 import { command, getUpdate, runCommand, sortedAccounts, switchAccount, switchProfile } from "../lib/commands.ts";
 import { index, mailbox } from "../lib/mailbox.ts";
 import { waiting } from "../lib/actions.ts";
-import { aiShown } from "../lib/ai.ts";
+import { aiOff, aiShown } from "../lib/ai.ts";
 import { tagCounts } from "../lib/noted.ts";
 import { session } from "../lib/session.ts";
 import { useStore } from "../lib/store.ts";
@@ -123,7 +123,7 @@ export function Sidebar() {
             )}
             <div className="foot-tools">
               <Tool id="settings" icon="settings" tip="above" />
-              <Tool id="agents" icon="agent" tip="above" />
+              {!aiOff() && <Tool id="agents" icon="agent" tip="above" />}
               <Tool id="shortcuts" icon="keyboard" tip="above" />
               {!session.get().demo && <Tool id="lock" icon="lock" tip="above" />}
             </div>

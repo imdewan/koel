@@ -57,7 +57,7 @@ function Rules() {
               <button type="button" className="rule-words" onClick={() => building.set({ now: a })}>
                 {a.name && <b>{a.name}</b>}
                 <span>{inWords(a, tags)}</span>
-                <small>{[a.ai ? "Judged by AI" : "", ran[a.id] ? `ran on ${ran[a.id]} ${ran[a.id] === 1 ? "message" : "messages"}` : a.on ? "has not run yet" : ""].filter(Boolean).join(", ") || "off"}{a.on && a.ai && !aiSorts() ? ". Waits for AI sorting, which is off" : ""}</small>
+                <small>{[a.ai ? (aiShown() ? "Judged by AI" : "Does nothing while AI is off") : "", ran[a.id] ? `ran on ${ran[a.id]} ${ran[a.id] === 1 ? "message" : "messages"}` : a.on && !(a.ai && !aiShown()) ? "has not run yet" : ""].filter(Boolean).join(", ") || "off"}{a.on && a.ai && aiShown() && !aiSorts() ? ". Waits for AI sorting, which is off" : ""}</small>
               </button>
               <label className="switch-only"><input type="checkbox" role="switch" aria-label={a.name || inWords(a, tags)} checked={a.on} onChange={(e) => { const on = e.target.checked; const flip = () => saveRule({ ...a, on }); if (on && a.ai) withSorting(flip); else flip(); }} /><i className="switch" aria-hidden="true" /></label>
               <Tool icon="trash" label="Delete" onClick={() => deleteRule(a.id)} />
@@ -232,7 +232,7 @@ function Tags() {
       <p className="lead">Press T on a conversation to tag it. Tags stay in Koel, so your email provider never sees them.</p>
       {tags.map((t) => (edit?.id === t.id ? <TagForm key={t.id} start={edit} onDone={() => setEdit(null)} /> : (
         <div key={t.id} className="row-setting tag-row">
-          <span><b><Dot tag={t} />{t.name}</b><small>{t.what ? `${t.auto ? "AI adds it to: " : ""}${t.what}` : byRule.has(t.id) ? "An automation adds it." : "You add it yourself."}</small></span>
+          <span><b><Dot tag={t} />{t.name}</b><small>{t.what ? `${t.auto && aiShown() ? "AI adds it to: " : ""}${t.what}` : byRule.has(t.id) ? "An automation adds it." : "You add it yourself."}</small></span>
           <span className="tools">
             {counts.all[t.id] ? <button type="button" className="link" onClick={() => go({ kind: "tag", id: t.id })}>{counts.all[t.id]}</button> : null}
             <Tool icon="draft" label="Edit" onClick={() => setEdit(t)} /><Tool icon="trash" label="Delete" onClick={() => deleteTag(t.id)} />

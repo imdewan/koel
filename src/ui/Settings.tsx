@@ -4,7 +4,7 @@ import { MIN_PASSWORD, sha256 } from "../../shared/crypto.ts";
 import { newId, type Agent, type AgentEvent, type AgentScope, type Profile, type Settings as Prefs, type Snippet } from "../../shared/types.ts";
 import { removeAccount } from "../lib/accounts.ts";
 import { TAB } from "../lib/actions.ts";
-import { aiHasKey, aiWho } from "../lib/ai.ts";
+import { aiHasKey, aiWho, useAi } from "../lib/ai.ts";
 import { api } from "../lib/api.ts";
 import { getUpdate, lookForUpdate } from "../lib/commands.ts";
 import { goToGoogle } from "../lib/google.ts";
@@ -29,6 +29,7 @@ const PAGES: { id: Page; name: string; /** What it is called for someone without
 
 export function Settings({ page }: { page: Page }) {
   const single = useStore(session, (s) => alone(s.vault));
+  const off = useStore(session, (s) => s.vault.settings.ai === "off");
   const nav = useRef<HTMLElement>(null);
   // On a phone the pages are a row that scrolls sideways.
   useEffect(() => void nav.current?.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "center" }), [page]);
@@ -40,7 +41,7 @@ export function Settings({ page }: { page: Page }) {
       </header>
       <div className="settings-body">
         <nav className="settings-nav" aria-label="Settings pages" ref={nav}>
-          {PAGES.map((p) => <button key={p.id} type="button" className={cx("nav", page === p.id && "on")} aria-current={page === p.id ? "page" : undefined} onClick={() => ui.set({ settings: p.id })}><Icon name={p.icon} /><span>{(single && p.single) || p.name}</span></button>)}
+          {PAGES.filter((p) => !off || p.id === page || (p.id !== "ai" && p.id !== "agents")).map((p) => <button key={p.id} type="button" className={cx("nav", page === p.id && "on")} aria-current={page === p.id ? "page" : undefined} onClick={() => ui.set({ settings: p.id })}><Icon name={p.icon} /><span>{(single && p.single) || p.name}</span></button>)}
           {!session.get().demo && <button type="button" className="nav leave" onClick={() => ui.set({ overlay: { kind: "sign-out" } })}><Icon name="leave" /><span>Sign out</span></button>}
         </nav>
         <div className="settings-page" key={page}>
@@ -95,6 +96,7 @@ function General() {
       <Group title="Sending">
         <Row label="Time to undo a send"><Choice label="Time to undo a send" value={String(s.undoSeconds)} options={["0", "5", "10", "20", "30"].map((n) => ({ id: n, name: n === "0" ? "Off" : `${n}s` }))} onChange={(n) => setPref({ undoSeconds: Number(n) })} /></Row>
       </Group>
+      {!demo && <Ai />}
       <Group title="Notifications">
         <Toggle on={s.notifications && allowed} onChange={(on) => void notify(on)} label="Tell me about new mail" note="Only for the Important tab, and only when Koel is not in front." />
       </Group>
@@ -107,6 +109,20 @@ function General() {
         {!window.koel && "registerProtocolHandler" in navigator && <Row label="Open email links in Koel" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/app?mailto=%s`)}>Set as default</Button></Row>}
       </Group>
     </>
+  );
+}
+
+/** For people who want none of it. An agent that was let in stays in until it is taken off, so that is said. */
+function Ai() {
+  const off = useStore(session, (s) => s.vault.settings.ai === "off");
+  const synced = useStore(session, (s) => s.synced);
+  const [agents, setAgents] = useState(0);
+  useEffect(() => { if (off && (synced || api.config?.mode === "desktop")) void api.agents().then((x) => setAgents(x.agents.length)).catch(() => {}); }, [off, synced]);
+  return (
+    <Group title="AI">
+      <Toggle on={!off} onChange={useAi} label="Show AI features" note="Ask Koel, summaries, writing help, AI sorting and AI agents. When this is off, every trace of them is gone. Tabs, tags and your other automations keep working." />
+      {off && agents > 0 && <Row label={agents === 1 ? "1 agent can still reach your mail" : `${agents} agents can still reach your mail`} note="Hiding AI does not take away access you gave before."><Button size="s" onClick={() => ui.set({ settings: "agents" })}>Look at {agents === 1 ? "it" : "them"}</Button></Row>}
+    </Group>
   );
 }
 
@@ -155,7 +171,7 @@ function AiHelp() {
   return (
     <>
       <Group title="AI help" note="Goes through your unread mail with you, sums up conversations, drafts replies the way you write, and answers questions about your mail.">
-        <Toggle on={on} onChange={(x) => setPref({ ai: x ? "on" : "off", ...(x ? { aiOk: who.by } : {}) })} label="Use AI help" note={aiHasKey() ? `Only when you ask for something, the messages it needs are sent to ${AI_SOURCES[who.by].name}, by ${AI_SOURCES[who.by].who}. Koel's own server passes them on and keeps nothing.` : "Needs a key of your own, below."} />
+        <Toggle on={on} onChange={(x) => setPref({ ai: x ? "on" : "ask", ...(x ? { aiOk: who.by } : {}) })} label="Use AI help" note={aiHasKey() ? `Only when you ask for something, the messages it needs are sent to ${AI_SOURCES[who.by].name}, by ${AI_SOURCES[who.by].who}. Koel's own server passes them on and keeps nothing.` : "Needs a key of your own, below."} />
         {on && <Row label="Ask me before" note="Bigger changes are moving mail to Trash or spam, unsubscribing, anything AI picked by reading, and more than 20 conversations at once."><Choice label="Ask me before" value={s.aiAsk ?? "big"} options={[{ id: "big", name: "Bigger changes" }, { id: "all", name: "Every change" }]} onChange={(aiAsk) => setPref({ aiAsk })} /></Row>}
         {on && [["Ask Koel", "q"], ["Sum up a conversation", "m"], ["Reply with AI", "w"], ["Write or change text while writing", "mod+j"]].map(([label, keys]) => <Row key={keys} label={label}><Keys keys={keys} /></Row>)}
       </Group>
