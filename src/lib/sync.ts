@@ -26,6 +26,9 @@ const MAX_LOCAL = 20_000;
 
 const running = new Map<string, Promise<void>>();
 const again = new Map<string, Set<string>>();
+/** How often in a row a mailbox stayed shut although the sign-in is fine. Outlook does that now and then, and opens a moment later. */
+const shut = new Map<string, number>();
+const SHUT_FOR = [5, 15, 30, 60, 120, 240];
 let generation = 0;
 /** What looks at new mail before anybody is told about it. */
 let whenFresh: (a: Account, fresh: Msg[]) => void = () => {};
@@ -81,6 +84,7 @@ export function syncAccount(a: Account, depth: "quick" | "full" = "quick", extra
         notify(a, fresh);
       }
       if (depth === "full" || first) await pass(a, REST);
+      shut.delete(a.id);
       status(a.id, undefined);
       if (!ui.get().online) ui.set({ online: true });
       void prefetch();
@@ -89,7 +93,13 @@ export function syncAccount(a: Account, depth: "quick" | "full" = "quick", extra
       if (mine !== generation) return;
       ui.set((s) => ({ firstSync: { ...s.firstSync, [a.id]: false } }));
       const e = err as ApiError;
-      if (e.status === 0) {
+      const times = shut.get(a.id) ?? 0;
+      if (e.code === "closed" && times < SHUT_FOR.length) {
+        // Not worth a word yet, and "Connect again" would not help: the sign-in works.
+        shut.set(a.id, times + 1);
+        if (!first) status(a.id, undefined);
+        setTimeout(() => { if (mine === generation && vault().accounts.some((x) => x.id === a.id)) void syncAccount(a, depth, extra); }, SHUT_FOR[times]! * 1000);
+      } else if (e.status === 0) {
         ui.set({ online: false });
         status(a.id, undefined);
       } else status(a.id, e.message);
@@ -388,6 +398,7 @@ export function stopSync(): void {
   timers = [];
   running.clear();
   again.clear();
+  shut.clear();
   fetching.clear();
   filling.clear();
   forgetFiles();

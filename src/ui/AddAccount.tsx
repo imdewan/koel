@@ -7,7 +7,7 @@ import { api, type ApiError } from "../lib/api.ts";
 import { GUIDES } from "../lib/guides.ts";
 import { leaveDemo, session, vault } from "../lib/session.ts";
 import { toast, ui } from "../lib/ui.ts";
-import { Button, Choice, cx, Field, PasswordField } from "./bits.tsx";
+import { Button, Choice, cx, Dots, Field, PasswordField } from "./bits.tsx";
 import { FindICloud, Walk } from "./Guide.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -44,7 +44,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ on: "email" | "pass" | "form"; text: string } | null>(null);
   /** A sign-in that went through at Microsoft, for a mailbox that did not open. Kept, so that trying again needs no second one. */
-  const [held, setHeld] = useState<{ provider: Provider; got: Grant; sending: boolean; again: number; said: string; /** Opens, but cannot send. */ reads?: { setup: Setup; auth: Credentials } } | null>(null);
+  const [held, setHeld] = useState<{ provider: Provider; got: Grant; sending: boolean; again: number; /** Times Koel tried by itself. */ tries: number; /** Signed in, but the mailbox stayed shut. Often a matter of minutes. */ shut: boolean; said: string; /** Opens, but cannot send. */ reads?: { setup: Setup; auth: Credentials } } | null>(null);
   const box = useRef<HTMLFormElement>(null);
   const signing = useRef<AbortController | null>(null);
   useEffect(() => () => signing.current?.abort(), []);
@@ -92,9 +92,9 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
     }
   };
 
-  const oauth = async (provider: Provider, had?: Grant) => {
+  const oauth = async (provider: Provider, had?: Grant, quiet = false) => {
     setError(null);
-    setBusy(true);
+    if (!quiet) setBusy(true);
     signing.current?.abort();
     const stop = (signing.current = new AbortController());
     let got = had;
@@ -105,7 +105,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       const at = got.personal ? provider : settingsFor(provider, address.split("@")[1] ?? "");
       const works = await tryLogin({ ...setupFor(at, address), name: got.name, picture: got.picture }, auth);
       if (stop.signal.aborted) return;
-      if (works.mute) setHeld((h) => ({ provider, got: got!, sending: true, again: h ? h.again + 1 : 0, said: works.mute!, reads: { setup: works, auth } }));
+      if (works.mute) setHeld((h) => ({ provider, got: got!, sending: true, again: h ? h.again + 1 : 0, tries: 0, shut: false, said: works.mute!, reads: { setup: works, auth } }));
       else finish(works, auth);
     } catch (err) {
       if (stop.signal.aborted) return;
@@ -113,8 +113,9 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       if (got && provider.oauth === "microsoft" && (e.code === "auth" || e.code === "closed")) {
         if (!had) setEmail(got.email || email);
         const kept = got;
-        setHeld((h) => ({ provider, got: kept, sending: /^smtp/i.test(e.message), again: h ? h.again + 1 : 0, said: (e.data as { said?: string } | undefined)?.said ?? "" }));
-      } else setError({ on: "form", text: e.message });
+        setHeld((h) => ({ provider, got: kept, sending: /^smtp/i.test(e.message), again: h ? h.again + (quiet ? 0 : 1) : 0, tries: h && quiet ? h.tries + 1 : 0, shut: e.code === "closed", said: (e.data as { said?: string } | undefined)?.said ?? "" }));
+      } else if (quiet) setHeld((h) => h && { ...h, tries: h.tries + 1 });
+      else setError({ on: "form", text: e.message });
     } finally {
       if (signing.current === stop) setBusy(false);
     }
@@ -230,6 +231,15 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   /** Microsoft lets people sign in with any address. Its mail may well be somewhere else. */
   const elsewhere = held?.got.personal && !held.sending && email.trim().toLowerCase() === held.got.email.toLowerCase() ? providerForDomain(held.got.email.toLowerCase().split("@")[1] ?? "") : undefined;
   const away = elsewhere && elsewhere.id !== "outlook" ? elsewhere : null;
+  const waiting = !!held && held.shut && held.got.personal && !held.reads && !away && held.tries < AGAIN && FULL.test(email.trim());
+  // Outlook often turns a new app away for a while and then lets it in, so nobody should have to keep pressing.
+  useEffect(() => {
+    if (!waiting || busy) return;
+    const t = setTimeout(() => void oauth(held!.provider, held!.got, true), 8000);
+    return () => clearTimeout(t);
+  }, [held, waiting, busy, email]);
+  /** The address changed: what is being tried right now is about the old one. */
+  const retype = (v: string) => { signing.current?.abort(); signing.current = null; setBusy(false); setEmail(v); };
   const withWindow = () => { setWay("window"); void oauth(p!); };
   const withPassword = () => { drop(); setWay("password"); focus(email ? "input[type=password]" : "input[type=email]"); };
   const address = (
@@ -289,7 +299,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       {held && (
         <>
           <p className="note error" role="alert" key={held.again}>{held.reads ? "Your mail opens, but Microsoft does not let other apps send from this mailbox." : held.sending ? "Your mail opens, but Outlook does not let Koel send from this address."
-            : away ? `You sign in to Microsoft with ${held.got.email}, but the mail of that address is at ${NAMES[away.id] ?? away.name}.` : `Microsoft let you in, but the mailbox of ${email || "this address"} ${held.again ? "still does" : "did"} not open.`}</p>
+            : away ? `You sign in to Microsoft with ${held.got.email}, but the mail of that address is at ${NAMES[away.id] ?? away.name}.` : `Microsoft let you in, but the mailbox of ${email || "this address"} ${held.shut && held.got.personal ? (waiting ? "has not opened yet" : "still does not open") : held.again ? "still does not open" : "did not open"}.`}</p>
           {held.reads ? (
             <div className="help">
               <p>{held.got.personal ? "It is like that for many newer Outlook.com addresses, and there is no switch for it. You can add it to read and sort your mail, and write from another account." : "Whoever runs your mail can turn on authenticated SMTP for you. Until then you can add it to read and sort your mail."}</p>
@@ -302,13 +312,19 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
             </div>
           ) : held.got.personal ? (
             <div className="help">
+              {held.shut && (
+                <>
+                  <p>{waiting ? <>Outlook sometimes turns a new app away at first. Koel keeps trying and adds the account as soon as it opens. <Dots /></> : "Outlook can take a while to let a new app in. If IMAP is on, try again later today."}</p>
+                  <p>It can help to sign in to <a className="link" href="https://outlook.live.com/mail/" target="_blank" rel="noreferrer">Outlook on the web</a> once and finish any check it asks for.</p>
+                </>
+              )}
               <b>{GUIDES.outlook.title}</b>
-              <p>Outlook keeps it off until you turn it on. That is the usual reason.</p>
+              <p>Outlook keeps it off until you turn it on. If it is on already, there is nothing to do here.</p>
               <Walk steps={GUIDES.outlook.steps} />
             </div>
           ) : <div className="help"><b>Your organization decides this</b><p>Work and school mailboxes only open to other apps when whoever runs them allows it. Ask them to turn on IMAP and authenticated SMTP for your mailbox.</p></div>}
           {held.said && !away && <p className="note">Microsoft's answer: "{held.said}"</p>}
-          {!held.reads && <Field label="Your Outlook address" type="email" value={email} onChange={setEmail} placeholder="name@outlook.com" autoCapitalize="off" spellCheck={false} hint="If you sign in to Microsoft with another address, such as a Gmail one, type the address of the mailbox itself." />}
+          {!held.reads && <Field label="Your Outlook address" type="email" value={email} onChange={retype} placeholder="name@outlook.com" autoCapitalize="off" spellCheck={false} hint="If you sign in to Microsoft with another address, such as a Gmail one, type the address of the mailbox itself." />}
         </>
       )}
       {!stuck && useOauth && !held && (
@@ -347,6 +363,8 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   );
 }
 
+/** How often Koel tries again by itself: about five minutes. */
+const AGAIN = 20;
 const FULL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const hostOf = (kind: "imap" | "smtp", email: string): string => { const d = email.trim().toLowerCase().split("@")[1] ?? ""; return d.includes(".") ? `${kind}.${d}` : ""; };
 /** What most providers call their servers. */
