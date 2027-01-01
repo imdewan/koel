@@ -25,7 +25,7 @@ import { saveDraft, sendMail, verifySmtp } from "./mail/smtp.ts";
 import { ownPicture, pictures } from "./pictures.ts";
 import { pinnedFetch } from "./pinned.ts";
 
-export const VERSION = "0.1.1";
+export const VERSION = "0.1.2";
 
 /** How many different wrong passwords one person may try, and how long the wait is after that. */
 const GUESSES = { max: 25, window: 15 * 60_000 };
