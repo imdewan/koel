@@ -37,6 +37,8 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   /** Set once the servers for this address are known. */
   const [setup, setSetup] = useState<Setup | null>(() => (fixing ? { ...setupFor(providerById(fixing.provider) ?? ({ id: "other", name: fixing.imap.host, domains: [], method: "password" } satisfies Provider), fixing.email), imap: fixing.imap, smtp: fixing.smtp, user: fixing.auth.user, alt: undefined } : null));
   const [manual, setManual] = useState(false);
+  /** The person types the servers, so a changed address must not wipe them. */
+  const [byHand, setByHand] = useState(false);
   /** Google has two ways in: its own sign-in window, or an app password. Until one is picked, both are offered. */
   const [way, setWay] = useState<"window" | "password" | null>(fixing ? (fixing.auth.type === "password" ? "password" : "window") : null);
   const [busy, setBusy] = useState(false);
@@ -72,6 +74,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
     setPick(null);
     setSetup(null);
     setManual(false);
+    setByHand(false);
     setPass("");
     setWay(null);
   };
@@ -130,15 +133,37 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
     focus("input[type=email]");
   };
 
+  const wrong = (): string | null =>
+    !FULL.test(email.trim()) ? "Type a full address, such as name@example.com."
+      : !fixing && vault().accounts.some((a) => a.email.toLowerCase() === email.trim().toLowerCase()) ? "This account is already here." : null;
+  /** Open the server fields right away, filled in as far as Koel can tell. */
+  const typeServers = async () => {
+    const start = guess(email);
+    setError(null);
+    setManual(true);
+    setByHand(true);
+    setSetup(start);
+    focus(".servers input");
+    const found = FULL.test(email.trim()) ? await findSetup(email).catch(() => null) : null;
+    // Whatever was typed meanwhile stays.
+    if (found) setSetup((now) => (now === start ? { ...found, provider: null } : now));
+  };
+  const typeAddress = (v: string) => {
+    if (byHand && setup) setSetup(moved(setup, v));
+    else {
+      if (!fixing) setSetup(null);
+      setManual(false);
+    }
+    setEmail(v);
+    setError(null);
+  };
+
   /** Work out the servers for the typed address. Its own domain knows better than the tile that was pressed. */
   const look = async (): Promise<Setup | null> => {
     const address = email.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
-      setError({ on: "email", text: "Type a full address, such as name@example.com." });
-      return null;
-    }
-    if (!fixing && vault().accounts.some((a) => a.email.toLowerCase() === address.toLowerCase())) {
-      setError({ on: "email", text: "This account is already here." });
+    const no = wrong();
+    if (no) {
+      setError({ on: "email", text: no });
       return null;
     }
     const found = await findSetup(address);
@@ -152,6 +177,11 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
     setBusy(true);
     try {
       let s = setup;
+      if (byHand && s) {
+        const no = wrong();
+        if (no) return setError({ on: "email", text: no });
+        if (!s.imap.host || !s.smtp.host) return setError({ on: "form", text: "Type both servers first. Your email provider lists them in its help pages." });
+      }
       if (!s) {
         s = await look();
         if (!s) return;
@@ -204,7 +234,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   const withPassword = () => { drop(); setWay("password"); focus(email ? "input[type=password]" : "input[type=email]"); };
   const address = (
     <Field
-      label={pick ? "Email address" : "Or type any address"} type="email" value={email} onChange={(v) => { setEmail(v); if (!fixing) setSetup(null); setManual(false); setError(null); }}
+      label={pick ? "Email address" : "Or type any address"} type="email" value={email} onChange={typeAddress}
       placeholder={EXAMPLE[pick ?? ""] ?? "name@example.com"} autoComplete="email" autoCapitalize="off" spellCheck={false} disabled={!!fixing && !held} error={error?.on === "email" ? error.text : null}
     />
   );
@@ -292,6 +322,8 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
       {!stuck && !useOauth && !asking && (
         <>
           {address}
+          {pick === "other" && !setup && <p className="note">Koel finds the mail servers from your address. <button type="button" className="link" onClick={() => void typeServers()}>Enter IMAP and SMTP yourself</button></p>}
+          {byHand && setup && <Servers setup={setup} onChange={setSetup} />}
           {pick === "icloud" && !needsLogin && <FindICloud />}
           {guide && <div className="help"><b>{guide.title}</b><Walk key={pick} steps={guide.steps} />{guide.note && <p className="note">{guide.note}</p>}</div>}
           {needsLogin && <Field label="Your @icloud.com address" type="email" value={login} onChange={setLogin} placeholder="name@icloud.com" autoCapitalize="off" spellCheck={false} hint="iCloud signs you in with this, even for a domain of your own." />}
@@ -300,7 +332,7 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
           {error?.on === "form" && <p className="note error" role="alert">{error.text}</p>}
           <Field label="Your name" value={name} onChange={setName} placeholder="Shown on mail you send" autoComplete="name" />
           {profiles.length > 1 && !fixing && !bare && <div className="field"><label>Profile</label><Choice label="Profile" value={into} options={profiles.map((x) => ({ id: x.id, name: x.name }))} onChange={setInto} /></div>}
-          {setup && (manual ? <Servers setup={setup} onChange={setSetup} /> : <button type="button" className="link" onClick={() => setManual(true)}>Server settings</button>)}
+          {setup && !byHand && (manual ? <Servers setup={setup} onChange={setSetup} /> : <button type="button" className="link" onClick={() => setManual(true)}>Server settings</button>)}
           {twoWays && !busy && <button type="button" className="link" onClick={withWindow}>Sign in with Google instead</button>}
         </>
       )}
@@ -315,6 +347,19 @@ export function AddAccount({ profileId, accountId, onDone, onAdded, bare, extra,
   );
 }
 
+const FULL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const hostOf = (kind: "imap" | "smtp", email: string): string => { const d = email.trim().toLowerCase().split("@")[1] ?? ""; return d.includes(".") ? `${kind}.${d}` : ""; };
+/** What most providers call their servers. */
+const guess = (email: string): Setup => ({
+  email: email.trim(), name: "", provider: null, label: "Any other email", user: email.trim(), sure: false,
+  imap: { host: hostOf("imap", email), port: 993, security: "tls" }, smtp: { host: hostOf("smtp", email), port: 465, security: "tls" },
+});
+/** Another address, the same typed servers. Only what was a guess from the old address follows along. */
+const moved = (s: Setup, email: string): Setup => ({
+  ...s, email: email.trim(), user: s.user === s.email ? email.trim() : s.user,
+  imap: { ...s.imap, host: s.imap.host === hostOf("imap", s.email) ? hostOf("imap", email) : s.imap.host }, smtp: { ...s.smtp, host: s.smtp.host === hostOf("smtp", s.email) ? hostOf("smtp", email) : s.smtp.host },
+});
+
 /** What the usual ports mean. Any other port keeps the choice already made. */
 const PORTS: Record<number, Endpoint["security"]> = { 993: "tls", 465: "tls", 143: "starttls", 587: "starttls", 25: "starttls" };
 
@@ -324,7 +369,7 @@ function Servers({ setup, onChange }: { setup: Setup; onChange: (s: Setup) => vo
     const set = (next: Partial<Endpoint>) => onChange({ ...setup, provider: setup.provider, [key]: { ...e, ...next } });
     return (
       <div className="server">
-        <Field label={label} value={e.host} onChange={(host) => set({ host: host.trim() })} spellCheck={false} autoCapitalize="off" />
+        <Field label={label} value={e.host} placeholder={`${key}.example.com`} onChange={(host) => set({ host: host.trim() })} spellCheck={false} autoCapitalize="off" />
         <Field label="Port" value={String(e.port)} inputMode="numeric" onChange={(v) => { const port = Number(v.replace(/\D/g, "")); set({ port, security: PORTS[port] ?? e.security }); }} />
         <div className="field"><label>Security</label><Choice label={`${label} security`} value={e.security === "none" ? "starttls" : e.security} options={[{ id: "tls", name: "TLS" }, { id: "starttls", name: "STARTTLS" }]} onChange={(security) => set({ security })} /></div>
       </div>
