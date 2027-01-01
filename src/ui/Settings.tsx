@@ -8,7 +8,7 @@ import { aiHasKey, aiWho, useAi } from "../lib/ai.ts";
 import { api } from "../lib/api.ts";
 import { ROW_STYLES, rowStyle } from "../lib/rows.ts";
 import { HomeMark, Sender } from "./List.tsx";
-import { HELP, getUpdate, lookForUpdate, mend, sortedAccounts } from "../lib/commands.ts";
+import { HELP, getUpdate, lookForUpdate, mend, restart, sortedAccounts } from "../lib/commands.ts";
 import { goToGoogle } from "../lib/google.ts";
 import { dissolve, hashSeed } from "../lib/dither.ts";
 import { messageCount } from "../lib/mailbox.ts";
@@ -106,7 +106,7 @@ function General() {
       <Group title="On this device">
         <Row label="Mail kept for offline reading and search" note={`${messageCount().toLocaleString()} messages here now, encrypted.`}><Choice label="Mail kept" value={String(s.historyDays)} options={[{ id: "30", name: "1 month" }, { id: "90", name: "3 months" }, { id: "365", name: "1 year" }, { id: "3650", name: "All" }]} onChange={(n) => setPref({ historyDays: Number(n) })} /></Row>
         {!window.koel && matchMedia("(pointer: fine)").matches && <Row label="Koel for your computer" note="An app for Mac, Windows and Linux. New mail shows up at once, and Proton Mail works too."><a className="btn line s" href="https://koel.email/download" target="_blank" rel="noopener noreferrer"><span className="btn-text">Get the app</span></a></Row>}
-        {version && <Row label={`Version ${version.current}`} note={version.next ? `${version.next} is out. Install it over this one. Your mail and settings stay.` : "Koel looks for new versions by itself and tells you in the sidebar."}><Button size="s" onClick={() => (version.next ? getUpdate() : void lookForUpdate())}>{version.next ? "Get it" : "Check now"}</Button></Row>}
+        {version && <Row label={`Version ${version.current}`} note={version.ready ? `${version.next} is ready. It starts the next time Koel does.` : version.next ? `${version.next} is out. Install it over this one. Your mail and settings stay.` : "Koel keeps itself up to date. Now and then a bigger version has to be installed, and the sidebar tells you."}><Button size="s" onClick={() => (version.ready ? void restart() : version.next ? getUpdate() : void lookForUpdate())}>{version.ready ? "Restart" : version.next ? "Get it" : "Check now"}</Button></Row>}
         {login !== null && <Toggle on={login} onChange={(on) => { setLogin(on); void window.koel!.loginItem.set(on); }} label="Open Koel when you log in" note="Scheduled mail and reminders need Koel to be open somewhere." />}
         {links === false && <Row label="Open email links in Koel" note="When you click an email address on a website or in another app."><Button size="s" onClick={() => void window.koel!.mailLinks.set().then(setLinks)}>Set as default</Button></Row>}
         {!window.koel && "registerProtocolHandler" in navigator && <Row label="Open email links in Koel" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/app?mailto=%s`)}>Set as default</Button></Row>}

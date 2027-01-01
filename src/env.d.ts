@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-type KoelVersion = { current: string; next?: string };
+type KoelVersion = { current: string; /** A newer version. */ next?: string; /** It was fetched already, and runs from the next start. */ ready?: boolean };
 
 /** What the desktop shell adds. Absent on the web. */
 interface KoelDesktop {
@@ -30,7 +30,7 @@ interface KoelDesktop {
   /** There is a connection again, so those to the mail servers should be made anew. */
   backOnline(): void;
   /** Which Koel this is, and the newer one if there is one. */
-  version: { get(): Promise<KoelVersion>; check(): Promise<KoelVersion>; download(): void; onChange(fn: (v: KoelVersion) => void): () => void };
+  version: { get(): Promise<KoelVersion>; check(): Promise<KoelVersion>; download(): void; /** Starts Koel again in the version that is ready. */ restart(): void; /** The page is up. Without this, an update is undone. */ works(): void; onChange(fn: (v: KoelVersion) => void): () => void };
   /** Whether links to an email address open here. */
   mailLinks: { get(): Promise<boolean>; set(): Promise<boolean> };
   loginItem: { get(): Promise<boolean>; set(on: boolean): Promise<void> };

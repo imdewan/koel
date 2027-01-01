@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { openMailLink } from "../lib/boot.ts";
-import { handleKey, runCommand } from "../lib/commands.ts";
+import { handleKey, restart, restartIfQuiet, runCommand } from "../lib/commands.ts";
 import { dissolve } from "../lib/dither.ts";
 import { compose } from "../lib/outbox.ts";
 import { leaveDemo, lock, session, touch } from "../lib/session.ts";
@@ -53,6 +53,13 @@ export function App() {
   const { active, step } = useStore(setup, (s) => s);
   const [connect, setConnect] = useState(connectQuery);
 
+  // An update that gets this far is kept. One that breaks the page never does, and the app goes back by itself.
+  useEffect(() => {
+    if (status === "loading" || !window.koel) return;
+    const t = setTimeout(() => window.koel?.version.works(), 1500);
+    return () => clearTimeout(t);
+  }, [status]);
+
   useEffect(() => {
     const keys = (e: KeyboardEvent) => { touch(); handleKey(e); };
     const moved = () => touch();
@@ -68,6 +75,8 @@ export function App() {
       if (name === "mailto") openMailLink(value ?? "");
       else if (name === "connect") location.hash = `#/connect?${value}`;
       else if (name === "saved") toast(`${value} is in Downloads`);
+      else if (name === "rest") restartIfQuiet();
+      else if (name === "restart") void restart();
       else runCommand(name);
     });
     return () => {

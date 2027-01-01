@@ -46,16 +46,18 @@ export const compose = createStore<{ drafts: Record<string, Draft>; active: stri
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function persistDrafts(): void {
-  if (session.get().demo) return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    try {
-      const keep = Object.values(compose.get().drafts).filter((d) => d.touched);
-      await idb.put("meta", "drafts", keep.length ? await sealJson(cacheKey(), keep) : undefined);
-    } catch {
-      // Locked while saving.
-    }
-  }, 300);
+  saveTimer = setTimeout(() => void saveDrafts(), 300);
+}
+export async function saveDrafts(): Promise<void> {
+  clearTimeout(saveTimer);
+  if (session.get().demo) return;
+  try {
+    const keep = Object.values(compose.get().drafts).filter((d) => d.touched);
+    await idb.put("meta", "drafts", keep.length ? await sealJson(cacheKey(), keep) : undefined);
+  } catch {
+    // Locked while saving.
+  }
 }
 
 export async function loadDrafts(): Promise<void> {
@@ -246,6 +248,12 @@ export function closeDraft(id: string): void {
     return;
   }
   void saveRemote(id);
+}
+
+/** Left open when Koel was quit, so they never got to the Drafts folder, where somebody would look for them. */
+export function putAwayDrafts(): void {
+  const { drafts, active } = compose.get();
+  for (const d of Object.values(drafts)) if (d.touched && !d.remote && d.id !== active) void saveRemote(d.id);
 }
 
 async function saveRemote(id: string): Promise<void> {

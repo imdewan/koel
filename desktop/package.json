@@ -9,7 +9,7 @@
   },
   "homepage": "https://koel.email",
   "license": "Apache-2.0",
-  "main": "build/main.cjs",
+  "main": "build/loader.cjs",
   "devDependencies": {
     "electron": "^45.8.3",
     "electron-builder": "^26.18.0"

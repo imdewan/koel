@@ -3,7 +3,7 @@ import { clearHistory, clearQueue, loadQueue } from "./actions.ts";
 import { api } from "./api.ts";
 import { backFromGoogle } from "./google.ts";
 import { load, mailbox, refreshRules, reset, thread } from "./mailbox.ts";
-import { compose, loadDrafts, newMessage } from "./outbox.ts";
+import { compose, loadDrafts, newMessage, putAwayDrafts } from "./outbox.ts";
 import { followPlace, forgetPlace, lastPlace } from "./place.ts";
 import { enterDemo, onClose, onOpen, session, start, update } from "./session.ts";
 import { arrived } from "./automate.ts";
@@ -127,6 +127,8 @@ onOpen(() => {
     if (mine !== opened) return;
     if (was?.open) reopen(was.open);
     if (was?.writing && compose.get().drafts[was.writing]) compose.set({ active: was.writing });
+    // On the web, another tab may be writing them right now.
+    if (window.koel) putAwayDrafts();
     followPlace();
     startSync();
     followVault();

@@ -78,7 +78,7 @@ Found a hole? [SECURITY.md](SECURITY.md) says how to report it.
 
 ## Desktop app
 
-The same app in a window of its own, for Mac, Windows and Linux. It hears about new mail at once, keeps working from the menu bar or tray, unlocks with Touch ID, tells you when there is a new version, and works with Proton Mail through [Bridge](https://proton.me/mail/bridge). Your login stays on that computer unless you choose to sync it.
+The same app in a window of its own, for Mac, Windows and Linux. It hears about new mail at once, keeps working from the menu bar or tray, unlocks with Touch ID, keeps itself up to date, and works with Proton Mail through [Bridge](https://proton.me/mail/bridge). Your login stays on that computer unless you choose to sync it.
 
 Downloads are on [koel.email/download](https://koel.email/download) and under [Releases](https://github.com/imdewan/koel/releases). The app has no Apple or Microsoft certificate yet, so your computer warns you the first time. The download page shows how to open it.
 
@@ -91,6 +91,23 @@ npm run desktop
 ```
 
 `npm run dist --prefix desktop` makes the installer for the system you are on. Pushing a tag such as `v0.1.0` builds all of them on GitHub and puts them in a draft release.
+
+<details>
+<summary><b>Small updates</b></summary>
+
+An installed app fetches `Koel-update.bin` from the newest release: Koel's own code and pages, about 3 MB, without Electron. It is used from the next start. `desktop/src/loader.ts` checks the signature and every file, and goes back to the version before if the new one does not come up.
+
+The file is made on your own computer, never on GitHub, because whoever holds the key can change the app on everybody's computer:
+
+```bash
+npm run build && node scripts/desktop.ts && node scripts/update.ts
+```
+
+Set the same `GOOGLE_DESKTOP_…` and `MICROSOFT_DESKTOP_…` values as on GitHub, if you use them. Add the file to the draft before you publish. Without it, apps ask people to install the new version by hand. Raise `LEVEL` in `desktop/src/pack.ts` when a release needs a full install, for example for a newer Electron.
+
+To ship a Koel of your own, delete `desktop/update.pub`, run `node scripts/update.ts key`, and change the address in `desktop/src/update.ts`.
+
+</details>
 
 ## Run it
 

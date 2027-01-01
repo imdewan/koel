@@ -2,10 +2,11 @@ import type { Vault } from "../../shared/types.ts";
 import { markAllRead, markDone, markRead, moveTo, returnToInbox, sortSender, spam, toggleRead, toggleStar, trash, undoLast, unsubscribe } from "./actions.ts";
 import { firstTab, hasTab, tabName, tabsFor } from "./tabs.ts";
 import { aiOff, aiShown, summarize, withAi } from "./ai.ts";
-import { closeChat, openChat } from "./chat.ts";
+import { chat, closeChat, openChat } from "./chat.ts";
 import { dissolve } from "./dither.ts";
 import { allThreads, index, message, thread, type Thread } from "./mailbox.ts";
-import { compose, newMessage, openDraft, reply, undoSend } from "./outbox.ts";
+import { compose, newMessage, openDraft, outboxCount, reply, saveDrafts, undoSend } from "./outbox.ts";
+import { carryPlace } from "./place.ts";
 import { lock, session, update, vault } from "./session.ts";
 import { setup } from "./setup.ts";
 import { filtering, narrowTo } from "./filter.ts";
@@ -225,11 +226,23 @@ export function getUpdate(): void {
   window.koel?.version.download();
   toast("The download page is open in your browser. Install the new version over this one.");
 }
+/** The newer version is here already. Drafts are put away first, and Koel opens again at the same place. */
+export async function restart(): Promise<void> {
+  await Promise.all([saveDrafts(), carryPlace()]);
+  window.koel?.version.restart();
+}
+/** Asked for while the window is closed. Only when nobody would notice. */
+export function restartIfQuiet(): void {
+  const { status, demo } = session.get();
+  const { toasts, overlay } = ui.get();
+  if (demo || !["open", "locked"].includes(status) || compose.get().active || outboxCount() || chat.get().turns.length || toasts.length || overlay) return;
+  void restart();
+}
 export async function lookForUpdate(): Promise<void> {
   try {
     const version = await window.koel!.version.check();
     ui.set({ version });
-    toast(version.next ? `Koel ${version.next} is out. Get it in the sidebar.` : `Koel ${version.current} is the newest version.`);
+    toast(version.ready ? `Koel ${version.next} is ready. Restart when it suits you.` : version.next ? `Koel ${version.next} is out. Get it in the sidebar.` : `Koel ${version.current} is the newest version.`);
   } catch {
     toast("Could not look for a new version. Check your connection and try again.", { tone: "error" });
   }

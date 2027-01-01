@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { command, getUpdate, lookNow, mend, runCommand, sortedAccounts, switchProfile } from "../lib/commands.ts";
+import { command, getUpdate, lookNow, mend, restart, runCommand, sortedAccounts, switchProfile } from "../lib/commands.ts";
 import { index, mailbox } from "../lib/mailbox.ts";
 import { waiting } from "../lib/actions.ts";
 import { aiOff, aiShown } from "../lib/ai.ts";
@@ -116,7 +116,7 @@ export function Sidebar() {
             {!s.online && <p className="offline"><Icon name="offline" />Offline{waiting() ? `. ${waiting()} ${waiting() === 1 ? "change" : "changes"} waiting` : ""}</p>}
             {s.online && saving === "offline" && <p className="offline"><Icon name="offline" />Not synced yet</p>}
             {s.update && <Button size="s" className="update" onClick={s.update}>Reload for the new version</Button>}
-            {s.version?.next && <Button size="s" className="update" onClick={getUpdate}>Get Koel {s.version.next}</Button>}
+            {s.version?.next && (s.version.ready ? <Button size="s" className="update" onClick={() => void restart()}>Restart for the new version</Button> : <Button size="s" className="update" onClick={getUpdate}>Get Koel {s.version.next}</Button>)}
             {!session.get().demo && (
               <button type="button" className="nav account" data-menu="login" aria-haspopup="menu" title={email} onClick={(e) => openLogin(e.currentTarget)}>
                 <Icon name="user" />

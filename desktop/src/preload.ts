@@ -33,7 +33,7 @@ contextBridge.exposeInMainWorld("koel", {
   setSyncServer: ask("server:set"),
   openFile: ask("open-file"),
   backOnline: tell("back-online"),
-  version: { get: ask("version:get"), check: ask("version:check"), download: tell("version:download"), onChange: listen("version") },
+  version: { get: ask("version:get"), check: ask("version:check"), download: tell("version:download"), restart: tell("version:restart"), works: tell("version:works"), onChange: listen("version") },
   loginItem: { get: ask("login:get"), set: ask("login:set") },
   mailLinks: { get: ask("links:get"), set: ask("links:set") },
 });

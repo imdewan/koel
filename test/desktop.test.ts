@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { Host } from "../desktop/src/host.ts";
-import { later, Updates, type Version } from "../desktop/src/update.ts";
+import { later } from "../desktop/src/later.ts";
+import { Updates, type Version } from "../desktop/src/update.ts";
 import { setAllowPrivate } from "../server/mail/guard.ts";
 import { setOAuthClients } from "../server/mail/oauth-token.ts";
 
@@ -46,7 +47,7 @@ test("a newer version is found, told once, and never an older one", async () => 
   const github: Server = createServer((_req, res) => res.writeHead(tag ? 302 : 503, tag ? { location: `https://github.com/imdewan/koel/releases/tag/${tag}` } : {}).end());
   await new Promise<void>((done) => github.listen(0, "127.0.0.1", done));
   const heard: Version[] = [];
-  const u = new Updates("0.1.0", (v) => heard.push(v), `http://127.0.0.1:${(github.address() as AddressInfo).port}/`);
+  const u = new Updates("0.1.0", (v) => heard.push(v), undefined, `http://127.0.0.1:${(github.address() as AddressInfo).port}/`);
   assert.deepEqual(await u.check(), { current: "0.1.0" });
   tag = "v0.2.0";
   assert.deepEqual(await u.check(), { current: "0.1.0", next: "0.2.0" });

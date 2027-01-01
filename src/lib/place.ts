@@ -14,10 +14,13 @@ let last = "";
 let timer: ReturnType<typeof setTimeout> | undefined;
 let ready = false;
 
+function here(): Place {
+  const { view, split, filter, open, settings, chat, chatWide } = ui.get();
+  return { view, split, filter, open, settings, chat, chatWide, writing: compose.get().active };
+}
 function keep(): void {
   if (!ready || session.get().status !== "open" || session.get().demo) return;
-  const { view, split, filter, open, settings, chat, chatWide } = ui.get();
-  const place: Place = { view, split, filter, open, settings, chat, chatWide, writing: compose.get().active };
+  const place = here();
   const now = JSON.stringify(place);
   if (now === last) return;
   last = now;
@@ -33,11 +36,24 @@ function keep(): void {
 ui.subscribe(keep);
 compose.subscribe(keep);
 
+/** The desktop app is about to start again, and its window forgets everything that is only kept for the tab. */
+export async function carryPlace(): Promise<void> {
+  clearTimeout(timer);
+  try {
+    if (ready && session.get().status === "open") sessionStorage.setItem(KEY, await sealJson(cacheKey(), here()));
+    const kept = sessionStorage.getItem(KEY);
+    if (kept) localStorage.setItem(KEY, kept);
+  } catch {
+    // Koel then starts at the inbox.
+  }
+}
+
 /** The place this tab was in before it was reloaded, if its key still fits. */
 export async function lastPlace(): Promise<Place | null> {
   ready = false;
   try {
-    const kept = sessionStorage.getItem(KEY);
+    const kept = sessionStorage.getItem(KEY) ?? localStorage.getItem(KEY);
+    localStorage.removeItem(KEY);
     return kept ? await openJson<Place>(cacheKey(), kept) : null;
   } catch {
     return null;

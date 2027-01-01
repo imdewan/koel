@@ -5,9 +5,11 @@ import { basename, extname, join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, Menu, type MenuItemConstructorOptions, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, Tray } from "electron";
 import type { MailAccess } from "../../shared/types.ts";
+import { VERSION } from "../../server/app.ts";
 import { SECURITY_HEADERS } from "../../server/env.ts";
 import { closeAll } from "../../server/mail/pool.ts";
 import { Host } from "./host.ts";
+import type { Starter } from "./loader.ts";
 import { Updates } from "./update.ts";
 import { Watcher } from "./watch.ts";
 
@@ -21,9 +23,11 @@ const mac = process.platform === "darwin";
 /** Tests run the real app without ever showing a window or taking the focus. */
 const unseen = process.env.KOEL_UNSEEN === "1";
 
-app.setName(NAME);
-app.setPath("userData", process.env.KOEL_DIR ?? join(app.getPath("appData"), NAME));
-if (unseen && mac) app.setActivationPolicy("prohibited");
+/** The part that started this one. It is older than this file when Koel has updated itself. */
+const starter = (globalThis as unknown as { koelStarter: Starter }).koelStarter;
+/** Started again by itself after an update, while nobody was looking. The window stays away until it is asked for. */
+const quiet = process.argv.includes("--quiet");
+if (mac && (unseen || quiet)) app.setActivationPolicy(unseen ? "prohibited" : "accessory");
 if (process.platform === "win32") app.setAppUserModelId("email.koel.desktop");
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 
@@ -54,19 +58,19 @@ function command(name: string, value?: string): void {
 const send = (channel: string, value: unknown) => win?.webContents.send(channel, value);
 
 const watcher = new Watcher((id) => send("mail", id));
-const updates = new Updates(app.getVersion(), (v) => send("version", v), process.env.KOEL_RELEASES);
+const updates = new Updates(VERSION, (v) => send("version", v), starter, process.env.KOEL_RELEASES);
 const getUpdate = () => openLink("https://koel.email/download");
 
 /** Where an agent waits for its answer. Only these may be opened besides ordinary links. */
 const returns = new Set<string>();
 const host = new Host({
   dir: app.getPath("userData"),
-  migrations: join(app.getAppPath(), "build", "drizzle"),
+  migrations: join(__dirname, "drizzle"),
   port: Number(process.env.KOEL_PORT) || PORT,
   online: () => net.isOnline(),
   clients: CLIENTS,
-  // The bridge is started by other programs, so it has to be a plain file outside the app's archive.
-  bridge: { command: process.execPath, args: [join(app.getAppPath(), "build", "bridge.cjs").replace("app.asar", "app.asar.unpacked"), file("agents.json")], env: { ELECTRON_RUN_AS_NODE: "1" } },
+  // The bridge is started by other programs, so it has to be a plain file outside the app's archive, and always in the same place.
+  bridge: { command: process.execPath, args: [join(starter.home, "bridge.cjs").replace("app.asar", "app.asar.unpacked"), file("agents.json")], env: { ELECTRON_RUN_AS_NODE: "1" } },
   onSignIn: (result) => { show(); send("sign-in", result); },
   onConnect: (query, returnsTo) => { returns.add(returnsTo); show(); command("connect", query); },
 });
@@ -107,8 +111,8 @@ function createWindow(): void {
   win = new BrowserWindow({
     width: place.width, height: place.height, ...(seen ? { x: place.x, y: place.y } : {}),
     minWidth: 400, minHeight: 480, show: false, title: NAME, backgroundColor: light ? "#ffffff" : "#0a0a0a",
-    ...(mac ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 19 } } : { autoHideMenuBar: true, icon: join(app.getAppPath(), "build", "icon.png") }),
-    webPreferences: { preload: join(app.getAppPath(), "build", "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, backgroundThrottling: false },
+    ...(mac ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 19 } } : { autoHideMenuBar: true, icon: join(__dirname, "icon.png") }),
+    webPreferences: { preload: join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true, backgroundThrottling: false },
   });
   if (place.max) win.maximize();
   const { webContents } = win;
@@ -120,7 +124,7 @@ function createWindow(): void {
     webContents.on("dom-ready", full);
   }
   // Shown once there is something to see, so it never opens as an empty box.
-  win.once("ready-to-show", () => { if (!(mac && app.getLoginItemSettings().wasOpenedAtLogin)) show(); });
+  win.once("ready-to-show", () => { if (!quiet && !(mac && app.getLoginItemSettings().wasOpenedAtLogin)) show(); });
   win.on("close", (e) => {
     save("window.json", { ...win!.getNormalBounds(), max: win!.isMaximized() });
     // Closing puts the window away. Mail keeps arriving, and scheduled mail still goes out.
@@ -159,7 +163,7 @@ function createWindow(): void {
 /* The page's files and its server */
 
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json" };
-const root = join(app.getAppPath(), "build", "ui");
+const root = join(__dirname, "ui");
 const { "Strict-Transport-Security": _web, ...HEADERS } = SECURITY_HEADERS;
 
 async function serve(req: Request): Promise<Response> {
@@ -215,6 +219,8 @@ answer("login:set", (open: boolean) => app.setLoginItemSettings({ openAtLogin: !
 answer("version:get", () => updates.now);
 answer("version:check", () => updates.check());
 on("version:download", getUpdate);
+on("version:restart", () => { if (updates.now.ready) startAgain(!asked && !win?.isVisible()); });
+on("version:works", () => starter.good());
 answer("links:get", () => app.isDefaultProtocolClient("mailto"));
 answer("links:set", () => app.setAsDefaultProtocolClient("mailto") && app.isDefaultProtocolClient("mailto"));
 
@@ -288,6 +294,7 @@ answer("open-file", async (name: string, type: string, data: ArrayBuffer) => {
 /* Menus */
 
 function menus(): void {
+  app.setAboutPanelOptions({ applicationName: NAME, applicationVersion: VERSION });
   const item = (label: string, name: string, accelerator?: string): MenuItemConstructorOptions => ({ label, accelerator, click: () => { show(); command(name); } });
   const line: MenuItemConstructorOptions = { type: "separator" };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -302,7 +309,7 @@ function menus(): void {
 }
 
 function makeTray(): void {
-  const image = nativeImage.createFromPath(join(app.getAppPath(), "build", mac ? "trayTemplate.png" : "tray.png"));
+  const image = nativeImage.createFromPath(join(__dirname, mac ? "trayTemplate.png" : "tray.png"));
   if (mac) image.setTemplateImage(true);
   tray = new Tray(image);
   tray.setToolTip(NAME);
@@ -311,7 +318,7 @@ function makeTray(): void {
     { type: "separator" },
     { label: `Open ${NAME}`, click: show },
     { label: "New Message", click: () => { show(); command("compose"); } },
-    ...(updates.now.next ? [{ label: `Get ${NAME} ${updates.now.next}…`, click: getUpdate }] : []),
+    ...(updates.now.ready ? [{ label: `Restart for ${NAME} ${updates.now.next}`, click: restartFromTray }] : updates.now.next ? [{ label: `Get ${NAME} ${updates.now.next}…`, click: getUpdate }] : []),
     { type: "separator" },
     { label: `Quit ${NAME}`, click: () => app.quit() },
   ]);
@@ -323,72 +330,99 @@ function makeTray(): void {
   }
 }
 
+/* Closing the window leaves Koel running, so an update would wait for days. Once the window has been away for a while, the page is asked whether anything is going on. If not, it starts again without one. */
+
+const REST = Number(process.env.KOEL_REST) || 5 * 60_000;
+let away = 0;
+function rest(): void {
+  const gone = !win || unseen || !win.isVisible();
+  away = gone ? away + 1 : 0;
+  // Two looks in a row, so that the window was away for at least that long.
+  if (away > 1 && updates.now.ready && ready) win?.webContents.send("command", "rest");
+}
+
+let asked = false;
+let leaving = false;
+function startAgain(quietly: boolean): void {
+  if (leaving) return;
+  leaving = true;
+  starter.restart(quietly);
+}
+/** The page first puts away what somebody is writing. If it does not answer, Koel starts again all the same. */
+function restartFromTray(): void {
+  asked = true;
+  command("restart");
+  setTimeout(() => startAgain(false), 2000);
+}
+
 /* Start and stop */
 
 const mailLink = (args: string[]) => args.find((a) => /^mailto:/i.test(a));
 
-if (!app.requestSingleInstanceLock()) app.quit();
-else {
-  app.on("second-instance", (_e, args) => {
-    show();
-    const link = mailLink(args);
-    if (link) command("mailto", link);
-  });
-  app.on("open-url", (e, url) => {
-    e.preventDefault();
-    if (!/^mailto:/i.test(url)) return;
-    show();
-    command("mailto", url);
-  });
-  app.on("activate", show);
-  app.on("before-quit", () => { quitting = true; });
-  // Everything runs in the one window, which is only ever hidden.
-  app.on("window-all-closed", () => app.quit());
-  app.on("web-contents-created", (_e, contents) => contents.on("will-attach-webview", (e) => e.preventDefault()));
+app.on("second-instance", (_e, args) => {
+  show();
+  const link = mailLink(args);
+  if (link) command("mailto", link);
+});
+app.on("open-url", (e, url) => {
+  e.preventDefault();
+  if (!/^mailto:/i.test(url)) return;
+  show();
+  command("mailto", url);
+});
+app.on("activate", show);
+app.on("before-quit", () => { quitting = true; });
+// Everything runs in the one window, which is only ever hidden.
+app.on("window-all-closed", () => app.quit());
+app.on("web-contents-created", (_e, contents) => contents.on("will-attach-webview", (e) => e.preventDefault()));
 
-  // Everything here finishes at once, so quitting never has to be held up and asked for again.
-  app.on("will-quit", () => {
-    watcher.set([]);
-    updates.stop();
-    closeAll();
-    rmSync(temp, { recursive: true, force: true });
-    host.stop();
-  });
+// Everything here finishes at once, so quitting never has to be held up and asked for again.
+app.on("will-quit", () => {
+  watcher.set([]);
+  updates.stop();
+  closeAll();
+  rmSync(temp, { recursive: true, force: true });
+  host.stop();
+});
 
-  void app.whenReady().then(async () => {
-    rmSync(temp, { recursive: true, force: true });
-    mkdirSync(app.getPath("userData"), { recursive: true, mode: 0o700 });
-    try {
-      await host.start();
-    } catch (err) {
-      if (!unseen) dialog.showErrorBox(`${NAME} could not start`, (err as Error).message);
-      console.error(err);
-      return app.exit(1);
-    }
-    const s = session.defaultSession;
-    s.protocol.handle("app", serve);
-    const ALLOWED = new Set(["notifications", "clipboard-sanitized-write", "fullscreen"]);
-    s.setPermissionRequestHandler((_w, what, done, details) => done(ALLOWED.has(what) && details.requestingUrl.startsWith(HOME)));
-    s.setPermissionCheckHandler((_w, what, origin) => ALLOWED.has(what) && `${origin}/`.startsWith(HOME));
-    s.on("will-download", (_e, item) => {
-      const path = free(app.getPath("downloads"), cleanName(item.getFilename()));
-      item.setSavePath(path);
-      item.once("done", (_x, state) => {
-        if (state !== "completed") return;
-        if (mac && !unseen) app.dock?.downloadFinished(path);
-        command("saved", basename(path));
-      });
+void app.whenReady().then(async () => {
+  rmSync(temp, { recursive: true, force: true });
+  mkdirSync(app.getPath("userData"), { recursive: true, mode: 0o700 });
+  try {
+    await host.start();
+  } catch (err) {
+    if (starter.failed((err as Error).message)) return;
+    if (!unseen) dialog.showErrorBox(`${NAME} could not start`, (err as Error).message);
+    console.error(err);
+    return app.exit(1);
+  }
+  const s = session.defaultSession;
+  s.protocol.handle("app", serve);
+  const ALLOWED = new Set(["notifications", "clipboard-sanitized-write", "fullscreen"]);
+  s.setPermissionRequestHandler((_w, what, done, details) => done(ALLOWED.has(what) && details.requestingUrl.startsWith(HOME)));
+  s.setPermissionCheckHandler((_w, what, origin) => ALLOWED.has(what) && `${origin}/`.startsWith(HOME));
+  s.on("will-download", (_e, item) => {
+    const path = free(app.getPath("downloads"), cleanName(item.getFilename()));
+    item.setSavePath(path);
+    item.once("done", (_x, state) => {
+      if (state !== "completed") return;
+      if (mac && !unseen) app.dock?.downloadFinished(path);
+      command("saved", basename(path));
     });
-    menus();
-    if (!unseen) makeTray();
-    createWindow();
-    updates.start();
-    const link = mailLink(process.argv);
-    if (link) command("mailto", link);
-    // After sleep the old connections look alive but are not.
-    const back = () => { closeAll(); setTimeout(() => { watcher.restart(); updates.again(); }, 1500); };
-    powerMonitor.on("resume", back);
-    // The page hears from the system when there is a connection again.
-    on("back-online", back);
   });
-}
+  menus();
+  if (!unseen) makeTray();
+  createWindow();
+  if (quiet && !unseen && mac) app.setActivationPolicy("regular");
+  updates.start();
+  // A page that is not up by now will not come up at all. Only an update can be undone, see `loader.ts`.
+  setTimeout(() => starter.failed("the page stayed empty"), 60_000);
+  setInterval(rest, REST);
+  const link = mailLink(process.argv);
+  if (link) command("mailto", link);
+  // After sleep the old connections look alive but are not.
+  const back = () => { closeAll(); setTimeout(() => { watcher.restart(); updates.again(); }, 1500); };
+  powerMonitor.on("resume", back);
+  // The page hears from the system when there is a connection again.
+  on("back-online", back);
+});
