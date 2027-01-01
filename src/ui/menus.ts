@@ -12,7 +12,7 @@ import { session, update, vault } from "../lib/session.ts";
 import { setup } from "../lib/setup.ts";
 import { syncAccount, syncAll } from "../lib/sync.ts";
 import { go, narrow, toast, ui } from "../lib/ui.ts";
-import { firstTab, isOn, moveTab, placesFor, setTabs, showTab, tabName, tabsFor } from "../lib/tabs.ts";
+import { everyTab, firstTab, isOn, moveTab, placesFor, setTabs, showTab, tabName, tabsFor } from "../lib/tabs.ts";
 import { listing, unreadByAccount } from "../lib/view.ts";
 import { fullDate, presets } from "../lib/when.ts";
 import type { IconName } from "./icons.tsx";
@@ -240,6 +240,28 @@ function profileMenu(id: string): MenuContent {
       { label: "Profile settings", icon: "settings", run: () => ui.set({ settings: "profiles", overlay: null }) },
     ],
   };
+}
+
+/** Every tab there is, to show or hide right where they stand. One that was just turned on opens, so you see what it holds. */
+export function openTabs(el: HTMLElement): void {
+  const v = vault();
+  const r = el.getBoundingClientRect();
+  const flip = (id: string, name: string, on: boolean) => () => {
+    showTab(id, !on);
+    if (!on) return ui.set({ split: id, open: null, focus: null, selected: new Set(), filter: "all" });
+    toast(`${name} is hidden. Its mail is still in the inbox.`, { undo: () => showTab(id, true) });
+  };
+  const { profileId } = ui.get();
+  openMenu({
+    title: "Tabs",
+    items: [
+      // Important stays while All is hidden, so that nothing is ever out of sight.
+      ...everyTab(v).filter((t) => (!t.own?.profileId || !profileId || t.own.profileId === profileId) && (t.id !== "important" || isOn(v, "all"))).map((t) => ({ label: t.name, checked: t.on, run: flip(t.id, t.name, t.on) })),
+      null,
+      row("new-split", "plus", "Add a tab of your own"),
+      { label: "Tab settings", icon: "settings", run: () => ui.set({ settings: "profiles", overlay: null }) },
+    ],
+  }, r.left, r.bottom + 6, el);
 }
 
 function tabMenu(id: string): MenuContent {

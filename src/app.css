@@ -199,6 +199,9 @@ button.nav-head { padding-right: 8px; }
 .tabs button { display: flex; align-items: center; gap: 6px; color: var(--faint); font-weight: 500; font-size: 14px; white-space: nowrap; transition: color .14s; }
 .tabs button:hover { color: var(--text); }
 .tabs button[aria-selected="true"] { color: var(--text); }
+.tabs > [role=tablist] { display: contents; }
+.more-tabs { margin-left: 10px; flex: none; }
+.tabs .more-tabs { align-self: center; justify-content: center; margin-left: -6px; }
 .tab-line { position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; background: var(--text); transform-origin: left; transition: transform .26s var(--out); }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; font-weight: 500; color: var(--soft); box-shadow: inset 0 0 0 1px var(--line-strong); transition: background .12s, color .12s; }
 .chip:hover { background: var(--hover); color: var(--text); }

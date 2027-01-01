@@ -12,6 +12,7 @@ import { tabsFor } from "../lib/tabs.ts";
 import { listing, viewTitle } from "../lib/view.ts";
 import { fullDate, shortDate } from "../lib/when.ts";
 import { Button, cx, Dots, Face, Tool, useMedia } from "./bits.tsx";
+import { openTabs } from "./menus.ts";
 import { type Look, ProfileFace } from "./Look.tsx";
 import type { RowStyle } from "../../shared/types.ts";
 import { rowStyle } from "../lib/rows.ts";
@@ -341,6 +342,7 @@ function Tabs() {
   const vault = useStore(session, (x) => x.vault);
   const { counts } = listing(s);
   const tabs = tabsFor(vault, s.profileId);
+  const phone = useMedia("(max-width: 760px)");
   const box = useRef<HTMLDivElement>(null);
   const [line, setLine] = useState({ x: 0, w: 0, on: false });
   const widths = tabs.map((t) => t.name + (counts[t.id] ?? 0)).join();
@@ -353,16 +355,28 @@ function Tabs() {
     place();
     void document.fonts.ready.then(place);
   }, [s.split, widths]);
+  const more = (
+    <button type="button" className="tool below more-tabs" aria-label="Show or hide tabs" aria-haspopup="menu" onMouseDown={(e) => e.preventDefault()} onClick={(e) => openTabs(e.currentTarget)}>
+      <Icon name="plus" /><span className="tip" aria-hidden="true">Show or hide tabs</span>
+    </button>
+  );
   return (
-    <div className="tabs" role="tablist" ref={box}>
-      {tabs.map((t) => (
-        <button key={t.id} type="button" role="tab" data-menu="tab" data-id={t.id} aria-selected={s.split === t.id} onMouseDown={(e) => e.preventDefault()} onClick={() => ui.set({ split: t.id, open: null, focus: null, selected: new Set(), filter: "all" })}>
-          {t.name}
-          {t.id !== "all" && counts[t.id] ? <span className="n">{counts[t.id]}</span> : null}
-        </button>
-      ))}
-      {line.on && <i className="tab-line" style={{ transform: `translateX(${line.x}px) scaleX(${line.w})` }} />}
-    </div>
+    <>
+      <div className="tabs" ref={box}>
+        <div role="tablist" aria-label="Tabs">
+          {tabs.map((t) => (
+            <button key={t.id} type="button" role="tab" data-menu="tab" data-id={t.id} aria-selected={s.split === t.id} onMouseDown={(e) => e.preventDefault()} onClick={() => ui.set({ split: t.id, open: null, focus: null, selected: new Set(), filter: "all" })}>
+              {t.name}
+              {t.id !== "all" && counts[t.id] ? <span className="n">{counts[t.id]}</span> : null}
+            </button>
+          ))}
+        </div>
+        {line.on && <i className="tab-line" style={{ transform: `translateX(${line.x}px) scaleX(${line.w})` }} />}
+        {/* A phone has no room to spare, so there it comes after the last tab. */}
+        {phone && more}
+      </div>
+      {!phone && more}
+    </>
   );
 }
 
