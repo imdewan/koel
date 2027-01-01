@@ -1,6 +1,6 @@
 {
   "name": "koel",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Every inbox. One login. A fast, free, keyboard-first email client for all your accounts, with a connector for AI agents.",
