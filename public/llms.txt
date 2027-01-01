@@ -13,6 +13,7 @@ It sorts new mail into tabs, puts tags on it, and runs automations the person wr
 - [Security](https://koel.email/security): how mail and logins are protected, and where that ends
 - [Privacy](https://koel.email/privacy): what is stored and who else is involved
 - [Terms](https://koel.email/terms)
+- [About](https://koel.email/about): who runs Koel, help and contact (care@koel.email)
 
 ## For agents
 

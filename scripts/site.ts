@@ -54,15 +54,15 @@ const meta = (html: string, page: string): string => {
     softwareVersion: (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version, downloadUrl: `${HOME}/download`, screenshot: `${HOME}/shot.png`, license: "https://www.apache.org/licenses/LICENSE-2.0",
     isAccessibleForFree: true, offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }, publisher: { "@id": `${HOME}/#koel` },
   };
-  const koel = { "@type": "Organization", "@id": `${HOME}/#koel`, name: "Koel", url: `${HOME}/`, logo: `${HOME}/icon-512.png`, email: "care@koel.email", sameAs: ["https://github.com/imdewan/koel"] };
+  const koel = { "@type": "Organization", "@id": `${HOME}/#koel`, name: "Koel", url: `${HOME}/`, logo: `${HOME}/icon-512.png`, email: "care@koel.email", founder: { "@type": "Person", name: "Dewan Shakil", url: "https://github.com/imdewan" }, contactPoint: { "@type": "ContactPoint", contactType: "customer support", email: "care@koel.email", url: `${HOME}/about` }, sameAs: ["https://github.com/imdewan/koel"] };
   const questions = [...html.matchAll(/<details><summary>(.*?)<\/summary><p>(.*?)<\/p><\/details>/g)].map(([, q, a]) => ({ "@type": "Question", name: plain(q), acceptedAnswer: { "@type": "Answer", text: plain(a) } }));
   const graph: object[] =
     page === "index"
       ? [{ "@type": "WebSite", "@id": `${HOME}/#site`, name: "Koel", alternateName: "koel.email", url: `${HOME}/`, inLanguage: "en", publisher: { "@id": `${HOME}/#koel` } }, koel, app, { "@type": "FAQPage", "@id": `${HOME}/#questions`, mainEntity: questions }]
       : [
-          { "@type": "WebPage", "@id": url, url, name: plain(title), description: plain(about), inLanguage: "en", isPartOf: { "@id": `${HOME}/#site` } },
+          { "@type": page === "about" ? "AboutPage" : "WebPage", "@id": url, url, name: plain(title), description: plain(about), inLanguage: "en", isPartOf: { "@id": `${HOME}/#site` } },
           { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Koel", item: `${HOME}/` }, { "@type": "ListItem", position: 2, name: plain(/<h1>(.*?)<\/h1>/.exec(html)![1]) }] },
-          ...(page === "download" ? [koel, app] : []),
+          ...(page === "download" ? [koel, app] : page === "about" ? [koel] : []),
         ];
   return [
     `<link rel="canonical" href="${url}" />`,

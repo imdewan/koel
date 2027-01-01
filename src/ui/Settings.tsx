@@ -8,7 +8,7 @@ import { aiHasKey, aiWho, useAi } from "../lib/ai.ts";
 import { api } from "../lib/api.ts";
 import { ROW_STYLES, rowStyle } from "../lib/rows.ts";
 import { HomeMark, Sender } from "./List.tsx";
-import { getUpdate, lookForUpdate, sortedAccounts } from "../lib/commands.ts";
+import { HELP, getUpdate, lookForUpdate, sortedAccounts } from "../lib/commands.ts";
 import { goToGoogle } from "../lib/google.ts";
 import { dissolve, hashSeed } from "../lib/dither.ts";
 import { messageCount } from "../lib/mailbox.ts";
@@ -110,6 +110,9 @@ function General() {
         {login !== null && <Toggle on={login} onChange={(on) => { setLogin(on); void window.koel!.loginItem.set(on); }} label="Open Koel when you log in" note="Scheduled mail and reminders need Koel to be open somewhere." />}
         {links === false && <Row label="Open email links in Koel" note="When you click an email address on a website or in another app."><Button size="s" onClick={() => void window.koel!.mailLinks.set().then(setLinks)}>Set as default</Button></Row>}
         {!window.koel && "registerProtocolHandler" in navigator && <Row label="Open email links in Koel" note="Your browser will ask you to confirm."><Button size="s" onClick={() => navigator.registerProtocolHandler("mailto", `${location.origin}/app?mailto=%s`)}>Set as default</Button></Row>}
+      </Group>
+      <Group title="Help">
+        <Row label="Help and contact" note="Ask a question, report a problem, or see who makes Koel."><a className="btn line s" href={HELP} target="_blank" rel="noopener noreferrer"><span className="btn-text">Get help</span></a></Row>
       </Group>
     </>
   );

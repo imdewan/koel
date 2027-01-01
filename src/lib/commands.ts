@@ -29,6 +29,8 @@ export type Command = {
   run: () => void;
 };
 
+/** Who runs Koel and how to reach them. */
+export const HELP = "https://koel.email/about#help";
 export const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 /* What the keys act on */
@@ -323,6 +325,7 @@ const BASE: Command[] = [
 
   { id: "palette", title: "Command palette", group: "App", keys: ["mod+k"], typing: true, hidden: true, run: () => ui.set((s) => ({ overlay: s.overlay?.kind === "palette" ? null : { kind: "palette" } })) },
   { id: "shortcuts", title: "Keyboard shortcuts", group: "App", keys: ["?"], words: "help keys", run: () => ui.set({ overlay: { kind: "shortcuts" } }) },
+  { id: "help", title: "Help and contact", group: "App", words: "support about question problem bug write email", run: () => void window.open(HELP, "_blank", "noopener") },
   { id: "refresh", title: "Check for new mail", group: "App", keys: ["mod+r"], words: "sync refresh", when: () => !!window.koel || !ui.get().overlay, run: () => void syncAll("full").then(() => toast(ui.get().online ? "Up to date" : "You are offline. What was loaded before is still here.")) },
   { id: "updates", title: "Check for updates", group: "App", words: "new version upgrade", when: () => !!window.koel, run: () => void lookForUpdate() },
   { id: "settings", title: "Settings", group: "App", keys: ["mod+,"], typing: true, run: () => ui.set({ settings: "general", overlay: null }) },
