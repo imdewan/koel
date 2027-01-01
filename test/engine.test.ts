@@ -178,3 +178,15 @@ test("a wrong password says so, and never borrows a good connection", async () =
   await listFolders(good);
   await assert.rejects(listFolders({ ...good, auth: { type: "password", user: me, pass: "nope" } }), (e: { code: string }) => e.code === "auth");
 });
+
+test("mail without a date gets the one written on it, or the one of the mail next to it", async () => {
+  const me = user("undated");
+  const bare = (id: string, extra = "") => `From: Ada <ada@example.com>\nTo: me@test.local\nSubject: ${id}\nMessage-ID: <${id}@example.com>\n${extra}\nHello.\n`;
+  const day = new Date("2026-11-20T09:00:00Z");
+  await deliver(me, PLAIN("dated", "Dated"), "INBOX", [], day);
+  await deliver(me, bare("lost"), "INBOX", [], new Date(0));
+  await deliver(me, bare("passed", "Received: from a.example by b.example with ESMTP id 1;\n Sat, 21 Nov 2026 10:00:00 +0000 (UTC)\n"), "INBOX", [], new Date(0));
+  const [{ added }] = await syncFolders(access(me), [{ path: "INBOX", limit: 10 }]);
+  const at = Object.fromEntries(added.map((h) => [h.subject, new Date(h.date).toISOString().slice(0, 16)]));
+  assert.deepEqual(at, { Dated: "2026-11-20T09:00", lost: "2026-11-20T09:00", passed: "2026-11-21T10:00" });
+});

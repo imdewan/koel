@@ -6,7 +6,7 @@ import type {
 import { MailError, toMailError } from "./errors.ts";
 import { type Lane, withClient } from "./pool.ts";
 import { senderCheck } from "./authres.ts";
-import { decodeCharset, decodeTransfer, makeSnippet, parseHeaders } from "./text.ts";
+import { decodeCharset, decodeTransfer, makeSnippet, parseHeaders, passedAt, time } from "./text.ts";
 
 /* Folders */
 
@@ -106,13 +106,30 @@ function unsubscribe(h: Record<string, string>): Header["unsub"] {
 
 const ids = (raw = ""): string[] => (raw.match(/<[^<>\s]+>/g) ?? []).map((s) => s.slice(1, -1));
 
-function toHeader(m: FetchMessageObject, snippet: string, files: number, host: string): Header {
+const dateOf = (m: FetchMessageObject): number => time(m.internalDate) || time(m.envelope?.date);
+
+/** A few messages come without any date. The servers they passed wrote one down, and otherwise the mail next to them is about as old. */
+async function findDates(c: ImapFlow, uids: number[]): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  for await (const m of c.fetch(uids, { uid: true, headers: ["received", "delivery-date", "x-received"] }, { uid: true })) {
+    const at = passedAt(m.headers?.toString("latin1"));
+    if (at) out.set(m.uid, at);
+  }
+  for (const uid of uids.filter((u) => !out.has(u)).slice(0, 20)) {
+    let near = Infinity;
+    for await (const m of c.fetch(`${Math.max(1, uid - 50)}:${uid + 50}`, { uid: true, internalDate: true }, { uid: true })) {
+      const at = time(m.internalDate);
+      if (at && Math.abs(m.uid - uid) < near) { near = Math.abs(m.uid - uid); out.set(uid, at); }
+    }
+  }
+  return out;
+}
+
+function toHeader(m: FetchMessageObject, snippet: string, files: number, host: string, found = 0): Header {
   const env = m.envelope ?? {};
   const h = parseHeaders(m.headers);
   const from = addresses(env.from)[0] ?? addresses(env.sender)[0] ?? { name: "", email: "" };
-  const received = m.internalDate ? new Date(m.internalDate).getTime() : 0;
-  const sent = env.date ? new Date(env.date).getTime() : 0;
-  const date = received || sent || 0;
+  const date = dateOf(m) || found;
   const mid = (env.messageId ?? "").trim().replace(/^<|>$/g, "") || `~${date}-${m.size ?? 0}-${from.email}`;
   const refs = [...new Set([...ids(h["references"]), ...ids(h["in-reply-to"])])].filter((r) => r !== mid).slice(-20);
   const subject = env.subject ?? "";
@@ -178,9 +195,11 @@ async function fetchHeaders(c: ImapFlow, range: string | number[], uid: boolean,
       }
     }),
   );
+  const lost = messages.filter((m) => !dateOf(m)).map((m) => m.uid);
+  const dates = lost.length ? await findDates(c, lost) : null;
   return messages.map((m) => {
     const s = shape.get(m.uid)!;
-    return toHeader(m, snippets.get(m.uid) ?? "", s.files.filter((f) => !f.inline).length, c.servername || c.host);
+    return toHeader(m, snippets.get(m.uid) ?? "", s.files.filter((f) => !f.inline).length, c.servername || c.host, dates?.get(m.uid));
   });
 }
 

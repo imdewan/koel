@@ -233,6 +233,15 @@ function insert(acc: string, h: Header, at: Record<string, number>): Msg {
   return m;
 }
 
+/** Mail this old is mail whose date got lost. */
+const LOST = Date.UTC(1985, 0);
+/** Messages without a proper date, and where they are. */
+export function undated(acc: string): { m: Msg; path: string; uid: number }[] {
+  const out: { m: Msg; path: string; uid: number }[] = [];
+  for (const m of byId.values()) if (m.acc === acc && m.date < LOST) { const at = Object.entries(m.at).find(([, uid]) => uid); if (at) out.push({ m, path: at[0], uid: at[1] }); }
+  return out;
+}
+
 export function upsert(acc: string, path: string, headers: Header[]): Msg[] {
   const fresh: Msg[] = [];
   for (const h of headers) {
@@ -245,6 +254,8 @@ export function upsert(acc: string, path: string, headers: Header[]): Msg[] {
         have.answered = h.answered;
       }
       if (!have.snippet) have.snippet = h.snippet;
+      // It came without a date once. Now there is one.
+      if (have.date < LOST && h.date > LOST) have.date = h.date;
       stale.add(have.tid);
     } else fresh.push(insert(acc, h, { [path]: h.uid }));
     mark(acc, h.mid);

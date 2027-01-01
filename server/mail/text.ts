@@ -122,3 +122,15 @@ export function parseHeaders(raw: Buffer | undefined): Record<string, string> {
   }
   return out;
 }
+
+/** Mail is younger than this. Anything else is a date that got lost or was never there. */
+const SANE = Date.UTC(1985, 0);
+export const time = (d: unknown): number => { const t = d ? new Date(d as string).getTime() : 0; return t > SANE ? t : 0; };
+/** When a message came past the last server on its way, going by what that server wrote on it. */
+export function passedAt(headers = ""): number {
+  for (const line of headers.replace(/\r?\n[ \t]+/g, " ").split(/\r?\n/)) {
+    const at = time((/^delivery-date:\s*(.+)/i.exec(line)?.[1] ?? /;\s*([^;]+)$/.exec(line)?.[1])?.replace(/\s*\([^)]*\)\s*$/, ""));
+    if (at) return at;
+  }
+  return 0;
+}

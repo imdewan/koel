@@ -3,7 +3,7 @@ import { retryNow, wakeReminders } from "./actions.ts";
 import { api, ApiError } from "./api.ts";
 import { forgetFiles } from "./files.ts";
 import {
-  allThreads, applySync, bodyNow, cachedBody, folderByRole, hasBody, index, localCount, message, messagesIn, type Msg, saveBody, setFolders, thread, upsert,
+  allThreads, applySync, bodyNow, cachedBody, folderByRole, hasBody, index, localCount, message, messagesIn, type Msg, remove, saveBody, setFolders, thread, undated, upsert,
 } from "./mailbox.ts";
 import { runOutbox, runScheduled } from "./outbox.ts";
 import { warmPictures } from "./pictures.ts";
@@ -88,6 +88,7 @@ export function syncAccount(a: Account, depth: "quick" | "full" = "quick", extra
       status(a.id, undefined);
       if (!ui.get().online) ui.set({ online: true });
       void prefetch();
+      void mend(a).catch(() => mended.delete(a.id));
       if (first || depth === "full") void backfill(a, mine);
     } catch (err) {
       if (mine !== generation) return;
@@ -126,6 +127,20 @@ export function nudge(acc: string, path?: string): void {
     const a = vault().accounts.find((x) => x.id === acc);
     if (a) void syncAccount(a, "quick", path ? [path] : []);
   }, 250));
+}
+
+/** Mail that was loaded without a date stood at the very end of the list, in 1970. Asked for again, it gets one. */
+const mended = new Set<string>();
+async function mend(a: Account): Promise<void> {
+  if (mended.has(a.id) || session.get().demo) return;
+  mended.add(a.id);
+  for (const { m, path, uid } of undated(a.id).slice(0, 20)) {
+    const h = (await api.mail.older(a, path, uid + 1, 1)).headers.find((x) => x.uid === uid);
+    if (!h || h.date <= m.date) continue;
+    // Without an id of its own, the date was part of its name here.
+    if (h.mid !== m.mid) remove(m);
+    upsert(a.id, path, [h]);
+  }
 }
 
 /* History, a page at a time, only while nothing else is going on */
