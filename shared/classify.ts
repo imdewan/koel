@@ -1,4 +1,5 @@
-import type { Sorted } from "./types.ts";
+import { companyOf } from "./known.ts";
+import type { Category, Sorted } from "./types.ts";
 
 const ROBOT =
   /^(no-?reply|do-?not-?reply|notifications?|notify|alerts?|updates?|mailer(-daemon)?|bounces?|automated|auto|system|root|postmaster|support|billing|receipts?|invoices?|orders?|team|hello|info|news(letter)?|marketing|digest|jobs?|careers|security|accounts?|service|admin|feedback|members?|offers?|promo(tions)?)([+._-].*)?$/i;
@@ -16,7 +17,7 @@ export type Signals = {
 };
 
 /** Sign-in codes and security notices are automated, but you are waiting for them. */
-const URGENT = /\b(verification code|security code|one[- ]time|sign[- ]?in code|login code|otp|passcode|verify your|password reset|reset your password|new sign[- ]?in)\b/i;
+const URGENT = /\b(verification code|security code|access code|one[- ]time|(sign|log)[- ]?in (code|attempt)|otp|passcode|verify your|password reset|reset your password|new (sign|log)[- ]?in|(unusual|suspicious) (activity|(sign|log)[- ]?in)|two[- ]factor|2[- ]step|2fa)\b/i;
 
 /**
  * Sort a message without reading its body or asking a model: who wrote it (a person or a system)
@@ -73,4 +74,48 @@ export function isPromotion(m: Advert): boolean {
   const hints = hintsIn(m.subject);
   if (OFFER.test(m.snippet)) return hints.size > 0 || m.cat === "other" || !/\b(issue|edition|no\.?|vol\.?|#) ?\d+/i.test(m.subject);
   return hints.size > 0 && hintsIn(`${m.subject} ${m.snippet}`).size > 1;
+}
+
+/* Which tab. The mail server's headers give a first idea. This looks again at what the list holds, so mail that was loaded long ago moves too. */
+
+/** An invitation to something with a time, whoever's calendar sent it. */
+const INVITE = /^(updated )?(invitation|einladung|invitaci[oó]n|convite): .+ @ /i;
+/** How a mail begins that was made for thousands: with a way to read it elsewhere. People never write that. */
+const ELSEWHERE = /\b(view|read|open|see|show|display)(ing)?\b.{0,60}\b(in|with) (your |a |the )?(web ?)?browser\b|\b(view|read) (it |this |this email |this message )?online\b|\b(web|online|browser) version\b|\bim browser (ansehen|anzeigen|[öo]ffnen|lesen)\b|\bdans (votre|le|ton) navigateur\b|\ben (el|tu|su) navegador\b|\bnel (tuo )?browser\b/i;
+/** Suggestions to look at more of what they have. */
+const PICKS = /^(recommend(ations?|ed|s)?|suggest(ions?|ed)?|discover|explore|inspir(e|ation)|trending|popular|pins?|pinbot|picks?|foryou|for-you)([+._-].*)?$/i;
+const DESK = /^(reminders?|connect|comms?|communications?|engage(ment)?|welcome|greetings|(customer)?[._-]?care|help(desk)?|contact(us)?|enquir(y|ies)|outreach)([+._-].*)?$/i;
+/** The part of an address that big senders keep for sending, as in e.shop.com or explore.pinterest.com. */
+const SENDS = /^(e|em|ems|emails?|e-?mailers?|mailers?|mailing|news(letters?)?|notif(y|ications?)|marketing|mktg?|inspire|explore|discover|updates?|sends?|sent|campaigns?|promo(tions?)?|offers?|engage|post|replies|bounces?|alerts?|announce(ments?)?|info)\d*$/i;
+const GROUP = /\b(team|support|newsletter|association|society|foundation|community|network|club|store|shop|careers|customer (care|service|success)|no-?reply)\b/i;
+/** About the reader's own business with them, so not an advert. */
+const OWN = /\b(accounts?|password|(sign|log)[- ]?(in|up)|security|verif(y|ied|ication)|confirm|invit(ed?|ation)|reminder|payments?|subscription|policy|terms|bill|due|expir(es?|ed|ing|y)|appointment|booking|reservation)\b/i;
+
+const plainName = (s: string): string => s.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g, "");
+/** "Pinterest" writing from pinterest.com is the company, not somebody who works there. */
+function selfNamed(name: string, local: string, domain: string): boolean {
+  const n = plainName(name.replace(/\.(com|in|co|io|net|org)\b.*$/i, ""));
+  if (n.length < 2) return false;
+  const company = companyOf(domain);
+  if (company && plainName(company.name) === n) return true;
+  // One word only: Jane Doe may well write from janedoe.com. And lena@lena.dev is Lena.
+  return !/\s/.test(name.trim()) && plainName(local) !== n && domain.split(".").slice(0, -1).some((l) => l.length > 2 && plainName(l) === n);
+}
+
+export type Held = { from: { name: string; email: string }; subject: string; snippet: string; unsub?: unknown; cat: Sorted };
+
+export function tabOf(m: Held): Category {
+  if (URGENT.test(m.subject) || INVITE.test(m.subject)) return "important";
+  if (m.cat !== "important") return isPromotion(m) ? "promo" : m.cat;
+  const [local = "", domain = ""] = m.from.email.toLowerCase().split("@");
+  const elsewhere = ELSEWHERE.test(m.snippet.slice(0, 260));
+  const itself = selfNamed(m.from.name, local, domain);
+  const labels = domain.split(".");
+  const picks = PICKS.test(local);
+  const machine = elsewhere || itself || picks || DESK.test(local) || GROUP.test(m.from.name) || (labels.length > 2 && labels.slice(0, -2).some((l) => SENDS.test(l)));
+  if (!machine || /^(re|aw|sv|antw)\s*:/i.test(m.subject)) return "important";
+  const own = OWN.test(m.subject) || DONE.test(m.subject) || NOTICE.test(local);
+  if (!own && (picks || (elsewhere && itself))) return "promo";
+  if (isPromotion({ ...m, cat: "other", unsub: m.unsub ?? (elsewhere || undefined) })) return "promo";
+  return elsewhere && !own ? "news" : "other";
 }

@@ -1,5 +1,5 @@
 import type { SearchObject } from "imapflow";
-import { isPromotion } from "../../shared/classify.ts";
+import { tabOf } from "../../shared/classify.ts";
 import type { Address, AgentScope, Account, Header, Outgoing, Profile, Role, Vault } from "../../shared/types.ts";
 import { newId } from "../../shared/types.ts";
 import { alternatives, parseQuery } from "../../shared/query.ts";
@@ -76,7 +76,7 @@ const toAddress = (s: string): Address => {
   return m ? { name: m[1].trim(), email: m[2] } : { name: "", email: s.trim() };
 };
 
-const category = (h: Header): string => (isPromotion(h) ? "promotions" : h.cat);
+const category = (h: Header): string => { const tab = tabOf(h); return tab === "promo" ? "promotions" : tab; };
 function brief(a: Account, path: string, h: Header) {
   return {
     id: makeId(a, path, h.uid),

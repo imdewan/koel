@@ -1,4 +1,4 @@
-import { isPromotion, machineAddress } from "../../shared/classify.ts";
+import { tabOf, machineAddress } from "../../shared/classify.ts";
 import { openBytes, sealBytes } from "../../shared/crypto.ts";
 import type { Body, Category, Folder, FolderState, Header, Role, SyncResult } from "../../shared/types.ts";
 import * as idb from "./idb.ts";
@@ -125,7 +125,8 @@ function categorise(msgs: Msg[], inbound: Msg | null): Category {
   const sorted = noted(inbound)?.c;
   if (sorted) return sorted === "promo" && !promos ? "news" : sorted;
   if (known.has(email) || msgs.some((m) => mine.has(m.from.email.toLowerCase()) && !m.draft)) return "important";
-  return promos && isPromotion(inbound) ? "promo" : inbound.cat;
+  const tab = tabOf(inbound);
+  return tab === "promo" && !promos ? "news" : tab;
 }
 
 /** Rebuild only the conversations that changed. */
