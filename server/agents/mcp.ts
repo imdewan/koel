@@ -12,7 +12,7 @@ import { TOOLS, toolsFor } from "./tools.ts";
  */
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const SERVER = { name: "koel", title: "Koel", version: "0.1.0" };
+const SERVER = { name: "koel", title: "Koel", version: "0.1.1" };
 
 const INSTRUCTIONS = `Koel holds all of this person's email accounts, grouped into profiles such as Work and Personal.
 - Start with list_accounts if they name a profile or account, search_mail to find something, list_mail to see what is new.
